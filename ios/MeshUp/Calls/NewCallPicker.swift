@@ -80,7 +80,7 @@ struct NewCallPicker: View {
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
-                Image(systemName: "phone").foregroundStyle(Color.accentColor)
+                Image(systemName: "phone").foregroundStyle(MeshTheme.accent)
             }
             .contentShape(Rectangle())
         }

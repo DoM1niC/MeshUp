@@ -34,7 +34,7 @@ struct SafetyNumberView: View {
                 } label: {
                     Label("Code scannen", systemImage: "qrcode.viewfinder")
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
                 .accessibilityIdentifier("safety.scan")
                 Button {
                     Task {

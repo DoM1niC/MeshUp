@@ -50,6 +50,8 @@ struct GroupInfoView: View {
         return Form {
             header(g)
             descriptionSection(g)
+            ChatInfoContent(chat: g.id, title: g.name) { dismiss() }
+            ChatInfoSettings(chat: g.id, timer: groups.isAdmin && g.active)
             if groups.isAdmin && g.active { settingsSection(g) } else if g.announce || g.pinAdminsOnly || g.callsOff { settingsInfo(g) }
             Section {
                 if manage {
@@ -85,6 +87,7 @@ struct GroupInfoView: View {
                     Text("Gesperrte können der Gruppe auch mit Einladungslink nicht beitreten.")
                 }
             }
+            Section { ChatExportButton(chat: g.id) }
             Section {
                 if g.active {
                     Button(role: .destructive) { confirmLeave = true } label: {
@@ -129,6 +132,7 @@ struct GroupInfoView: View {
             AddGroupMembersView(group: g, existing: Set(groups.members.map(\.key)))
         }
         .groupMemberSheets($memberTarget) { dismiss() }
+        .chatNotices()
     }
 
     // ---------------------------------------------------------------- Kopf, Beschreibung, Einstellungen
@@ -164,6 +168,8 @@ struct GroupInfoView: View {
             }
             .frame(maxWidth: .infinity)
             .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            ChatInfoButtons(chat: g.id, direct: false, add: g.active && (groups.isAdmin || groups.isModerator) ? { showAdd = true } : nil) { dismiss() }
         }
     }
 
@@ -322,7 +328,12 @@ struct GroupInfoView: View {
         }
         if groups.isAdmin {
             Button {
-                Task { await model.setGroupAdmin(g.id, member.key, !member.admin) }
+                Task {
+                    await model.setGroupAdmin(g.id, member.key, !member.admin)
+                    if !member.admin, !member.anonymous, g.signed, await model.messenger?.signsGroups(member.key) == false {
+                        ChatManage.shared.show(String(localized: "Nutzt \(memberName(member, group: g)) noch eine ältere MeshUp-Version, nehmen die anderen Mitglieder Änderungen als Admin erst nach einem Update an."))
+                    }
+                }
             } label: {
                 Label(member.admin ? "Als Admin entfernen" : "Zum Admin machen", systemImage: "star")
             }
@@ -334,7 +345,12 @@ struct GroupInfoView: View {
                 }
             }
         }
-        Button(role: .destructive) { Task { await model.removeGroupMember(g.id, member.key) } } label: {
+        Button(role: .destructive) {
+            Task {
+                await model.removeGroupMember(g.id, member.key)
+                ChatManage.shared.show(String(localized: "\(memberName(member, group: g)) entfernt — kann über den Link wieder beitreten"))
+            }
+        } label: {
             Label("Entfernen", systemImage: "person.badge.minus")
         }
         Button(role: .destructive) { banTarget = member } label: {

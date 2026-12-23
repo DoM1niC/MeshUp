@@ -24,6 +24,8 @@ extension StoryEditorContext {
                 }
             },
             netTarget: NetworksModel.shared.statusTargetName,
+            accent: MeshTheme.accent,
+            onAccent: MeshTheme.onAccent,
             netDefault: NetworksModel.shared.statusDefault,
             privacy: { StatusModel.shared.privacy.mode },
             privacySheet: { AnyView(StoryPrivacyView()) },

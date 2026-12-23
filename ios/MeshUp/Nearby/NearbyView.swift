@@ -50,7 +50,7 @@ struct NearbyView: View {
                 HStack {
                     Spacer()
                     Button { addContact = true } label: { Label("Kontakt hinzufügen", systemImage: "person.badge.plus") }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButton()
                         .padding()
                 }
             }
@@ -225,13 +225,19 @@ private struct NearbyPeerRow: View {
     }
 
     private var subtitle: String {
-        let via: String = switch peer.transport {
-        case .lan: peer.direct ? String(localized: "Direkt") : String(localized: "WLAN")
+        let since = String(localized: "seit \(peer.since.formatted(date: .omitted, time: .shortened))")
+        return ([peer.via, since] + (peer.about.isEmpty ? [] : [peer.about])).joined(separator: " · ")
+    }
+}
+
+extension NearbyPeer {
+    /// Weg der Verbindung: „WLAN“, „Bluetooth“ …
+    var via: String {
+        switch transport {
+        case .lan: direct ? String(localized: "Direkt") : String(localized: "WLAN")
         case .bluetooth: String(localized: "Bluetooth")
         case .relay: String(localized: "Mesh-Node")
         }
-        let since = String(localized: "seit \(peer.since.formatted(date: .omitted, time: .shortened))")
-        return ([via, since] + (peer.about.isEmpty ? [] : [peer.about])).joined(separator: " · ")
     }
 }
 

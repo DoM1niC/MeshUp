@@ -209,7 +209,7 @@ struct RadioPanel: View {
                     .fill(s.talking ? Color.red.opacity(0.25) : Color.clear)
                     .frame(width: 96 + 40 * level, height: 96 + 40 * level)
                 Circle()
-                    .fill(s.talking ? Color.red : (busy ? Color.gray : Color.accentColor))
+                    .fill(s.talking ? Color.red : (busy ? Color.gray : MeshTheme.accent))
                     .frame(width: 84, height: 84)
                 Image(systemName: "mic.fill")
                     .font(.system(size: 32, weight: .semibold))

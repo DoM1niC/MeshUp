@@ -8,9 +8,9 @@ struct BroadcastAvatar: View {
     var body: some View {
         Image(systemName: "megaphone.fill")
             .font(.system(size: size * 0.42))
-            .foregroundStyle(.white)
+            .foregroundStyle(MeshTheme.onAccent)
             .frame(width: size, height: size)
-            .background(Circle().fill(Color.accentColor.gradient))
+            .background(Circle().fill(MeshTheme.accent.gradient))
             .accessibilityHidden(true)
     }
 }
@@ -133,46 +133,42 @@ struct BroadcastChatView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let list: String
+    @Environment(\.scenePhase) private var scenePhase
     @State private var info: BroadcastInfo?
-    @State private var draft = ""
-    @State private var replyTo: ChatMessage?
-    @State private var editing: ChatMessage?
+    @State private var composer = ComposerState()
+    @State private var opened: Int?
     @State private var showEdit = false
     @State private var details: ChatMessage?
-    @State private var forwarding: ChatMessage?
-    @State private var showSchedule = false
     @State private var extras = ChatExtras()
-    @State private var chats = ChatsModel.shared
 
     private var title: String { info?.title ?? String(localized: "Broadcast-Liste") }
 
+    /// Erreicht niemanden: ohne Empfänger oder alle blockiert (broadcastNotice der App) – antippen bearbeitet die Liste.
+    private var notice: String? {
+        guard let info else { return nil }
+        if info.recipients.isEmpty { return String(localized: "Diese Liste hat keine Empfänger. Tippe hier, um welche hinzuzufügen.") }
+        let blocked = Set(model.chats.lazy.filter(\.contact.blocked).map(\.contact.key)).union(blockedRecipients)
+        return info.recipients.allSatisfy(blocked.contains)
+            ? String(localized: "Alle Empfänger dieser Liste sind blockiert. Tippe hier, um die Empfänger zu bearbeiten.") : nil
+    }
+    @State private var blockedRecipients = Set<String>()
+
     var body: some View {
-        VStack(spacing: 0) {
-            ChatTimelineList(chat: list, extras: extras, showsSenders: false, menu: { menu(for: $0) },
-                             reply: { replyTo = $0; editing = nil },
-                             edit: { m in
-                                 editing = m
-                                 replyTo = nil
-                                 draft = m.text
-                             })
-            ForEach(model.openScheduled) { s in scheduledRow(s) }
-            if let context = replyTo ?? editing {
-                HStack {
-                    Image(systemName: editing != nil ? "pencil" : "arrowshape.turn.up.left").foregroundStyle(.tint)
-                    Text(context.text).lineLimit(1).font(.footnote).foregroundStyle(.secondary)
-                    Spacer()
-                    Button {
-                        replyTo = nil
-                        if editing != nil { draft = "" }
-                        editing = nil
-                    } label: { Image(systemName: "xmark.circle.fill") }
-                    .accessibilityLabel("Abbrechen")
+        ChatTimelineList(chat: list, extras: extras, showsSenders: false, menu: { menu(for: $0) }, reply: composer.reply, edit: composer.edit)
+        .callBarWithoutTabs()
+        .toolbar(.hidden, for: .tabBar)
+        .bottomBar {
+            VStack(spacing: 6) {
+                ScheduledRows()
+                if extras.selecting {
+                    MessageSelectionBar(chat: list, extras: extras, reply: composer.reply, edit: composer.edit)
+                } else if let notice {
+                    ComposerNotice(text: notice, symbol: "megaphone") { showEdit = true }
+                } else {
+                    // Wie im Einzelchat – jeweils als Kopie an jeden Empfänger.
+                    ChatComposer(chat: list, state: composer, abilities: model.openAbilities, placeholder: String(localized: "Nachricht an alle"), id: "broadcast")
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(.bar)
             }
-            inputBar
         }
         .background(ChatWallpaperView(chat: list).ignoresSafeArea())
         .chatExtras(chat: list, title: title, extras: extras)
@@ -210,91 +206,34 @@ struct BroadcastChatView: View {
             }
         }
         .sheet(item: $details) { m in BroadcastDeliveryView(message: m) }
-        .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
-        .sheet(isPresented: $showSchedule) {
-            ScheduleSheet(text: draft) { date in
-                let text = draft
-                draft = ""
-                Task { await model.schedule(text, at: date) }
-            }
+        // „Info“ zeigt hier den Stand je Empfänger.
+        .onChange(of: extras.info?.id) { _, _ in
+            guard let m = extras.info else { return }
+            extras.info = nil
+            details = m
         }
         .accountChat(list)
         .mediaErrors()
         .task {
-            await model.open(chat: list)
+            opened = await model.open(chat: list)
             info = await model.broadcastList(list)
-            draft = model.openSettings.draft
+            blockedRecipients = Set(await model.messenger?.contacts().filter(\.blocked).map(\.key) ?? [])
+            if composer.isEmpty, let d = await model.messenger?.draft(list) { composer.set(d.text) }
         }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { saveDraft() } }
         .onDisappear {
-            let text = draft
-            Task {
-                await model.saveDraft(text, chat: list)
-                await model.open(chat: nil)
-            }
+            saveDraft()
+            if let opened { Task { await model.close(opened) } }
         }
     }
 
-    @ViewBuilder
+    private func saveDraft() {
+        let draft = composer.draft
+        Task { await model.messenger?.saveDraft(draft.text, mentions: [], chat: list) }
+    }
+
     private func menu(for m: ChatMessage) -> some View {
-        if m.kind != .system && !m.deleted {
-            Button { replyTo = m; editing = nil } label: { Label("Antworten", systemImage: "arrowshape.turn.up.left") }
-            Button { UIPasteboard.general.string = m.text } label: { Label("Kopieren", systemImage: "doc.on.doc") }
-            Button { forwarding = m } label: { Label("Weiterleiten", systemImage: "arrowshape.turn.up.right") }
-            let starred = chats.starred.contains(m.id)
-            Button { Task { await chats.setStarred(m, !starred) } } label: {
-                Label(starred ? "Markierung entfernen" : "Markieren", systemImage: starred ? "star.slash" : "star")
-            }
-            if m.outgoing && m.kind == .text && !m.text.isEmpty {
-                Button {
-                    editing = m
-                    replyTo = nil
-                    draft = m.text
-                } label: { Label("Bearbeiten", systemImage: "pencil") }
-            }
-            Button { details = m } label: { Label("Info", systemImage: "info.circle") }
-            Button(role: .destructive) { Task { await model.deleteForAll(m) } } label: {
-                Label("Für alle löschen", systemImage: "trash")
-            }
-        }
-        Button(role: .destructive) { Task { await model.deleteForMe(m) } } label: {
-            Label("Für mich löschen", systemImage: "trash.slash")
-        }
-    }
-
-    /// Wie im Einzelchat: Anhänge (Fotos, Videos, Dokumente, Standort, Kontakt, Termin, Videonotiz, Einmal ansehen) und
-    /// Sprachnachricht – jeweils als Kopie an jeden Empfänger.
-    private var inputBar: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            if MediaModel.shared.recorder.active {
-                RecordingBar()
-            } else {
-                AttachmentButton(draft: $draft, replyTo: $replyTo)
-                TextField("Nachricht an alle", text: $draft, axis: .vertical)
-                    .lineLimit(1...6)
-                    .accessibilityIdentifier("broadcast.input")
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
-            }
-            if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && editing == nil {
-                VoiceRecordButton(replyTo: $replyTo)
-            } else {
-                Button(action: send) {
-                    Image(systemName: editing != nil ? "checkmark.circle.fill" : "arrow.up.circle.fill").font(.system(size: 34))
-                }
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .contextMenu {
-                    if editing == nil {
-                        Button { showSchedule = true } label: { Label("Senden planen", systemImage: "clock") }
-                    }
-                }
-                .accessibilityLabel("Senden")
-                .accessibilityIdentifier("broadcast.send")
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(.bar)
+        MessageMenu(message: m, extras: extras, abilities: model.openAbilities, writable: notice == nil, reply: composer.reply, edit: composer.edit)
     }
 
     /// ⋯ im Kopf: Suchen, Medien, Markierte, Hintergrund; sperren, exportieren, leeren.
@@ -312,37 +251,6 @@ struct BroadcastChatView: View {
         }
         .accessibilityLabel("Menü")
         .accessibilityIdentifier("broadcast.menu")
-    }
-
-    private func scheduledRow(_ s: ScheduledMessage) -> some View {
-        HStack {
-            Image(systemName: "clock.badge")
-            ScheduledRowLabel(scheduled: s)
-            Spacer()
-            Text(Date(timeIntervalSince1970: Double(s.sendAt) / 1000), format: .dateTime.day().month().hour().minute())
-                .font(.caption).foregroundStyle(.secondary)
-            Button { Task { await model.cancelScheduled(s.id) } } label: { Image(systemName: "xmark.circle.fill") }
-                .accessibilityLabel("Geplante Nachricht verwerfen")
-        }
-        .font(.footnote)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .background(.bar)
-        .modifier(ScheduledRowActions(scheduled: s))
-    }
-
-    private func send() {
-        let text = draft
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        draft = ""
-        if let m = editing {
-            editing = nil
-            Task { await model.edit(m, text: text) }
-            return
-        }
-        let reply = replyTo?.id
-        replyTo = nil
-        Task { await model.send(text, replyTo: reply) }
     }
 }
 
@@ -379,28 +287,5 @@ struct BroadcastDeliveryView: View {
         case .delivered: return String(localized: "Zugestellt")
         case .read: return String(localized: "Gelesen")
         }
-    }
-}
-
-/// Chatliste: „Neue Broadcast-Liste“ oben rechts (wie GroupListAdditions).
-struct SocialListAdditions: ViewModifier {
-    @Binding var path: [String]
-    @State private var showNew = false
-
-    func body(content: Content) -> some View {
-        content
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNew = true } label: { Image(systemName: "megaphone") }
-                        .accessibilityLabel("Neue Broadcast-Liste")
-                        .accessibilityIdentifier("chats.newBroadcast")
-                }
-            }
-            .sheet(isPresented: $showNew) {
-                BroadcastEditView(list: nil) { id in
-                    showNew = false
-                    if let id { path = [id] }
-                }
-            }
     }
 }

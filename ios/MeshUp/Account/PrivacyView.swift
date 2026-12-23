@@ -9,6 +9,7 @@ struct PrivacyView: View {
 
     var body: some View {
         Form {
+            AppLockSection()
             Section {
                 Picker("Zuletzt online", selection: Binding(get: { account.privacy.lastSeen }, set: { v in Task { await account.setPrivacy { $0.lastSeen = v } } })) {
                     visibilityOptions
@@ -81,10 +82,6 @@ struct PrivacyView: View {
             } footer: {
                 Text("Beim Senden eines Links lädt dein Gerät Titel und Bild der Seite. Empfänger rufen die Seite nie selbst ab. Kartenausschnitte bei Standorten lädt Apple Karten – aus, dann öffnet erst Antippen die Karte.")
             }
-            Section {
-            } footer: {
-                Text("Mit App-Sperre zeigt die App-Übersicht von iOS keinen Inhalt von MeshUp. Bildschirmfotos kann iOS nicht verhindern.")
-            }
         }
         .navigationTitle("Datenschutz")
         .navigationBarTitleDisplayMode(.inline)
@@ -102,6 +99,30 @@ struct PrivacyView: View {
         guard let m = AppModel.shared.messenger else { return }
         await m.setProfileVisibility(photo: photo ?? profile.photoVisibility, about: about ?? profile.aboutVisibility)
         await profile.refresh()
+    }
+}
+
+/// „App-Sperre“: erst einmal entsperren, dann gilt sie; ohne Gerätecode sagt ein Hinweis, wo man ihn einrichtet.
+private struct AppLockSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var noPasscode = false
+
+    var body: some View {
+        Section {
+            Toggle("App-Sperre", isOn: Binding(get: { model.lockSetting }, set: { on in
+                if on { Task { noPasscode = await !model.enableAppLock() } } else { model.appLock = false }
+            }))
+            .alert("Kein Gerätecode eingerichtet", isPresented: $noPasscode) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Richte in den iOS-Einstellungen unter „Face ID & Code“ einen Code ein, dann kannst du MeshUp damit sperren.")
+            }
+            AppLockDelayPicker()
+            // Ohne Inhalt in Benachrichtigungen (Notifications/NotificationSettingsView.swift).
+            AppLockNotificationContentToggle()
+        } footer: {
+            Text("Beim Öffnen Face ID, Touch ID bzw. den Gerätecode verlangen. Die App-Übersicht von iOS zeigt dann keinen Inhalt von MeshUp; Bildschirmfotos kann iOS nicht verhindern.")
+        }
     }
 }
 

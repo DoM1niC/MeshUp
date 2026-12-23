@@ -110,7 +110,7 @@ struct FeedContactRow: View {
             switch following {
             case .none:
                 Button("Folgen") { Task { await feed.follow(key) } }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButton()
                     .controlSize(.small)
                     .accessibilityIdentifier("contact.feed.follow")
             case .requested, .following:

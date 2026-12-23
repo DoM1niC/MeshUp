@@ -122,7 +122,10 @@ struct StoryEmojiPicker: View {
 /// dort auch gehen (Reaktionen im Feed: keine Tastenkappen wie 1️⃣).
 struct EmojiCatalogView: View {
     var accepts: (String) -> Bool = { _ in true }
+    /// Suchfeld in Arbeit bzw. verlassen (Emoji-Fach unter der Eingabe).
+    var onSearch: ((Bool) -> Void)?
     let pick: (String) -> Void
+    @FocusState private var searching: Bool
     @State private var all: [StoryEmojiCatalog.Entry] = []
     @State private var recents = StoryEmojiRecents.load()
     @State private var query = ""
@@ -131,8 +134,14 @@ struct EmojiCatalogView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TextField("Emoji suchen", text: $query)
-                .textFieldStyle(.roundedBorder)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Emoji suchen", text: $query).focused($searching)
+            }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color(.tertiarySystemFill), in: Capsule())
+                .onChange(of: searching) { _, on in onSearch?(on) }
                 .padding(.horizontal)
                 .padding(.bottom, 6)
                 .accessibilityIdentifier("story.emoji.search")

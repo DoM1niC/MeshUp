@@ -47,7 +47,7 @@ struct NetCookieLoginStep: View {
             if let error { Text(error).foregroundStyle(.red) }
             if url != nil {
                 Button { showWeb = true } label: { Label("Anmeldeseite öffnen", systemImage: "safari") }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButton()
                 Text("Die Seite läuft in einer eigenen, leeren Sitzung. Danach löscht MeshUp ihre Cookies und Daten wieder von diesem Gerät.")
                     .font(.footnote).foregroundStyle(.secondary)
             } else {
@@ -85,7 +85,7 @@ struct NetCookieLoginStep: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Button("Übernehmen") { send(manualValues) }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
                 .disabled(!NetCookieLogin.complete(step.fields, manualValues))
         }
         .padding(.top, 6)
@@ -128,10 +128,10 @@ private struct NetCookieWebSheet: View {
                     HStack {
                         Text("Anmeldedaten gefunden – übernehmen oder weiter anmelden").font(.footnote)
                         Spacer()
-                        Button("Übernehmen") { finish() }.buttonStyle(.borderedProminent)
+                        Button("Übernehmen") { finish() }.prominentButton()
                     }
                     .padding(10)
-                    .background(Color.accentColor.opacity(0.12))
+                    .background(MeshTheme.accent.opacity(0.12))
                 }
                 NetCookieWebView(web: web, url: url, userAgent: step.userAgent)
             }

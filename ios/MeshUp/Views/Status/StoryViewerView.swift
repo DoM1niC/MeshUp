@@ -87,7 +87,7 @@ struct StoryViewerView: View {
         .mentionTaps { key in if mentionPeople.openable(key) { mentionContact = StoryMentionTarget(key: key) } }
         .sheet(item: $mentionContact) { t in
             ContactInfoView(key: t.key, name: AppModel.shared.name(of: t.key),
-                            verified: AppModel.shared.chats.first { $0.id == t.key }?.contact.verified ?? false)
+                            verified: AppModel.shared.chats.first { $0.id == t.key }?.contact.verified ?? false) { dismiss() }
                 .environment(AppModel.shared)
         }
         .sheet(isPresented: $showViewers) {

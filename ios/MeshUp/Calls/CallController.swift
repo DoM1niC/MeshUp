@@ -678,7 +678,7 @@ final class CallController: NSObject {
         }
         Task {
             if AppModel.shared.phase == .loading { await AppModel.shared.load() }
-            await messenger?.didWake()
+            await messenger?.reconnect()
         }
     }
 

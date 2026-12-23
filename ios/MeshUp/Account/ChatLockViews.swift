@@ -41,7 +41,7 @@ struct LockedChatsView: View {
                         NavigationLink {
                             ChatView(chat: chat.contact.key)
                         } label: {
-                            ChatRow(chat: chat, online: model.isOnline(chat.contact.key), typing: model.typing.contains(chat.contact.key))
+                            ChatRow(chat: chat, online: model.isOnline(chat.contact.key), typing: model.typing[chat.contact.key] != nil)
                         }
                         .swipeActions(edge: .trailing) {
                             Button { Task { await account.setLocked(chat.contact.key, false) } } label: {
@@ -75,7 +75,7 @@ struct LockedPlaceholder: View {
             Text(title).font(.headline)
             Text(text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button("Entsperren") { Task { await AccountModel.shared.unlockChats() } }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
                 .accessibilityIdentifier("chatlock.unlock")
         }
         .padding(32)

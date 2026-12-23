@@ -81,7 +81,7 @@ struct MoveOutView: View {
             let target = s.target
             if s.reason != 0 {
                 MoveOutcome(icon: "exclamationmark.circle", tint: .red, text: moveReasonText(s.reason)) {
-                    Button("Zurück") { move.dismissOut() }.buttonStyle(.borderedProminent)
+                    Button("Zurück") { move.dismissOut() }.prominentButton()
                 }
             } else if s.searching {
                 search(s.found)
@@ -134,15 +134,15 @@ struct MoveOutView: View {
         case .finishing:
             MoveProgress(text: String(localized: "Das neue Handy richtet dein Konto ein …"), fraction: 1)
         case .done(let name):
-            MoveOutcome(icon: "checkmark.circle", tint: .accentColor, title: String(localized: "Umzug abgeschlossen"),
+            MoveOutcome(icon: "checkmark.circle", tint: MeshTheme.accent, title: String(localized: "Umzug abgeschlossen"),
                         text: String(localized: "Dein Konto läuft jetzt auf „\(name.isEmpty ? target : name)“. MeshUp wird auf diesem Handy gleich zurückgesetzt.")) {
                 Button("Jetzt zurücksetzen") { move.finishAndReset() }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButton()
                     .accessibilityIdentifier("move.out.reset")
             }
         case .failed(let reason, _, _):
             MoveOutcome(icon: "exclamationmark.circle", tint: .red, text: String(localized: "Umzug abgebrochen: \(moveReasonText(reason))")) {
-                Button("Neu beginnen") { move.dismissOut() }.buttonStyle(.borderedProminent)
+                Button("Neu beginnen") { move.dismissOut() }.prominentButton()
             }
         }
     }
@@ -181,7 +181,7 @@ struct MoveOutView: View {
                 } label: {
                     Label("QR-Code scannen", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity).padding(.vertical, 4)
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
                 .accessibilityIdentifier("move.out.scan")
                 Button {
                     move.search()
@@ -331,7 +331,7 @@ private struct MoveNumberEntry: View {
             } label: {
                 Text("Weiter").frame(maxWidth: .infinity).padding(.vertical, 4)
             }
-            .buttonStyle(.borderedProminent)
+            .prominentButton()
             .disabled(!ready)
             .accessibilityIdentifier("move.out.numberGo")
             Button("Abbrechen", action: onCancel)
@@ -404,7 +404,7 @@ private struct MoveConfirm: View {
             } label: {
                 Text("Jetzt umziehen").frame(maxWidth: .infinity).padding(.vertical, 4)
             }
-            .buttonStyle(.borderedProminent)
+            .prominentButton()
             .accessibilityIdentifier("move.out.go")
             Button("Abbrechen", action: onCancel)
         }
@@ -476,7 +476,7 @@ struct MoveStepRow: View {
             Text("\(number)")
                 .font(.callout.bold())
                 .frame(width: 28, height: 28)
-                .background(Color.accentColor.opacity(0.18), in: Circle())
+                .background(MeshTheme.accent.opacity(0.18), in: Circle())
             Text(text)
         }
     }

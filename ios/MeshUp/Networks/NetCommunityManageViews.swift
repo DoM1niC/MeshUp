@@ -496,7 +496,7 @@ private struct NetSpaceInviteCard: View {
                             .buttonStyle(.bordered)
                             .accessibilityIdentifier("netInvite.decline")
                         Button("Annehmen") { answer(true) }
-                            .buttonStyle(.borderedProminent)
+                            .prominentButton()
                             .accessibilityIdentifier("netInvite.accept")
                         if busy { ProgressView() }
                     }

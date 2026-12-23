@@ -8,14 +8,9 @@ struct NetChatInfoView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var nets = NetworksModel.shared
-    @State private var account = AccountModel.shared
-    @State private var flags = ChatsModel.shared
     let chat: String
-    /// Im offenen Chat zu einer Nachricht springen (aus Medien und Markierten).
-    var jump: (ChatMessage) -> Void = { _ in }
     @State private var options = NetManageOptions()
     @State private var ghosts: [String: NetGhostInfo] = [:]
-    @State private var starred = 0
     @State private var query = ""
     @State private var member: NetMemberTarget?
     @State private var sheet: InfoSheet?
@@ -25,7 +20,7 @@ struct NetChatInfoView: View {
     @State private var notice: String?
 
     private enum InfoSheet: String, Identifiable {
-        case media, starred, wallpaper, export, add
+        case export, add
         var id: String { rawValue }
     }
 
@@ -39,8 +34,9 @@ struct NetChatInfoView: View {
                     if let text = infoText(c) {
                         Section(c.isDirect ? "Info" : "Beschreibung") { Text(text).textSelection(.enabled) }
                     }
-                    contentSection
-                    settingsSection(c, network: network)
+                    ChatInfoContent(chat: chat, title: c.title) { dismiss() }
+                    ChatInfoSettings(chat: chat, storyAuthor: c.isDirect ? c.peer : nil)
+                    archiveSection(network)
                     if let space = community(c) {
                         Section("Community") {
                             NavigationLink { NetCommunityView(space: space.id) { dismiss() } } label: {
@@ -63,7 +59,6 @@ struct NetChatInfoView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
             .task(id: nets.chats[chat]) { await load() }
-            .task(id: flags.starred) { starred = await flags.starredMessages(chat: chat).count }
             .sheet(item: $sheet) { content($0) }
             .netMemberSheet($member) { dismiss() }
             .imageViewer($viewing)
@@ -79,32 +74,9 @@ struct NetChatInfoView: View {
         ghosts = await model.messenger?.netGhosts(ids) ?? [:]
     }
 
-    /// Blatt schließen, dann dieses, dann im Chat springen – nacheinander, sonst bleibt eins stehen.
-    private func leave(to m: ChatMessage) {
-        sheet = nil
-        Task {
-            try? await Task.sleep(for: .milliseconds(450))
-            dismiss()
-            try? await Task.sleep(for: .milliseconds(450))
-            jump(m)
-        }
-    }
-
     @ViewBuilder
     private func content(_ s: InfoSheet) -> some View {
-        let title = nets.chats[chat]?.title ?? ""
         switch s {
-        case .media: ChatMediaView(chat: chat, title: title) { leave(to: $0) }
-        case .starred:
-            NavigationStack {
-                StarredMessagesView(chat: chat) { leave(to: $0) }
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { sheet = nil } } }
-            }
-        case .wallpaper:
-            NavigationStack {
-                WallpaperEditorView(chat: chat)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { sheet = nil } } }
-            }
         case .export: ChatExportSheet(chat: chat)
         case .add: NetAddMembersView(chat: chat)
         }
@@ -130,6 +102,9 @@ struct NetChatInfoView: View {
             }
             .frame(maxWidth: .infinity)
             .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            // Wie bei MeshUp-Kontakten: Anrufe nur, wo Bridge und Chat sie können.
+            ChatInfoButtons(chat: chat, direct: c.isDirect, add: !c.isDirect && options.members.invite ? { sheet = .add } : nil) { dismiss() }
         }
     }
 
@@ -139,59 +114,14 @@ struct NetChatInfoView: View {
         return text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? text : nil
     }
 
-    private var contentSection: some View {
-        Section {
-            Button { sheet = .media } label: { Label("Medien, Links und Doks", systemImage: "photo.on.rectangle") }
-                .accessibilityIdentifier("net.info.media")
-            Button { sheet = .starred } label: {
-                LabeledContent {
-                    Text(starred > 0 ? "\(starred)" : String(localized: "Keine"))
-                } label: {
-                    Label("Markierte Nachrichten", systemImage: "star")
-                }
-            }
-            .accessibilityIdentifier("net.info.starred")
-        }
-        .foregroundStyle(.primary)
-    }
-
-    @ViewBuilder
-    private func settingsSection(_ c: NetChatInfo, network: String) -> some View {
+    private func archiveSection(_ network: String) -> some View {
         let settings = model.chats.first { $0.id == chat }?.settings ?? model.openSettings
-        let favorite = flags.isFavorite(chat)
-        Section {
-            Toggle(isOn: Binding(get: { settings.muted }, set: { on in
-                Task { await model.updateChat(chat) { $0.mutedUntil = on ? Int64.max / 2 : 0 } }
-            })) {
-                NetCaptionLabel("Stummschalten", String(localized: "Keine Benachrichtigungen aus diesem Chat"), icon: "bell.slash")
-            }
-            .accessibilityIdentifier("net.info.mute")
-            if let peer = c.peer, c.isDirect {
-                Toggle(isOn: Binding(get: { StatusModel.shared.muted.contains(peer) }, set: { on in
-                    Task { await StatusModel.shared.setMuted(peer, on) }
-                })) {
-                    NetCaptionLabel("Status stummschalten", String(localized: "Neue Status erscheinen nicht oben in der Liste"), icon: "circle.dashed")
-                }
-            }
+        return Section {
             Toggle(isOn: Binding(get: { settings.archived }, set: { on in Task { await model.updateChat(chat) { $0.archived = on } } })) {
                 Label("In \(network) archiviert", systemImage: "archivebox")
             }
             .accessibilityIdentifier("net.info.archived")
-            Button {
-                Task {
-                    await flags.setFavorite(chat, !favorite)
-                    await flags.changed(nil)
-                }
-            } label: {
-                Label(favorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen", systemImage: favorite ? "heart.fill" : "heart")
-            }
-            .accessibilityIdentifier("net.info.favorite")
-            Button { sheet = .wallpaper } label: { Label("Hintergrund", systemImage: "paintbrush") }
-            Toggle(isOn: Binding(get: { account.isLocked(chat) }, set: { on in Task { await account.setLocked(chat, on) } })) {
-                Label("Chat sperren", systemImage: "lock")
-            }
         }
-        .foregroundStyle(.primary)
     }
 
     private func community(_ c: NetChatInfo) -> NetChatInfo? {

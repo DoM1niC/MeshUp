@@ -52,7 +52,7 @@ struct CommunitiesView: View {
                         Text("Communitys fassen Gruppen zu einem Thema zusammen – mit einer Ankündigungsgruppe für alle.")
                     } actions: {
                         Button("Neue Community") { creating = true }
-                            .buttonStyle(.borderedProminent)
+                            .prominentButton()
                     }
                 }
             }
@@ -119,7 +119,7 @@ struct CommunityInviteCard: View {
                         Button("Ablehnen") { act { await model.decline(invite) } }
                             .buttonStyle(.bordered)
                         Button("Annehmen") { act { await model.accept(invite) } }
-                            .buttonStyle(.borderedProminent)
+                            .prominentButton()
                             .accessibilityIdentifier("community.invite.accept")
                     }
                     .controlSize(.small)
@@ -264,7 +264,7 @@ struct JoinCommunityView: View {
                     model.path = [.community(link.communityId)]
                     done()
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
             } else {
                 Text("Du bittest einen Admin von „\(name)“, dich aufzunehmen. Die Community erscheint, sobald ein Admin annimmt.")
                     .font(.footnote)
@@ -287,7 +287,7 @@ struct JoinCommunityView: View {
                             }
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButton()
                     .disabled(busy)
                     .accessibilityIdentifier("community.join")
                 }
@@ -322,17 +322,17 @@ struct CommunityImageView: View {
     }
 
     var body: some View {
-        let hue = Double(seed.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xffff } % 360) / 360
+        let colors = MeshTheme.chat.initials(for: seed)
         let shape = isGroup ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
         Group {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Rectangle()
-                    .fill(Color(hue: hue, saturation: 0.45, brightness: 0.8))
+                    .fill(colors.background)
                     .overlay(Image(systemName: isGroup ? "person.3.fill" : "person.3.sequence.fill")
                         .font(.system(size: size * 0.3))
-                        .foregroundStyle(.white))
+                        .foregroundStyle(colors.text))
             }
         }
         .frame(width: size, height: size)

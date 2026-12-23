@@ -59,7 +59,7 @@ struct FetchMediaSection: View {
         HStack(spacing: 12) {
             Image(systemName: "photo.on.rectangle.angled")
                 .font(.title2)
-                .foregroundStyle(direct || running ? Color.accentColor : .secondary)
+                .foregroundStyle(direct || running ? MeshTheme.accent : .secondary)
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Fotos in voller Größe laden").foregroundStyle(.primary)

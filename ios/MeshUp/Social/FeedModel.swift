@@ -39,8 +39,9 @@ final class FeedModel {
     var myKey: String { AppModel.shared.myKey }
 
     /// Meldung aus dem Kern: nur Feed-Ereignisse und „alles“ laden den Feed neu.
-    func changed(_ chat: String?) async {
-        if chat == nil || chat == Messenger.feedEventChat { await refresh() }
+    /// [chats]: nur diese haben sich geändert; nil = alles.
+    func changed(_ chats: Set<String>?) async {
+        if chats?.contains(Messenger.feedEventChat) ?? true { await refresh() }
     }
 
     func refresh() async {

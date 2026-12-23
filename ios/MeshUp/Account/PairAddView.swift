@@ -76,7 +76,7 @@ struct PairAddView: View {
             } label: {
                 Label("QR-Code scannen", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity).padding(.vertical, 4)
             }
-            .buttonStyle(.borderedProminent)
+            .prominentButton()
             .accessibilityIdentifier("pair.scan")
         }
         .padding(.horizontal, 20)
@@ -108,14 +108,14 @@ struct PairAddView: View {
         case .finishing:
             MoveProgress(text: String(localized: "Gerät wird eingetragen …"), fraction: nil)
         case .done(let name, _, let confirmed, _):
-            MoveOutcome(icon: "checkmark.circle", tint: .accentColor,
+            MoveOutcome(icon: "checkmark.circle", tint: MeshTheme.accent,
                         text: confirmed ? String(localized: "\(name) hinzugefügt")
                             : String(localized: "\(name) hinzugefügt. Das Gerät hat den Abschluss nicht bestätigt – startet es nicht als Teil deines Kontos, dort erneut verknüpfen.")) {
                 Button("Fertig") {
                     pair.dismissAdd()
                     dismiss()
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
                 .accessibilityIdentifier("pair.done")
             }
         case .failed(let reason, _):
@@ -144,7 +144,7 @@ struct PairAddView: View {
                 pair.dismissAdd()
                 scanning = true
             }
-            .buttonStyle(.borderedProminent)
+            .prominentButton()
         }
     }
 
@@ -181,7 +181,7 @@ struct PairAddView: View {
                 Button(request.resume != nil ? "Fortsetzen" : "Hinzufügen") {
                     Task { await pair.answerAdd(request.resume?.content ?? (request.relay ? .previews : content)) }
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
                 .accessibilityIdentifier("pair.confirm")
             }
         }

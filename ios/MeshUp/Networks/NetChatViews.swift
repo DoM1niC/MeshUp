@@ -4,44 +4,13 @@ import SwiftUI
 // Netz-Chats im Chat (ui/chat der App, Netz-Zweige): Hinweis „bis zu deiner Bridge“, Kopfzeile, Einladungen und Sendefehler
 // an den Nachrichten, Menü (Blockieren, Verlauf), Chatinfo. ChatView ruft das nur für Chats „x:…“ auf.
 
-/// Hinweis über dem Verlauf: Die MeshUp-Verschlüsselung reicht bis zur Bridge; antippen zeigt die Einzelheiten.
-struct NetChatBanner: View {
-    @State private var nets = NetworksModel.shared
-    let chat: String
-    @State private var showDetails = false
-
-    var body: some View {
-        if let c = nets.open, c.id == chat {
-            let network = NetText.networkName(c.network, bridge: nets.bridge(c.bridge))
-            Button { showDetails = true } label: {
-                Label("Über \(network): Die MeshUp-Verschlüsselung reicht bis zu deiner Bridge. Tippe für Details.", systemImage: "lock.trianglebadge.exclamationmark")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(.bar)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("chat.netBanner")
-            .alert("Verschlüsselt bis zu deiner Bridge", isPresented: $showDetails) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(NetText.security(network: c.network, networkName: network) + "\n\n"
-                     + String(localized: "Kontakte in anderen Netzen haben keine Sicherheitsnummer und lassen sich nicht über MeshUp bestätigen."))
-            }
-        }
-    }
-}
-
 /// Zweite Zeile im Chatkopf: online bzw. zuletzt online (presence.v1, solange der Chat offen ist), Teilnehmer, sonst das Netz.
 struct NetChatSubtitle: View {
     @State private var nets = NetworksModel.shared
     let chat: String
 
     var body: some View {
-        if let text { Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+        if let text { Text(text) }
     }
 
     private var text: String? {
@@ -172,7 +141,7 @@ private struct NetInviteCard: View {
                     Text(expired ? String(localized: "Abgelaufen") : (joining ? String(localized: "Trete bei …") : String(localized: "Beitreten")))
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
                 .disabled(expired || joining)
             }
             if let result { Text(result).font(.caption).foregroundStyle(.secondary) }

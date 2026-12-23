@@ -25,13 +25,14 @@ extension CommunityModel {
 
 /// Treffer der Suche im Text hervorheben – gefaltet gesucht (TextFold), markiert wird die Stelle im Originaltext.
 enum FoldHighlight {
+    @MainActor
     static func text(_ text: String, _ query: String) -> AttributedString {
         var out = AttributedString(text)
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return out }
         for match in TextFold.findAll(text, q) {
             guard let range = TextFold.range(of: match, in: text), let r = Range<AttributedString.Index>(range, in: out) else { continue }
-            out[r].foregroundColor = .accentColor
+            out[r].foregroundColor = MeshTheme.accent
             out[r].inlinePresentationIntent = .stronglyEmphasized
         }
         return out
@@ -195,7 +196,7 @@ struct AnnouncementIcon: View {
     var body: some View {
         Image(systemName: "megaphone.fill")
             .font(.system(size: size * 0.42))
-            .foregroundStyle(.white)
+            .foregroundStyle(MeshTheme.onAccent)
             .frame(width: size, height: size)
             .background(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(.tint))
             .accessibilityHidden(true)
@@ -232,7 +233,7 @@ struct CommunityChatRow<Leading: View>: View {
                     if unread > 0 {
                         Text(unread > 99 ? "99+" : "\(unread)")
                             .font(.caption.bold())
-                            .foregroundStyle(.white)
+                            .foregroundStyle(MeshTheme.onAccent)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(Capsule().fill(.tint))

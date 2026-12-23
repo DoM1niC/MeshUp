@@ -46,23 +46,6 @@ final class NotificationSettings {
     }
 }
 
-/// Eintrag „Benachrichtigungen“ in den Einstellungen – mit durchgestrichener Glocke, wenn iOS nichts durchlässt.
-struct NotificationSettingsSection: View {
-    private var settings: NotificationSettings { .shared }
-
-    var body: some View {
-        Section {
-            NavigationLink {
-                NotificationSettingsView()
-            } label: {
-                Label("Benachrichtigungen", systemImage: settings.blocked || !settings.prefs.enabled ? "bell.slash" : "bell")
-            }
-            .accessibilityIdentifier("settings.notifications")
-        }
-        .task { await settings.refresh() }
-    }
-}
-
 struct NotificationSettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
     private var settings: NotificationSettings { .shared }

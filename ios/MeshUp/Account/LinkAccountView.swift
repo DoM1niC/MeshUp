@@ -104,15 +104,15 @@ struct LinkAccountView: View {
             case .staging:
                 MoveProgress(text: String(localized: "Daten werden eingerichtet …"), fraction: nil)
             case .done(let accountName):
-                MoveOutcome(icon: "checkmark.circle", tint: .accentColor,
+                MoveOutcome(icon: "checkmark.circle", tint: MeshTheme.accent,
                             text: String(localized: "Fertig! MeshUp startet neu und läuft dann als Gerät von \(accountName).")) {
                     Button("Neu starten") { Task { await pair.restartLink() } }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButton()
                         .accessibilityIdentifier("link.restart")
                 }
             case .failed(let reason, _):
                 MoveOutcome(icon: "exclamationmark.circle", tint: .red, text: String(localized: "Verknüpfen fehlgeschlagen: \(pairReasonText(reason))")) {
-                    Button("Erneut versuchen") { pair.startLink() }.buttonStyle(.borderedProminent)
+                    Button("Erneut versuchen") { pair.startLink() }.prominentButton()
                 }
             default:
                 if let code = s.code {
@@ -148,7 +148,7 @@ struct LinkAccountView: View {
             } label: {
                 Text("Code anzeigen").frame(maxWidth: .infinity).padding(.vertical, 4)
             }
-            .buttonStyle(.borderedProminent)
+            .prominentButton()
             .accessibilityIdentifier("link.start")
         }
         .padding(.horizontal, 20)

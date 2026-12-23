@@ -20,7 +20,7 @@ struct FeedPeopleView: View {
                             Button("Ablehnen") { Task { await feed.answer(p.key, accept: false) } }
                                 .buttonStyle(.bordered)
                             Button("Annehmen") { Task { await feed.answer(p.key, accept: true) } }
-                                .buttonStyle(.borderedProminent)
+                                .prominentButton()
                         }
                         .controlSize(.small)
                     }

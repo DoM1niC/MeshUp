@@ -73,7 +73,7 @@ struct StoryForwardSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(model.chats.filter { !$0.settings.archived }, selection: $selected) { chat in
+            List(model.chats.filter { !$0.settings.archived && !$0.contact.blocked }, selection: $selected) { chat in
                 HStack(spacing: 10) {
                     AvatarView(key: chat.contact.key, name: chat.contact.displayName, size: 32)
                     Text(chat.contact.displayName)

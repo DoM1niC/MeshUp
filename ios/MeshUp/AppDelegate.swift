@@ -89,11 +89,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let sos = response.notification.request.content.userInfo["sos"] as? String
         let sosReply = SosController.reply(forAction: response.actionIdentifier)
         let markRead = response.actionIdentifier == AppDelegate.markReadAction
+        let message = response.notification.request.content.userInfo[NotificationKeys.messageIdKey] as? String
         Task { @MainActor in
             if let chat, let reply {
-                await AppModel.shared.reply(reply, to: chat)
+                await AppModel.shared.reply(reply, to: chat, about: message)
             } else if let chat, markRead {
-                await AppModel.shared.markReadFromNotification(chat)
+                await AppModel.shared.markReadFromNotification(chat, about: message)
             } else if let sos, let sosReply {
                 await AppModel.shared.fetchNow()
                 await SosController.shared.respond(sos, kind: sosReply)
@@ -107,7 +108,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                     StatusModel.shared.tab = .status
                     StatusModel.shared.open(author: chat, start: story)
                 } else if let chat {
-                    AppModel.shared.pendingChat = chat
+                    await AppModel.shared.openFromNotification(chat, about: message)
                 }
             }
             completionHandler()

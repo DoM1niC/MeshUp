@@ -47,7 +47,7 @@ private struct NetCommunityHeader: View {
             if unread > 0 {
                 Text("\(unread)")
                     .font(.caption.bold())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(MeshTheme.onAccent)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .background(Capsule().fill(.tint))
@@ -90,7 +90,7 @@ private struct NetCommunityChatRow: View {
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     if let n = summary?.unread, n > 0 {
-                        Text("\(n)").font(.caption2.bold()).foregroundStyle(.white)
+                        Text("\(n)").font(.caption2.bold()).foregroundStyle(MeshTheme.onAccent)
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background(Capsule().fill(.tint))
                     }

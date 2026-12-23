@@ -31,6 +31,7 @@ enum StoryMentionText {
     /// Wie storyText der App: Links und Erwähnungen in der Textfarbe [color] (Links unterstrichen, Erwähnungen halbfett), ich
     /// selbst fett und mit 16 % hinterlegt. [font] liefert die Schrift des Status in einer Stärke (nil = die eigene). Die Linkfarbe
     /// setzt der Betrachter mit `.tint(color)`.
+    @MainActor
     static func attributed(_ story: Story, people: [String: MentionPerson], myKey: String, color: Color = .white,
                            font: (Font.Weight?) -> Font) -> AttributedString {
         let s = shown(story, people: people, myKey: myKey)

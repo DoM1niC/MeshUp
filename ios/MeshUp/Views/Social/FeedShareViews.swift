@@ -79,7 +79,7 @@ struct FeedShareSheet: View {
     /// gibt es keine Karte) und keine Broadcast-Listen.
     private var chats: [ChatSummary] {
         model.chats.filter { chat in
-            !chat.contact.key.isNetChat && chat.broadcast == nil && !chat.settings.archived && !AccountModel.shared.isLocked(chat.contact.key)
+            !chat.contact.key.isNetChat && !chat.contact.blocked && chat.broadcast == nil && !chat.settings.archived && !AccountModel.shared.isLocked(chat.contact.key)
                 && chat.group.map { $0.active && $0.selfKey == nil } ?? true
         }
     }

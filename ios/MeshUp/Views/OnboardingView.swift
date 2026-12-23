@@ -71,7 +71,7 @@ struct OnboardingView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
-            .buttonStyle(.borderedProminent)
+            .prominentButton()
             .accessibilityIdentifier("onboarding.start")
             .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || busy)
             // Konto und Daten: Backup von iPhone oder Android (Account/BackupViews.swift).

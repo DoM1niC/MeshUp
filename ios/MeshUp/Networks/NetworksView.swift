@@ -2,23 +2,6 @@ import MeshUpCore
 import SwiftUI
 import UIKit
 
-/// Eintrag in den Einstellungen: „Erweitert → Verbundene Netze“ (bewusst unauffällig, wie in der Android-App).
-struct NetworksSettingsSection: View {
-    @State private var nets = NetworksModel.shared
-
-    var body: some View {
-        Section("Erweitert") {
-            NavigationLink {
-                NetworksView()
-            } label: {
-                LabeledContent("Verbundene Netze", value: nets.bridges.isEmpty ? String(localized: "Keine Bridge gekoppelt")
-                    : String(localized: "\(nets.bridges.count) Bridges gekoppelt"))
-            }
-            .accessibilityIdentifier("settings.networks")
-        }
-    }
-}
-
 /// Verbundene Netze (ui/networks/NetworksScreen.kt): eigene Bridges koppeln, ihr Stand, Konten in den Netzen, Anmeldung.
 struct NetworksView: View {
     @Environment(AppModel.self) private var model

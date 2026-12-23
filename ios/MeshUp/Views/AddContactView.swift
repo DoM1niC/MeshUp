@@ -58,7 +58,7 @@ struct AddContactView: View {
                 }
 
                 switch mode {
-                case .show: myCard
+                case .show: MyCodeCard()
                 case .scan: scanner
                 }
                 Spacer(minLength: 0)
@@ -88,29 +88,6 @@ struct AddContactView: View {
                 Text(verifyResult == true
                      ? "Der Schlüssel dieses Kontakts ist bestätigt. Ab jetzt ist er als verifiziert markiert."
                      : "Der gescannte Code gehört nicht zu diesem Kontakt. Möglicherweise hat sich jemand dazwischengeschaltet oder ihr habt den falschen Code gescannt.")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var myCard: some View {
-        if let card = model.card {
-            VStack(spacing: 14) {
-                QRCodeView(text: card.toUri())
-                    .frame(width: 240, height: 240)
-                    .padding(16)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 20))
-                    .shadow(color: .black.opacity(0.1), radius: 8, y: 2)
-                Text(card.name).font(.title3.bold())
-                Text("Lass diesen Code mit MeshUp scannen – auf Android unter „Kontakt hinzufügen“.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-                ShareLink(item: card.invitation(german: Locale.current.language.languageCode?.identifier != "en")) {
-                    Label("Einladungslink teilen", systemImage: "square.and.arrow.up")
-                }
-                .buttonStyle(.bordered)
             }
         }
     }
@@ -172,56 +149,143 @@ struct AddContactView: View {
     }
 }
 
-/// Bestätigung vor dem Speichern: Name aus der Karte (nur ein Vorschlag), Kurzform des Schlüssels.
+/// Eigener Code (MyCodeTab der App): Bild, Name, QR-Code auf weißer Fläche – auch im dunklen Design gut zu lesen –, Kurz-ID,
+/// „Einladung kopieren“ und „Teilen“.
+struct MyCodeCard: View {
+    @Environment(AppModel.self) private var model
+    @State private var copied = false
+
+    var body: some View {
+        if let card = model.card {
+            let invitation = card.invitation(german: Locale.current.language.languageCode?.identifier != "en")
+            VStack(spacing: 14) {
+                VStack(spacing: 14) {
+                    AvatarView(key: model.myKey, name: card.name, size: 64)
+                    Text(card.name).font(.title3.bold())
+                    QRCodeView(text: card.toUri())
+                        .accessibilityLabel("Mein QR-Code")
+                        .frame(width: 220, height: 220)
+                        .padding(14)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    if let id = ShortId.text(model.myKey) {
+                        Text(id).font(.system(.subheadline, design: .monospaced)).textSelection(.enabled)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(MeshTheme.accent.opacity(0.15), in: Capsule())
+                            .accessibilityLabel("Kurz-ID \(id)")
+                            .accessibilityIdentifier("add.shortId")
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: 340)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+                Text("Lass diesen Code mit MeshUp scannen, um als Kontakt hinzugefügt zu werden.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                HStack(spacing: 10) {
+                    Button {
+                        UIPasteboard.general.string = invitation
+                        withAnimation { copied = true }
+                    } label: {
+                        Label(copied ? "Einladung kopiert" : "Einladung kopieren", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    }
+                    .accessibilityIdentifier("add.copy")
+                    ShareLink(item: invitation) { Label("Teilen", systemImage: "square.and.arrow.up") }
+                }
+                .quietButton()
+                .sensoryFeedback(.success, trigger: copied) { _, on in on }
+            }
+            .task(id: copied) {
+                guard copied else { return }
+                try? await Task.sleep(for: .seconds(2.5))
+                withAnimation { copied = false }
+            }
+        }
+    }
+}
+
+/// „Mein QR-Code“ aus den Einstellungen.
+struct MyCodeView: View {
+    var body: some View {
+        ScrollView { MyCodeCard().padding(.vertical, 24).frame(maxWidth: .infinity) }
+            .navigationTitle("Mein QR-Code")
+            .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Bestätigung vor dem Hinzufügen (ConfirmContactDialog der App) – auch für Links aus anderen Apps und NFC: Name aus der Karte (nur
+/// ein Vorschlag), Kurz-ID und wie sicher das ist. Der eigene Code und wer schon in den Kontakten steht, sagen das hier.
 struct ConfirmContactView: View {
     @Environment(AppModel.self) private var model
     let card: ContactCard
     /// Persönlich ausgetauscht (QR-Code mit der Kamera): wird als verifiziert gespeichert.
     var verified = false
     let done: (String?) -> Void
+    @State private var existing: Contact?
     @State private var error: String?
     @State private var busy = false
 
+    private var own: Bool { card.key == model.myKey }
+    private var saved: Bool { existing?.saved == true }
+    private var name: String {
+        if let existing { return existing.displayName }
+        return card.name.isEmpty ? String(localized: "Unbekannt") : card.name
+    }
+
     var body: some View {
-        VStack(spacing: 16) {
-            Avatar(name: card.name, key: card.key, size: 72)
+        VStack(spacing: 14) {
+            AvatarView(key: card.key, name: name, size: 72)
                 .padding(.top, 24)
-            Text(card.name.isEmpty ? String(localized: "Unbekannt") : card.name)
-                .font(.title2.bold())
-            Text(card.key.chunked(4).prefix(4).joined(separator: " ") + " …")
-                .font(.system(.footnote, design: .monospaced))
-                .foregroundStyle(.secondary)
-            Text(verified ? "Persönlich ausgetauscht (QR/NFC) – der Kontakt wird als verifiziert markiert."
-                          : "Prüft danach gemeinsam die Sicherheitsnummer, um sicherzugehen, dass niemand dazwischen sitzt.")
-                .font(.footnote)
+            Text(name).font(.title2.bold()).multilineTextAlignment(.center)
+            if let id = ShortId.text(card.key) {
+                Text(id).font(.system(.subheadline, design: .monospaced)).foregroundStyle(.secondary)
+            }
+            hint
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
             if let error {
                 Text(error).font(.footnote).foregroundStyle(.red)
             }
-            HStack {
-                Button("Abbrechen") { done(nil) }
-                    .buttonStyle(.bordered)
-                Button("Hinzufügen") {
-                    busy = true
-                    Task {
-                        do {
-                            done(try await model.add(card, verified: verified))
-                        } catch {
-                            self.error = error.localizedDescription
-                            busy = false
-                        }
-                    }
+            Spacer(minLength: 0)
+            HStack(spacing: 12) {
+                Button { done(nil) } label: { Text(own ? "OK" : "Abbrechen").frame(maxWidth: .infinity) }
+                    .quietButton()
+                if !own {
+                    Button(action: add) { Text(saved ? "Chat öffnen" : "Hinzufügen").frame(maxWidth: .infinity) }
+                        .prominentButton()
+                        .accessibilityIdentifier("add.confirm")
+                        .disabled(busy)
                 }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("add.confirm")
-                .disabled(busy)
             }
-            Spacer()
+            .controlSize(.large)
         }
-        .padding()
+        .padding(20)
         .presentationDetents([.medium])
+        .task { existing = await model.messenger?.contact(card.key) }
+    }
+
+    private var hint: Text {
+        if own { return Text("Das ist dein eigener Code.") }
+        if saved { return Text("Ist bereits in deinen Kontakten.") }
+        return verified ? Text("Persönlich ausgetauscht (QR/NFC) – der Kontakt wird als verifiziert markiert.")
+            : Text("Über eine Einladung erhalten. Verifiziere den Kontakt später per QR-Code, wenn ihr euch trefft.")
+    }
+
+    /// Auch wer schon gespeichert ist, wird noch einmal hinzugefügt: So kommen neue Mesh-Nodes und die Bestätigung an.
+    private func add() {
+        busy = true
+        Task {
+            do {
+                done(try await model.add(card, verified: verified))
+            } catch {
+                self.error = error.localizedDescription
+                busy = false
+            }
+        }
     }
 }
 

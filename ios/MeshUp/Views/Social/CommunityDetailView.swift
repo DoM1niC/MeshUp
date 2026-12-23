@@ -165,7 +165,7 @@ struct CommunityDetailView: View {
                     HStack(spacing: 12) {
                         Image(systemName: "megaphone.fill")
                             .font(.system(size: 18))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(MeshTheme.onAccent)
                             .frame(width: 44, height: 44)
                             .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(.tint))
                         VStack(alignment: .leading, spacing: 2) {
@@ -319,7 +319,7 @@ private struct UnreadBadge: View {
     var body: some View {
         Text("\(count)")
             .font(.caption.bold())
-            .foregroundStyle(.white)
+            .foregroundStyle(MeshTheme.onAccent)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(Capsule().fill(.tint))

@@ -81,7 +81,7 @@ struct NetLoginScreen: View {
             case "complete":
                 Label("\(networkName) verbunden", systemImage: "checkmark.circle.fill").font(.title3.bold()).foregroundStyle(.green)
                 Text("Die Chats erscheinen nach und nach; der Verlauf wird übertragen.")
-                Button("Fertig") { dismiss() }.buttonStyle(.borderedProminent)
+                Button("Fertig") { dismiss() }.prominentButton()
             case "cancelled":
                 problem(String(localized: "Abgebrochen"))
             default:
@@ -130,7 +130,7 @@ struct NetLoginScreen: View {
     private func problem(_ text: String) -> some View {
         Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
         HStack {
-            Button("Erneut versuchen") { restart() }.buttonStyle(.borderedProminent)
+            Button("Erneut versuchen") { restart() }.prominentButton()
             Button("Zurück") {
                 Task { await nets.closeLogin(bridge: bridge) }
                 started = false
@@ -175,7 +175,7 @@ private struct NetLoginInputStep: View {
                     return v.isEmpty ? nil : NetKeyValue(key: f.id, value: v)
                 })
             }
-            .buttonStyle(.borderedProminent)
+            .prominentButton()
             .disabled(!ok)
         }
     }

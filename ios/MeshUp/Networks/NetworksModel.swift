@@ -197,6 +197,19 @@ final class NetworksModel {
         }
     }
 
+    /// Dasselbe mit Symbol; ein blockierter Kontakt lässt sich antippen und freigeben, wo die Bridge es kann.
+    func chatNotice(_ chat: String) -> ChatNotice? {
+        guard let text = composerNotice(chat), let c = open else { return nil }
+        guard c.blocked, bridge(c.bridge)?.paired == true else { return ChatNotice(text: text, symbol: c.active ? nil : "person.slash") }
+        guard bridge(c.bridge)?.has("block.v1") == true else {
+            let network = NetText.networkName(c.network, bridge: bridge(c.bridge))
+            return ChatNotice(text: String(localized: "Du hast \(c.title) blockiert. Freigeben geht nur in \(network)."), symbol: "hand.raised")
+        }
+        return ChatNotice(text: String(localized: "Du hast \(c.title) blockiert. Tippe zum Freigeben."), symbol: "hand.raised") {
+            Task { self.message = await self.setBlocked(chat, false) }
+        }
+    }
+
     /// Anzahl der Netz-Chats eines Kontos (für „Auch seine Chats löschen“).
     func chatCount(bridge: String, login: NetLogin) -> Int {
         let alone = !(logins[bridge] ?? []).contains { $0.login != login.login && $0.network == login.network }

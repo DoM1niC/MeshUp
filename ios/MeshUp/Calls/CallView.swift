@@ -150,7 +150,7 @@ struct CallView: View {
                             .buttonStyle(.bordered)
                             .accessibilityLabel("Video ablehnen")
                         Button("Wechseln") { Task { await calls.answerVideo(true) } }
-                            .buttonStyle(.borderedProminent)
+                            .prominentButton()
                             .accessibilityLabel("Zu Video wechseln")
                     }
                 }
@@ -392,48 +392,128 @@ struct AudioRouteButton: View {
     }
 }
 
-/// Leiste „Zurück zum Anruf“ über der App, solange der Anrufbildschirm verkleinert ist.
+/// Leiste „Zurück zum Anruf“, solange der Anrufbildschirm verkleinert ist (OngoingCallBar.kt der App): Name und Dauer, stumm,
+/// auflegen. Ab iOS 26.1 sitzt sie als Zusatz über den Reitern ([plain]: das System zeichnet die Fläche), davor und im Chat (dort
+/// ohne Reiter) oben.
 struct OngoingCallBar: View {
+    var plain = false
     @State private var calls = CallController.shared
 
     var body: some View {
         if let s = calls.state, !calls.presented {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                HStack(spacing: 10) {
-                    Image(systemName: s.video ? "video.fill" : "phone.fill")
-                    Text(s.name).fontWeight(.semibold).lineLimit(1)
-                    Text(CallText.banner(s, now: context.date)).monospacedDigit().lineLimit(1)
-                    Spacer()
-                    // Anfrage, zu Video zu wechseln, auch in der verkleinerten Leiste beantworten.
-                    if !s.video, s.videoRequest == .received, s.phase != .ended {
-                        Button("Ablehnen") { Task { await calls.answerVideo(false) } }
-                            .buttonStyle(.bordered).tint(.white).controlSize(.small)
-                        Button("Wechseln") { Task { await calls.answerVideo(true) } }
-                            .buttonStyle(.borderedProminent).tint(.white.opacity(0.3)).controlSize(.small)
-                    }
-                    if s.phase != .ended {
-                        Button { calls.hangUp() } label: {
-                            Image(systemName: "phone.down.fill").padding(6).background(Circle().fill(.red))
-                        }
-                        .accessibilityLabel("Auflegen")
-                    }
+            if plain {
+                content(s)
+            } else {
+                content(s)
+                    .padding(.vertical, 6)
+                    .glassSurface(Capsule(), interactive: true)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+            }
+        }
+    }
+
+    private func content(_ s: CallState) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack(spacing: 10) {
+                Image(systemName: s.video ? "video.fill" : "phone.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .background(.green.gradient, in: Circle())
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(s.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(CallText.banner(s, now: context.date)).font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                 }
-                .font(.subheadline)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color.green.gradient)
-                .contentShape(Rectangle())
-                .onTapGesture { calls.presented = true }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint("Zurück zum Anruf")
+                Spacer(minLength: 0)
+                // Anfrage, zu Video zu wechseln, auch in der verkleinerten Leiste beantworten.
+                if !s.video, s.videoRequest == .received, s.phase != .ended {
+                    Button("Ablehnen") { Task { await calls.answerVideo(false) } }.buttonStyle(.bordered).controlSize(.small)
+                    Button("Wechseln") { Task { await calls.answerVideo(true) } }.buttonStyle(.borderedProminent).controlSize(.small)
+                } else if s.phase != .ended {
+                    Button { calls.setMuted(!s.muted) } label: {
+                        Image(systemName: s.muted ? "mic.slash.fill" : "mic.fill")
+                            .foregroundStyle(s.muted ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(s.muted ? "Stummschaltung aufheben" : "Stumm")
+                    .accessibilityIdentifier("call.bar.mute")
+                    Button { calls.hangUp() } label: {
+                        Image(systemName: "phone.down.fill").font(.system(size: 13)).foregroundStyle(.white).frame(width: 36, height: 30).background(.red, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Auflegen")
+                    .accessibilityIdentifier("call.bar.hangUp")
+                }
+            }
+            .padding(.horizontal, 12)
+            .contentShape(Rectangle())
+            .onTapGesture { calls.presented = true }
+            .accessibilityElement(children: .contain)
+            .accessibilityAction(named: "Zurück zum Anruf") { calls.presented = true }
+            .accessibilityIdentifier("call.bar")
+        }
+    }
+}
+
+extension View {
+    /// Laufender Anruf als Zusatz über den Reitern (ab iOS 26.1), dazu zieht sich die Reiterleiste beim Lesen zusammen – an der TabView.
+    @ViewBuilder
+    func callAccessory() -> some View {
+        if #available(iOS 26.1, *) { modifier(CallAccessory()) } else { self }
+    }
+
+    /// Im Chat gibt es keine Reiter: dort steht die Leiste des laufenden Anrufs oben (davor zeigt sie [callScreen] überall).
+    @ViewBuilder
+    func callBarWithoutTabs() -> some View {
+        if #available(iOS 26.1, *) { topBar { OngoingCallBar() } } else { self }
+    }
+}
+
+@available(iOS 26.1, *)
+private struct CallAccessory: ViewModifier {
+    @State private var calls = CallController.shared
+
+    func body(content: Content) -> some View {
+        content
+            .tabBarMinimizeBehavior(.onScrollDown)
+            .tabViewBottomAccessory(isEnabled: calls.state != nil && !calls.presented) { OngoingCallBar(plain: true) }
+    }
+}
+
+/// Laufende Notrufe anderer (SosAlertsBanner der App): rot über allem, bis sie enden – antippen öffnet sie wieder.
+private struct SosAlertsBanner: View {
+    @State private var sos = SosController.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(sos.incoming.filter(\.active).prefix(3)) { r in
+                Button { sos.alertId = r.id } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "sos").font(.title3.weight(.heavy))
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Notruf von \(r.name)").font(.subheadline.bold()).lineLimit(1)
+                            Text(r.text ?? CallText.when(r.receivedAt)).font(.caption).opacity(0.9).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        Text("Ansehen").font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(.red)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("sos.banner")
             }
         }
     }
 }
 
 extension View {
-    /// Anrufe über der App: Leiste „Zurück zum Anruf“ oben, Anrufbildschirm als Vollbild, Hinweise.
+    /// Anrufe über der App: laufende Notrufe und (vor iOS 26.1) die Leiste „Zurück zum Anruf“ oben, Anrufbildschirm als Vollbild, Hinweise.
     func callScreen() -> some View {
         modifier(CallScreenModifier())
     }
@@ -450,7 +530,12 @@ private struct CallScreenModifier: ViewModifier {
             .sheet(item: Binding(get: { sos.alert }, set: { if $0 == nil { sos.close() } })) { r in
                 SosAlertView(record: r).interactiveDismissDisabled()
             }
-            .safeAreaInset(edge: .top, spacing: 0) { OngoingCallBar() }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    SosAlertsBanner()
+                    if #unavailable(iOS 26.1) { OngoingCallBar() }
+                }
+            }
             .fullScreenCover(isPresented: $calls.presented) { CallView() }
             .sheet(isPresented: Binding(get: { calls.groupStart != nil }, set: { if !$0 { calls.groupStart = nil } })) {
                 if let groupId = calls.groupStart { GroupCallStartSheet(groupId: groupId) }

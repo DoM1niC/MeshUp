@@ -212,8 +212,8 @@ struct StatusListView: View {
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
-                .foregroundStyle(selected ? Color.white : Color.primary)
-                .background(selected ? Color.accentColor : Color(.secondarySystemFill), in: Capsule())
+                .foregroundStyle(selected ? MeshTheme.onAccent : Color.primary)
+                .background(selected ? MeshTheme.accent : Color(.secondarySystemFill), in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

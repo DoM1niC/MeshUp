@@ -16,7 +16,7 @@ extension View {
         modifier(GroupMemberSheets(target: target, leave: leave))
     }
 
-    /// Erwähnungen mit meshup-member:-Link (MentionText) öffnen das Mitglied; andere Links wie gewohnt.
+    /// Erwähnungen mit meshup-member:-Link (Chats/FormattedText.swift) öffnen das Mitglied; andere Links wie gewohnt.
     @ViewBuilder
     func mentionTaps(_ open: ((String) -> Void)?) -> some View {
         if let open {
@@ -80,7 +80,8 @@ private struct GroupMemberSheets: ViewModifier {
                 }
             }
             .sheet(item: $info) { t in
-                ContactInfoView(key: t.key, name: model.name(of: t.key), verified: model.chats.first { $0.id == t.key }?.contact.verified ?? false)
+                ContactInfoView(key: t.key, name: model.name(of: t.key), verified: model.chats.first { $0.id == t.key }?.contact.verified ?? false,
+                                leave: leave)
             }
     }
 

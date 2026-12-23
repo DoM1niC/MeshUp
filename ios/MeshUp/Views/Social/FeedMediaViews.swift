@@ -113,7 +113,7 @@ struct FeedDownloadButton: View {
             } label: {
                 ZStack {
                     Circle().stroke(Color.secondary.opacity(0.3), lineWidth: 3)
-                    Circle().trim(from: 0, to: p.fraction).stroke(Color.accentColor, lineWidth: 3).rotationEffect(.degrees(-90))
+                    Circle().trim(from: 0, to: p.fraction).stroke(MeshTheme.accent, lineWidth: 3).rotationEffect(.degrees(-90))
                     Image(systemName: p.wanted ? "pause.fill" : "arrow.down").font(.caption.bold())
                 }
                 .frame(width: 32, height: 32)

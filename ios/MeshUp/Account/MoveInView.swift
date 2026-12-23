@@ -114,14 +114,14 @@ struct MoveInView: View {
             case .finishing:
                 MoveProgress(text: String(localized: "Fast fertig – warte auf das alte Handy …"), fraction: nil)
             case .done(let accountName):
-                MoveOutcome(icon: "checkmark.circle", tint: .accentColor, text: String(localized: "Konto „\(accountName)“ übernommen. MeshUp startet neu.")) {
+                MoveOutcome(icon: "checkmark.circle", tint: MeshTheme.accent, text: String(localized: "Konto „\(accountName)“ übernommen. MeshUp startet neu.")) {
                     Button("Neu starten") { Task { await move.restartIn() } }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButton()
                         .accessibilityIdentifier("move.in.restart")
                 }
             case .failed(let reason, _):
                 MoveOutcome(icon: "exclamationmark.circle", tint: .red, text: String(localized: "Übertragung abgebrochen: \(moveReasonText(reason))")) {
-                    Button("Erneut versuchen") { move.startIn() }.buttonStyle(.borderedProminent)
+                    Button("Erneut versuchen") { move.startIn() }.prominentButton()
                 }
             default:
                 if let code = s.code {
@@ -155,7 +155,7 @@ struct MoveInView: View {
             } label: {
                 Text("Los geht's").frame(maxWidth: .infinity).padding(.vertical, 4)
             }
-            .buttonStyle(.borderedProminent)
+            .prominentButton()
             .accessibilityIdentifier("move.in.start")
         }
         .padding(.horizontal, 20)
@@ -214,7 +214,7 @@ struct MoveInView: View {
                 .foregroundStyle(.tint)
                 .padding(.horizontal, 28)
                 .padding(.vertical, 16)
-                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 24))
+                .background(MeshTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 24))
                 .accessibilityIdentifier("move.in.number")
             Text("„\(from)“ fragt nach dieser Zahl.").foregroundStyle(.secondary).multilineTextAlignment(.center)
         }

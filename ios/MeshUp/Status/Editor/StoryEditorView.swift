@@ -14,6 +14,9 @@ struct StoryEditorContext {
     var stickersUsed: @MainActor ([String]) -> Void
     /// „Auch als WhatsApp-Status“: Name des Ziels; nil = keins.
     var netTarget: String?
+    /// Akzentfarbe der App; die Teilen-Erweiterung kennt nur die aus dem Asset-Katalog.
+    var accent: Color = .accentColor
+    var onAccent: Color = .white
     var netDefault = false
     /// Wer den Status bekommt (Chip „Status (Meine Kontakte)“).
     var privacy: @MainActor () -> StoryPrivacy
@@ -329,8 +332,8 @@ struct StoryEditorView: View {
                 Spacer()
                 Button(action: send) {
                     ZStack {
-                        Circle().fill(Color.accentColor).frame(width: 56, height: 56)
-                        if sending { ProgressView().tint(.white) } else { Image(systemName: "paperplane.fill").font(.title2).foregroundStyle(.white) }
+                        Circle().fill(context.accent).frame(width: 56, height: 56)
+                        if sending { ProgressView().tint(context.onAccent) } else { Image(systemName: "paperplane.fill").font(.title2).foregroundStyle(context.onAccent) }
                     }
                 }
                 .buttonStyle(.plain)

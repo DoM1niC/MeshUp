@@ -125,7 +125,7 @@ private struct StorageBar: View {
             .frame(height: 10)
             .clipShape(Capsule())
             HStack(spacing: 12) {
-                legend(.accentColor, "MeshUp-Medien")
+                legend(MeshTheme.accent, "MeshUp-Medien")
                 legend(.teal, "MeshUp sonstiges")
                 legend(.gray.opacity(0.6), "Apps und sonstiges")
                 legend(.gray.opacity(0.15), "Frei")

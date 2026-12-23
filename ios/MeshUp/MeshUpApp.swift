@@ -55,6 +55,7 @@ struct RootView: View {
             TabView(selection: $status.tab) {
                 ChatListView()
                     .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
+                    .badge(model.unreadChatCount)
                     .tag(StatusModel.AppTab.chats)
                 // „Aktuelles“ wie in der App: Status und Feed (Views/Social/FeedViews.swift).
                 UpdatesView()
@@ -76,6 +77,7 @@ struct RootView: View {
                     .badge(NearbyModel.shared.peers.count)
                     .tag(StatusModel.AppTab.nearby)
             }
+            .callAccessory()
             .callScreen()
             .fullScreenCover(item: $status.viewer) { target in
                 StoryViewerView(target: target)
@@ -94,7 +96,7 @@ struct RootView: View {
                         VStack(spacing: 16) {
                             Image(systemName: "lock.fill").font(.system(size: 44))
                             Text("MeshUp ist gesperrt").font(.headline)
-                            Button("Entsperren") { Task { await model.unlock() } }.buttonStyle(.borderedProminent)
+                            Button("Entsperren") { Task { await model.unlock() } }.prominentButton()
                         }
                     }
                 }

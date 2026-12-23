@@ -147,7 +147,7 @@ struct DevicesInfoView: View {
         HStack(spacing: 12) {
             Image(systemName: device.kind == 2 ? "ipad" : "iphone")
                 .font(.title2)
-                .foregroundStyle(device.online || device.isThis ? Color.accentColor : .secondary)
+                .foregroundStyle(device.online || device.isThis ? MeshTheme.accent : .secondary)
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title(device))

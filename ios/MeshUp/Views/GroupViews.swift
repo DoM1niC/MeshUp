@@ -5,29 +5,10 @@ import SwiftUI
 struct GroupListAdditions: ViewModifier {
     @Environment(AppModel.self) private var model
     @Binding var path: [String]
-    @State private var showNew = false
 
     func body(content: Content) -> some View {
         @Bindable var groups = model.groups
         content
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNew = true } label: {
-                        Image(systemName: "person.3")
-                    }
-                    .accessibilityLabel("Neue Gruppe")
-                    .accessibilityIdentifier("chats.newGroup")
-                }
-            }
-            .sheet(isPresented: $showNew) {
-                NewGroupView { chat in
-                    showNew = false
-                    if let chat { path = [chat] }
-                } join: { invite in
-                    showNew = false
-                    groups.incomingInvite = invite
-                }
-            }
             .sheet(item: $groups.incomingInvite) { invite in
                 JoinGroupView(invite: invite) { chat in
                     groups.incomingInvite = nil
@@ -180,7 +161,7 @@ struct JoinGroupView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
                     Button("Bei meiner Gruppe bleiben") { done(invite.groupId) }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButton()
                 } else {
                     form
                 }
@@ -235,7 +216,7 @@ struct JoinGroupView: View {
                         }
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
                 .disabled(busy || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("group.join")
             }
@@ -276,14 +257,14 @@ struct GroupAvatarView: View {
     @State private var loaded: UIImage?
 
     var body: some View {
-        let hue = Double(id.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xffff } % 360) / 360
+        let colors = MeshTheme.chat.initials(for: id)
         Group {
             if let image = data.flatMap(UIImage.init(data:)) ?? loaded {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Circle()
-                    .fill(Color(hue: hue, saturation: 0.45, brightness: 0.8))
-                    .overlay(Image(systemName: "person.3.fill").font(.system(size: size * 0.32)).foregroundStyle(.white))
+                    .fill(colors.background)
+                    .overlay(Image(systemName: "person.3.fill").font(.system(size: size * 0.32)).foregroundStyle(colors.text))
             }
         }
         .frame(width: size, height: size)

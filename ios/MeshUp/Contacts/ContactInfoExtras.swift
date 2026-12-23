@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Kontaktinfo wie ContactInfoScreen der App: Geräte des Kontakts (laut geprüfter Geräteliste), gemeinsame Gruppen mit
 /// „Gruppe mit … erstellen“ und „Zu Gruppen hinzufügen“, „Chat leeren“, blockieren bzw. freigeben, „Kontakt löschen“ und im Menü
-/// „Namen ändern“. Eine gemeinsame Gruppe antippen öffnet hier ihren Chat (die Gruppeninfo gibt es nur am offenen Chat).
+/// „Namen ändern“ und „Verifizieren“. Eine gemeinsame Gruppe antippen öffnet ihren Chat mit der Gruppeninfo.
 @MainActor
 @Observable
 final class ContactInfoExtras {
@@ -18,6 +18,10 @@ final class ContactInfoExtras {
     var newGroup = false
     var addToGroup = false
 
+    /// Noch nicht in den Kontakten (Kontaktanfrage, Mitglied einer Gruppe) – erst wissen, wenn geladen ist.
+    private(set) var loaded = false
+    var unsaved: Bool { loaded && contact?.saved != true }
+
     /// Gruppen, in denen man Admin ist und der Kontakt noch fehlt.
     var candidates: [GroupInfo] { adminGroups.filter { g in !groups.contains { $0.id == g.id } } }
 
@@ -28,6 +32,13 @@ final class ContactInfoExtras {
         groups = await m.commonGroups(with: key)
         adminGroups = await m.adminGroups()
         hasChat = AppModel.shared.chats.contains { $0.id == key }
+        loaded = true
+    }
+
+    /// „Zu Kontakten hinzufügen“ – unbestätigt, mit dem Namen, unter dem man ihn hier sieht.
+    func save(_ key: String, name: String) async {
+        if contact != nil { await AppModel.shared.accept(key) } else { _ = try? await AppModel.shared.add(ContactCard(key: key, name: name)) }
+        await load(key)
     }
 
     func rename(_ key: String) async {
@@ -80,23 +91,13 @@ final class ContactInfoExtras {
 
 /// Die zusätzlichen Abschnitte der Kontaktinfo (in deren Liste).
 struct ContactInfoSections: View {
-    @Environment(\.dismiss) private var dismiss
     let key: String
     let name: String
     let extras: ContactInfoExtras
+    let close: () -> Void
 
     var body: some View {
         if key.isMeshKey && key != AppModel.shared.myKey {
-            if !extras.devices.isEmpty {
-                Section {
-                    LabeledContent {
-                        Text(ContactInfoExtras.summary(extras.devices))
-                    } label: {
-                        Label("Geräte", systemImage: "laptopcomputer.and.iphone")
-                    }
-                    .accessibilityIdentifier("contact.devices")
-                }
-            }
             Section {
                 Button { extras.newGroup = true } label: {
                     Label("Gruppe mit \(name) erstellen", systemImage: "person.3")
@@ -112,7 +113,7 @@ struct ContactInfoSections: View {
                     .accessibilityIdentifier("contact.addToGroups")
                 }
                 ForEach(extras.groups) { g in
-                    Button { open(g.id) } label: {
+                    Button { ChatJump.open(g.id, details: true, leave: close) } label: {
                         HStack(spacing: 12) {
                             GroupAvatarView(id: g.id, name: g.name, hash: g.avatarHash, size: 36)
                             Text(g.name.isEmpty ? String(localized: "Gruppe") : g.name).foregroundStyle(.primary).lineLimit(1)
@@ -122,6 +123,9 @@ struct ContactInfoSections: View {
                 }
             } header: {
                 Text(ContactInfoExtras.groupsTitle(extras.groups.count))
+            }
+            if extras.hasChat {
+                Section { ChatExportButton(chat: key) }
             }
             if let c = extras.contact {
                 Section {
@@ -140,15 +144,6 @@ struct ContactInfoSections: View {
                     }
                 }
             }
-        }
-    }
-
-    /// Chat der Gruppe öffnen: erst dieses Blatt schließen, dann wechselt die Chatliste (AppModel.pendingChat).
-    private func open(_ group: String) {
-        dismiss()
-        Task {
-            try? await Task.sleep(for: .milliseconds(450))
-            AppModel.shared.pendingChat = group
         }
     }
 }
@@ -210,12 +205,7 @@ private struct ContactInfoExtrasModifier: ViewModifier {
             .sheet(isPresented: $extras.newGroup) {
                 NewGroupView(done: { id in
                     extras.newGroup = false
-                    guard let id else { return }
-                    close()
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(450))
-                        AppModel.shared.pendingChat = id
-                    }
+                    if let id { ChatJump.open(id, leave: close) }
                 }, join: { invite in
                     extras.newGroup = false
                     model.groups.incomingInvite = invite

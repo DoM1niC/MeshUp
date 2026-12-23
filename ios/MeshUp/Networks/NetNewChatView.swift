@@ -1,44 +1,18 @@
 import MeshUpCore
 import SwiftUI
 
-/// In der Chatliste: „Neuer Chat im Netz“ – nur, wenn eine gekoppelte Bridge ein verbundenes Konto hat.
-struct NetListAdditions: ViewModifier {
-    @State private var nets = NetworksModel.shared
-    @Binding var path: [String]
-    @State private var showNew = false
-
-    func body(content: Content) -> some View {
-        content
-            .toolbar {
-                if !nets.targets.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { showNew = true } label: { Image(systemName: "globe") }
-                            .accessibilityLabel("Neuer Chat im Netz")
-                            .accessibilityIdentifier("chats.newNetChat")
-                    }
-                }
-            }
-            .sheet(isPresented: $showNew) {
-                NetNewChatView { chat in
-                    showNew = false
-                    if let chat { path = [chat] }
-                }
-            }
-    }
-}
-
-/// „Neuer Chat“ in einem verbundenen Netz (ui/networks/NetNewChat.kt der App): oben das Netz, darunter „per Telefonnummer“ bzw.
+/// „Neuer Chat“ in einem verbundenen Netz (ui/networks/NetNewChat.kt der App, Reiter in Contacts/NewChatView.swift): „per Telefonnummer“ bzw.
 /// „per ID“, Favoriten und die Kontaktliste der Bridge; mit Suche – in Netzen mit search.v1 auch die Treffer der Bridge.
-struct NetNewChatView: View {
-    @State private var nets = NetworksModel.shared
+struct NetNewChatPage: View {
+    let target: NetTarget?
+    let query: String
+    /// Begonnener Chat.
     let done: (String?) -> Void
 
-    @State private var target: NetTarget?
     @State private var options = NetNewChatOptions()
     @State private var contacts: [NetPerson] = []
     @State private var loading = false
     @State private var listError: String?
-    @State private var query = ""
     @State private var hits: [NetPerson] = []
     @State private var searching = false
     @State private var searchError: String?
@@ -49,53 +23,37 @@ struct NetNewChatView: View {
     @State private var entry = ""
 
     var body: some View {
-        NavigationStack {
-            List {
-                if nets.targets.count > 1 {
-                    Section {
-                        Picker("Netz", selection: $target) {
-                            ForEach(nets.targets) { Text($0.name).tag(Optional($0)) }
-                        }
-                        .pickerStyle(.segmented)
-                        .listRowBackground(Color.clear)
-                    }
-                }
-                if let target {
-                    actions(target)
-                    contactSections(target)
-                    searchSection(target)
-                } else {
-                    Text("Kein verbundenes Konto in einem Netz").foregroundStyle(.secondary)
-                }
+        List {
+            if let target {
+                actions(target)
+                contactSections(target)
+                searchSection(target)
             }
-            .searchable(text: $query, prompt: Text(target.map { String(localized: "In \($0.name) suchen") } ?? String(localized: "Suchen")))
-            .navigationTitle(target.map { String(localized: "Neuer Chat über \($0.name)") } ?? String(localized: "Neuer Chat im Netz"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { done(nil) } } }
-            .task { if target == nil { target = nets.targets.first } }
-            .task(id: target) { await load() }
-            .task(id: "\(target?.id ?? "")|\(query)") { await search() }
-            .alert(String(localized: "Neuer Chat über \(target?.name ?? "")"), isPresented: $askPhone) {
-                TextField("+49 170 1234567", text: $entry).keyboardType(.phonePad)
-                Button("Chat beginnen") { start(identifier: entry, name: nil, key: "phone") }
-                Button("Abbrechen", role: .cancel) {}
-            } message: {
-                Text("Telefonnummer im internationalen Format, etwa +49 170 1234567.")
+        }
+        .listStyle(.insetGrouped)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .task(id: target) { await load() }
+        .task(id: "\(target?.id ?? "")|\(query)") { await search() }
+        .alert(String(localized: "Neuer Chat über \(target?.name ?? "")"), isPresented: $askPhone) {
+            TextField("+49 170 1234567", text: $entry).keyboardType(.phonePad)
+            Button("Chat beginnen") { start(identifier: entry, name: nil, key: "phone") }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Telefonnummer im internationalen Format, etwa +49 170 1234567.")
+        }
+        .alert(String(localized: "Neuer Chat über \(target?.name ?? "")"), isPresented: $askId) {
+            TextField(options.idHint ?? "", text: $entry).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Chat beginnen") { start(identifier: entry, name: nil, key: "id") }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            if let hint = options.idHint {
+                Text("Die Kennung der Person bei \(target?.name ?? ""), etwa \(hint).")
+            } else {
+                Text("Die Kennung der Person bei \(target?.name ?? "").")
             }
-            .alert(String(localized: "Neuer Chat über \(target?.name ?? "")"), isPresented: $askId) {
-                TextField(options.idHint ?? "", text: $entry).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("Chat beginnen") { start(identifier: entry, name: nil, key: "id") }
-                Button("Abbrechen", role: .cancel) {}
-            } message: {
-                if let hint = options.idHint {
-                    Text("Die Kennung der Person bei \(target?.name ?? ""), etwa \(hint).")
-                } else {
-                    Text("Die Kennung der Person bei \(target?.name ?? "").")
-                }
-            }
-            .alert(failure ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-                Button("OK", role: .cancel) { failure = nil }
-            }
+        }
+        .alert(failure ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) { failure = nil }
         }
     }
 

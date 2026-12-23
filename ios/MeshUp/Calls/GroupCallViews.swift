@@ -199,7 +199,7 @@ struct GroupInviteSheet: View {
                             Spacer()
                             if !busy {
                                 Image(systemName: selected.contains(m.key) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selected.contains(m.key) ? Color.accentColor : .secondary)
+                                    .foregroundStyle(selected.contains(m.key) ? MeshTheme.accent : .secondary)
                             }
                         }
                     }
@@ -259,7 +259,7 @@ struct GroupCallStartSheet: View {
                                 Text(m.name).foregroundStyle(.primary)
                                 Spacer()
                                 Image(systemName: selected.contains(m.key) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selected.contains(m.key) ? Color.accentColor : .secondary)
+                                    .foregroundStyle(selected.contains(m.key) ? MeshTheme.accent : .secondary)
                             }
                         }
                         .accessibilityAddTraits(selected.contains(m.key) ? .isSelected : [])

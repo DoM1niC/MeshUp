@@ -34,9 +34,10 @@ final class CommunityModel {
     var openInvites: Int { invites.filter { $0.state == .open }.count }
 
     /// Meldung aus dem Kern: Communitys, eine ihrer Gruppen oder „alles“.
-    func changed(_ chat: String?) async {
-        guard let chat else { return await refresh() }
-        if chat == Messenger.communityEventChat || groupIds.contains(chat) { await refresh() }
+    /// [chats]: nur diese haben sich geändert; nil = alles.
+    func changed(_ chats: Set<String>?) async {
+        guard let chats else { return await refresh() }
+        if chats.contains(Messenger.communityEventChat) || !groupIds.isDisjoint(with: chats) { await refresh() }
     }
 
     func refresh() async {

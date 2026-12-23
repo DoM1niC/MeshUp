@@ -425,18 +425,19 @@ enum FeedTime {
 enum FeedText {
     private static let personScheme = "meshup-feed-person"
 
+    @MainActor
     static func styled(_ text: String, mentions: [Mention] = []) -> AttributedString {
         var out = AttributedString(text)
         let ns = text as NSString
         if let regex = try? NSRegularExpression(pattern: #"(?<![\p{L}\p{N}_#])#[\p{L}\p{N}_]{2,50}"#) {
             for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
                 guard let r = Range(m.range, in: text), let a = Range(r, in: out) else { continue }
-                out[a].foregroundColor = .accentColor
+                out[a].foregroundColor = MeshTheme.accent
             }
         }
         for m in Mention.clean(mentions, text: text) {
             guard let r = Range(NSRange(location: m.start, length: m.length), in: text), let a = Range(r, in: out) else { continue }
-            out[a].foregroundColor = .accentColor
+            out[a].foregroundColor = MeshTheme.accent
             out[a].inlinePresentationIntent = .stronglyEmphasized
             if m.id != Mention.all { out[a].link = URL(string: "\(personScheme)://\(m.id)") }
         }
