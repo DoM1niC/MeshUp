@@ -25,6 +25,8 @@ final class FeedModel {
     private(set) var tags: [String] = []
     /// Anzeigenamen der Leute im Feed (Kontakt bzw. mitgeschickter Name).
     private(set) var names: [String: String] = [:]
+    /// Gespeicherte Kontakte – an ihnen bietet ein Beitrag „Profil öffnen“ an.
+    private(set) var contacts: Set<String> = []
     /// Navigation im Reiter (Beitrag, Profil, Personen, Hashtag).
     var path: [FeedRoute] = []
     /// Status oder Feed oben im Reiter „Aktuelles“ (eine Benachrichtigung wählt den Feed).
@@ -51,6 +53,7 @@ final class FeedModel {
         var named = [String: String]()
         for p in people { named[p.key] = await m.feedName(p.key) }
         names = named
+        contacts = Set(await m.contacts().filter(\.saved).map(\.key))
         policy = await m.feedFollowPolicy
         notify = await m.feedNotifySettings
         media = await m.feedMediaSettings
@@ -79,7 +82,10 @@ final class FeedModel {
     func unfollow(_ key: String) async { await messenger?.unfollow(key) }
     func removeFollower(_ key: String) async { await messenger?.removeFollower(key) }
     func answer(_ key: String, accept: Bool) async { await messenger?.answerFollowRequest(key, accept: accept) }
-    func setMuted(_ key: String, _ muted: Bool) async { await messenger?.setFeedMuted(key, muted) }
+    func setMuted(_ key: String, _ muted: Bool) async {
+        await messenger?.setFeedMuted(key, muted)
+        if muted { ChatManage.shared.show(String(localized: "Beiträge im Feed ausgeblendet")) }
+    }
     func setPolicy(_ policy: FeedFollowPolicy) async { await messenger?.setFeedFollowPolicy(policy) }
     func setNotify(_ notify: FeedNotifySettings) async { await messenger?.setFeedNotifySettings(notify) }
     func setMedia(_ media: FeedMediaSettings) async { await messenger?.setFeedMediaSettings(media) }
@@ -183,8 +189,10 @@ final class FeedModel {
 
     /// Neuer Beitrag mit einem Video bzw. GIF (FeedMedia.video bzw. .gif hat es vorbereitet); gepostet geht die Kopie weg (der
     /// Kern hat seine eigene), sonst bleibt sie für einen neuen Versuch.
-    func postVideo(text: String, video: FileDraft, poll: FeedPoll? = nil, mentions: [Mention] = []) async -> Bool {
-        guard let m = messenger, (try? await m.postVideoToFeed(text: text, video: video, mentions: mentions, poll: poll)) != nil else { return false }
+    func postVideo(text: String, video: FileDraft, poll: FeedPoll? = nil, reply: FeedRef? = nil, quote: FeedRef? = nil,
+                   mentions: [Mention] = []) async -> Bool {
+        guard let m = messenger,
+              (try? await m.postVideoToFeed(text: text, video: video, reply: reply, quote: quote, mentions: mentions, poll: poll)) != nil else { return false }
         FeedMedia.remove([video.url])
         return true
     }
@@ -206,6 +214,7 @@ final class FeedModel {
         guard (try? await m.scheduleFeedPost(text: text, at: at, images: prepared.images, photos: prepared.files, video: video, mentions: mentions,
                                              pollOptions: pollOptions, pollDays: pollDays, pollMulti: pollMulti, replaces: replaces)) != nil else { return false }
         if let video, !keepVideo { FeedMedia.remove([video.url]) }
+        ChatManage.shared.show(String(localized: "Beitrag geplant."))
         return true
     }
 

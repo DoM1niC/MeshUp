@@ -80,20 +80,7 @@ struct FeedPeopleView: View {
             } footer: {
                 Text("Gilt für neue Anfragen. Wer schon folgt, bleibt; einzeln entfernen unter „Follower“.")
             }
-            if let link = feed.followLink {
-                Section {
-                    QRCodeView(text: link)
-                        .frame(width: 180, height: 180)
-                        .frame(maxWidth: .infinity)
-                    ShareLink(item: String(localized: "Folge mir auf MeshUp: \(link)")) {
-                        Label("Link teilen", systemImage: "square.and.arrow.up")
-                    }
-                } header: {
-                    Text("„Folge mir“-Link")
-                } footer: {
-                    Text("Wer diesen Code scannt oder den Link öffnet, fügt dich in MeshUp hinzu und folgt deinem Feed.")
-                }
-            }
+            FeedFollowLinkSection()
         }
         .navigationTitle("Personen")
         .task(id: feed.revision) { contacts = await feed.unfollowedContacts() }
@@ -117,5 +104,57 @@ struct FeedPeopleView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// „Folge mir“-Link als Code und zum Teilen.
+struct FeedFollowLinkSection: View {
+    var body: some View {
+        if let link = FeedModel.shared.followLink {
+            Section {
+                QRCodeView(text: link)
+                    .frame(width: 180, height: 180)
+                    .frame(maxWidth: .infinity)
+                ShareLink(item: String(localized: "Folge mir auf MeshUp: \(link)")) {
+                    Label("Link teilen", systemImage: "square.and.arrow.up")
+                }
+            } header: {
+                Text("„Folge mir“-Link")
+            } footer: {
+                Text("Wer diesen Code scannt oder den Link öffnet, fügt dich in MeshUp hinzu und folgt deinem Feed.")
+            }
+        }
+    }
+}
+
+/// Derselbe Link als Blatt – aus dem eigenen Profil im Feed.
+struct FeedFollowLinkSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List { FeedFollowLinkSection() }
+                .navigationTitle("„Folge mir“-Link")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// Kontakt, dessen Info aus dem Feed heraus aufgeht.
+struct FeedContact: Identifiable {
+    let key: String
+    let name: String
+    var id: String { key }
+}
+
+extension View {
+    /// Kontaktinfo als Blatt über dem Feed.
+    func feedContactInfo(_ contact: Binding<FeedContact?>) -> some View {
+        sheet(item: contact) { c in
+            ContactInfoView(key: c.key, name: c.name, verified: AppModel.shared.chats.first { $0.id == c.key }?.contact.verified ?? false)
+                .environment(AppModel.shared)
+        }
     }
 }

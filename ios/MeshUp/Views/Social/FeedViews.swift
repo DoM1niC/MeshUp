@@ -86,6 +86,7 @@ struct FeedView: View {
             }
             .refreshable { await feed.refresh() }
             .feedDestinations()
+            .chatNotices(bottom: 12)
             .sheet(isPresented: $composing) { FeedComposerView() }
             // Solange der Feed sichtbar ist, gelten neue Beiträge als gesehen.
             .onAppear {
@@ -159,6 +160,8 @@ struct FeedCard: View {
     @State private var confirmBlock = false
     /// „Beliebiges Emoji“ (FeedEmojiDialog der App): jedes Emoji aus dem Katalog als Reaktion.
     @State private var pickingEmoji = false
+    /// „Profil öffnen“ am Verfasser: die Kontaktinfo wie im Chat.
+    @State private var contact: FeedContact?
     @Environment(\.feedOpen) private var feedOpen
     private var feed: FeedModel { FeedModel.shared }
 
@@ -204,6 +207,7 @@ struct FeedCard: View {
         }
         .sheet(isPresented: $editing) { FeedEditView(item: item) }
         .sheet(isPresented: $boosting) { FeedBoostView(item: item) }
+        .feedContactInfo($contact)
         .sheet(isPresented: $showLikers) { FeedLikersView(id: item.postId) }
         .sheet(isPresented: $sharing) { FeedShareSheet(item: item) }
         .sheet(isPresented: $showVoters) {
@@ -214,9 +218,24 @@ struct FeedCard: View {
     /// Eigene Umfrage (nicht geteilt): nur der Verfasser sieht, wer wie gestimmt hat.
     private var ownPoll: Bool { item.mine && item.boost == nil && item.poll != nil }
 
+    /// Verfasser antippen: bei Kontakten „Profil öffnen“ oder „Beiträge ansehen“; ich selbst und Unbekannte haben nur den Feed.
+    @ViewBuilder
     private var header: some View {
+        if shownAuthor != feed.myKey && feed.contacts.contains(shownAuthor) {
+            Menu {
+                Button { contact = FeedContact(key: shownAuthor, name: shownName) } label: { Label("Profil öffnen", systemImage: "person.crop.circle") }
+                Button { open(.person(shownAuthor)) } label: { Label("Beiträge ansehen", systemImage: "newspaper") }
+            } label: { byline }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+        } else {
+            byline.onTapGesture { open(.person(shownAuthor)) }
+        }
+    }
+
+    private var byline: some View {
         HStack(spacing: 10) {
-            AvatarView(key: shownAuthor, name: shownName, size: 40)
+            AvatarView(key: shownAuthor, name: shownName, size: item.isComment ? 32 : 40)
             VStack(alignment: .leading, spacing: 1) {
                 Text(shownAuthor == feed.myKey ? String(localized: "Du") : shownName).font(.subheadline.bold()).lineLimit(1)
                 HStack(spacing: 4) {
@@ -230,7 +249,6 @@ struct FeedCard: View {
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
-        .onTapGesture { open(.person(shownAuthor)) }
     }
 
     @ViewBuilder
@@ -547,6 +565,15 @@ struct FeedPhotoViewer: View {
     }
 }
 
+extension FeedPollView {
+    /// Bei Mehrfachauswahl zählen die Personen, nicht ihre Stimmen.
+    static func votes(_ n: Int, multi: Bool) -> String {
+        if n == 0 { return String(localized: "Noch keine Stimmen") }
+        if multi { return n == 1 ? String(localized: "1 Person hat abgestimmt") : String(localized: "\(n) Personen haben abgestimmt") }
+        return n == 1 ? String(localized: "1 Stimme") : String(localized: "\(n) Stimmen")
+    }
+}
+
 /// Umfrage eines Beitrags: Antworten zum Antippen, nach der Stimme (bzw. am Ende, beim Verfasser) mit Anteilen.
 struct FeedPollView: View {
     let item: FeedItem
@@ -589,7 +616,7 @@ struct FeedPollView: View {
                 .disabled(item.pollEnded)
             }
             HStack(spacing: 4) {
-                let votes = Text(total == 0 ? String(localized: "Noch keine Stimmen") : total == 1 ? String(localized: "1 Stimme") : String(localized: "\(total) Stimmen"))
+                let votes = Text(Self.votes(total, multi: poll.multi))
                 if let showVoters, total > 0 {
                     Button(action: showVoters) { votes.underline() }
                         .buttonStyle(.borderless)
@@ -634,6 +661,8 @@ struct FeedPostView: View {
     @State private var answering: FeedItem?
     @State private var sending = false
     @State private var failed = false
+    /// Büroklammer: Kommentar mit Fotos oder Video im großen Editor – Text und Bezug gehen mit.
+    @State private var composing: FeedSeed?
     private var feed: FeedModel { FeedModel.shared }
 
     var body: some View {
@@ -674,6 +703,13 @@ struct FeedPostView: View {
         .safeAreaInset(edge: .bottom) {
             if item != nil { commentBar }
         }
+        .sheet(item: $composing) { seed in
+            FeedComposerView(seed: seed) {
+                draft = ""
+                mentions = []
+                answering = nil
+            }
+        }
         .alert("Der Beitrag konnte nicht gesendet werden.", isPresented: $failed) { Button("OK") {} }
     }
 
@@ -697,30 +733,45 @@ struct FeedPostView: View {
                 }
                 .buttonStyle(.borderless)
             }
-            HStack(alignment: .bottom) {
-                MentionTextView(text: $draft, mentions: $mentions, caret: $caret, minHeight: 36, maxHeight: 120, identifier: "feed.comment",
-                                focusToken: focus)
-                    .padding(.horizontal, 8)
-                    .overlay(alignment: .leading) {
-                        if draft.isEmpty {
-                            Text("Kommentar schreiben …").foregroundStyle(.tertiary).padding(.horizontal, 8).allowsHitTesting(false)
-                        }
+            GlassGroup(spacing: 8) {
+                HStack(alignment: .bottom, spacing: 8) {
+                    Button { attach() } label: {
+                        Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 44, height: 44).glassSurface(Circle(), interactive: true)
                     }
-                    .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(.separator), lineWidth: 0.5))
-                Button {
-                    send()
-                } label: {
-                    Image(systemName: "paperplane.fill")
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Fotos oder Video hinzufügen")
+                    .accessibilityIdentifier("feed.comment.attach")
+                    MentionTextView(text: $draft, mentions: $mentions, caret: $caret, minHeight: 36, maxHeight: 120, identifier: "feed.comment",
+                                    focusToken: focus)
+                        .padding(.horizontal, 12)
+                        .overlay(alignment: .leading) {
+                            if draft.isEmpty {
+                                Text("Kommentar schreiben …").foregroundStyle(.secondary).padding(.horizontal, 12).allowsHitTesting(false)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                        .glassSurface(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
+                    let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    Button { send() } label: {
+                        Image(systemName: "arrow.up").font(.headline).foregroundStyle(empty ? AnyShapeStyle(.secondary) : AnyShapeStyle(MeshTheme.onAccent))
+                            .frame(width: 44, height: 44)
+                            .glassSurface(Circle(), tint: empty ? nil : MeshTheme.accent, interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sending || empty)
+                    .accessibilityLabel("Kommentieren")
+                    .accessibilityIdentifier("feed.comment.send")
                 }
-                .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel("Kommentieren")
-                .accessibilityIdentifier("feed.comment.send")
             }
         }
-        .padding(.horizontal)
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.bar)
+    }
+
+    private func attach() {
+        guard let item else { return }
+        composing = FeedSeed(text: draft, mentions: mentions,
+                             reply: FeedSeed.Reply(ref: ref, quote: answering?.ref, author: item.mine ? AppModel.shared.myName : item.authorName))
     }
 
     private func send() {
@@ -743,6 +794,9 @@ struct FeedPostView: View {
 /// Feed eines Kontos: Folgen, Ausblenden und seine Beiträge.
 struct FeedProfileView: View {
     let key: String
+    @Environment(\.feedOpen) private var feedOpen
+    @State private var contact: FeedContact?
+    @State private var followLink = false
     @State private var posts: [FeedItem] = []
     @State private var name = ""
     private var feed: FeedModel { FeedModel.shared }
@@ -752,12 +806,29 @@ struct FeedProfileView: View {
         let following = person?.following ?? FeedPerson.Following.none
         List {
             Section {
-                HStack(spacing: 14) {
-                    AvatarView(key: key, name: name, size: 64)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(key == feed.myKey ? String(localized: "Du") : name).font(.title3.bold())
-                        if person?.follower == true { Text("Folgt dir").font(.caption).foregroundStyle(.secondary) }
+                // Bild und Name führen wie im Chat zur Info des Kontakts.
+                Button { contact = FeedContact(key: key, name: name) } label: {
+                    HStack(spacing: 14) {
+                        AvatarView(key: key, name: name, size: 64)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(key == feed.myKey ? String(localized: "Du") : name).font(.title3.bold())
+                            if key == feed.myKey {
+                                Text("\(feed.followers.count) Follower · folgt \(feed.following.count)").font(.subheadline).foregroundStyle(.secondary)
+                            } else if person?.follower == true {
+                                Text("Folgt dir").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 0)
                     }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(key == feed.myKey || !feed.contacts.contains(key))
+                if key == feed.myKey {
+                    Button { feed.open(.people, sheet: feedOpen) } label: { Label("Personen", systemImage: "person.2") }
+                        .accessibilityIdentifier("feed.profile.people")
+                    Button { followLink = true } label: { Label("„Folge mir“-Link", systemImage: "qrcode") }
+                        .accessibilityIdentifier("feed.profile.link")
                 }
                 if key != feed.myKey {
                     switch following {
@@ -795,6 +866,8 @@ struct FeedProfileView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(key == feed.myKey ? String(localized: "Du") : name)
         .navigationBarTitleDisplayMode(.inline)
+        .feedContactInfo($contact)
+        .sheet(isPresented: $followLink) { FeedFollowLinkSheet() }
         // Feed des Kontos offen: „folgt dir jetzt“, Folge-Anfrage und „angenommen“ sind gesehen.
         .task(id: key) { NotificationCleanup.feedPersonOpened(key) }
         .task(id: feed.revision) {

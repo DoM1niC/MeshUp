@@ -9,17 +9,29 @@ struct FeedSeed: Identifiable {
     var text: String
     var photos: [Data] = []
     var videoURL: URL?
+    var mentions: [Mention] = []
+    /// Kommentar statt Beitrag: zu welchem Beitrag, auf welchen Kommentar und wessen Beitrag es ist.
+    var reply: Reply?
+
+    struct Reply {
+        let ref: FeedRef
+        var quote: FeedRef?
+        let author: String
+    }
 }
 
 /// Neuer Beitrag (FeedComposeScreen der App): Text, bis zu vier Fotos oder ein Video bzw. GIF (ein Video lässt sich vorher
 /// zuschneiden) und auf Wunsch eine Umfrage (die Frage ist der Text) – sofort oder „Später posten“ (Schnellwahl bzw. Datum und
 /// Uhrzeit). Mit [scheduled] bearbeitet er einen geplanten Beitrag: alles, was geplant ist, steht im Editor; „Speichern“ behält
-/// den Zeitpunkt (liegt er schon hinter uns, wird ein neuer gewählt), die Uhr plant ihn neu.
+/// den Zeitpunkt (liegt er schon hinter uns, wird ein neuer gewählt), die Uhr plant ihn neu. Mit [FeedSeed.reply] wird es ein
+/// Kommentar mit Fotos oder Video – ohne Umfrage und Zeitplan.
 struct FeedComposerView: View {
     /// „Im Feed posten“ aus einem Chat: Text, Fotos bzw. Video vorab (ohne Entwurf).
     var seed: FeedSeed?
     /// Geplanten Beitrag bearbeiten (ohne Entwurf).
     var scheduled: FeedScheduledPost?
+    /// Gepostet (der Kommentar im Feld darunter wird dann geleert).
+    var done: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     /// Erwähnungen im Text (nach „@“ aus den Followern gewählt).
@@ -58,6 +70,8 @@ struct FeedComposerView: View {
         let image: UIImage
     }
 
+    private var reply: FeedSeed.Reply? { seed?.reply }
+
     private var body_: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// Text und Erwähnungen, wie sie gepostet werden (Leerraum außen weg, Bereiche rücken mit).
@@ -84,8 +98,12 @@ struct FeedComposerView: View {
                 }
                 Section {
                     MentionField(text: $text, mentions: $mentions)
+                } header: {
+                    if let reply { Text("Kommentar zu einem Beitrag von \(reply.author)").textCase(nil) }
                 } footer: {
-                    Text("Deine Beiträge sieht jeder, der dir folgt. Sie sind nicht vertraulich wie ein Chat: Follower können sie teilen.")
+                    if reply == nil {
+                        Text("Deine Beiträge sieht jeder, der dir folgt. Sie sind nicht vertraulich wie ein Chat: Follower können sie teilen.")
+                    }
                 }
                 Section {
                     if !photos.isEmpty {
@@ -134,7 +152,7 @@ struct FeedComposerView: View {
                         }
                     }
                 }
-                Section {
+                if reply == nil { Section {
                     Toggle("Umfrage", isOn: $pollOn.animation())
                     if pollOn {
                         ForEach(options.indices, id: \.self) { i in
@@ -165,9 +183,9 @@ struct FeedComposerView: View {
                     }
                 } footer: {
                     if pollOn { Text("Die Frage ist der Text des Beitrags.") }
-                }
+                } }
             }
-            .navigationTitle(scheduled != nil ? "Geplanten Beitrag bearbeiten" : "Neuer Beitrag")
+            .navigationTitle(scheduled != nil ? "Geplanten Beitrag bearbeiten" : reply != nil ? "Kommentar" : "Neuer Beitrag")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
@@ -180,7 +198,7 @@ struct FeedComposerView: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) { scheduleMenu }
+                if reply == nil { ToolbarItem(placement: .topBarTrailing) { scheduleMenu } }
             }
             .sheet(isPresented: $pickingTime) {
                 FeedScheduleTimeSheet(initial: plannedAt.flatMap { $0.timeIntervalSinceNow > 60 ? $0 : nil }) { date in schedule(at: date) }
@@ -221,6 +239,7 @@ struct FeedComposerView: View {
             return
         }
         text = seed.text
+        mentions = Mention.clean(seed.mentions, text: text)
         photos = seed.photos.prefix(FeedRules.maxImages).compactMap { data in UIImage(data: data).map { Photo(data: data, image: $0) } }
         if let url = seed.videoURL {
             preparing = true
@@ -449,14 +468,16 @@ struct FeedComposerView: View {
         let data = photos.map(\.data)
         let poll = poll
         let video = video
+        let reply = reply
         Task {
             let ok = if let video {
-                await FeedModel.shared.postVideo(text: text, video: video, poll: poll, mentions: mentions)
+                await FeedModel.shared.postVideo(text: text, video: video, poll: poll, reply: reply?.ref, quote: reply?.quote, mentions: mentions)
             } else {
-                await FeedModel.shared.post(text: text, photos: data, poll: poll, mentions: mentions)
+                await FeedModel.shared.post(text: text, photos: data, poll: poll, reply: reply?.ref, quote: reply?.quote, mentions: mentions)
             }
             if ok {
                 posted = true
+                done()
                 dismiss()
             } else {
                 failed = true

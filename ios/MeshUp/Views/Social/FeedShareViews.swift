@@ -58,6 +58,7 @@ struct FeedSheet: View {
                 .feedDestinations()
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
         }
+        .chatNotices(bottom: 12)
         .environment(\.feedOpen) { route in
             if route != start && path.last != route { path.append(route) }
         }
