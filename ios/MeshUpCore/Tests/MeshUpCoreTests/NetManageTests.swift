@@ -335,6 +335,33 @@ final class NetManageTests: XCTestCase {
         XCTAssertFalse(o.settings)
     }
 
+    /// Teilen an Kontakte ohne Chat: Die Kontaktliste bleibt gespeichert, den Chat legt erst das Senden an; was nicht geht, wird gemeldet.
+    func testTargetsWithoutChat() async throws {
+        let (phone, bridge) = try await paired()
+        async let list = phone.core.netContacts(bridge: bridge.key, network: "whatsapp")
+        _ = try await answer(bridge, phone, "contacts", data: """
+        {"contacts":[{"ghostId":"\(Self.anna)","name":"Anna","identifiers":["tel:+4917011111"]},{"ghostId":"\(Self.ben)","name":"Ben","favorite":true}]}
+        """)
+        _ = await list
+        let groups = await phone.core.netTargetPeople()
+        XCTAssertEqual(groups.flatMap(\.people).map(\.name), ["Ben", "Anna"])
+        let saved = try XCTUnwrap(phone.core.store.setting(Messenger.netBookKey(bridge.key, "whatsapp")))
+        XCTAssertEqual(try JSONDecoder().decode([NetPerson].self, from: Data(saved.utf8)).count, 2)
+
+        async let resolving = phone.core.resolveTargets(chats: ["a"], people: groups.flatMap(\.people).reversed(), timeout: 5)
+        let dm = try await answer(bridge, phone, "create_dm", data: #"{"chatId":"!neu:bridge.meshup.invalid","ghostId":"\#(Self.anna)"}"#)
+        XCTAssertEqual(dm["identifier"] as? String, "+4917011111")
+        _ = try await answer(bridge, phone, "create_dm", error: NetError(code: "not_found"))
+        let resolved = await resolving
+        XCTAssertEqual(resolved.chats, ["a", NetIds.chat(bridge.key, "!neu:bridge.meshup.invalid")])
+        XCTAssertEqual(resolved.failed.map(\.person.name), ["Ben"])
+        // Anna hat jetzt einen Chat und steht nicht mehr als Kontakt da.
+        let left = await phone.core.netTargetPeople()
+        XCTAssertEqual(left.flatMap(\.people).map(\.name), ["Ben"])
+        await phone.core.unpairBridge(bridge.key)
+        XCTAssertNil(phone.core.store.setting(Messenger.netBookKey(bridge.key, "whatsapp")))
+    }
+
     func testGroupSettings() async throws {
         let (phone, bridge) = try await paired()
         try await bridgeSends(bridge, phone, [.chat(group([NetMember(id: Self.owner, role: "admin")]))])

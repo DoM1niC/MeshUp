@@ -204,6 +204,10 @@ extension Messenger {
             if let peer = c.peer { store.setAvatar(peer, nil) }
             store.setAvatar(c.id, nil)
         }
+        for n in Set(b.networks.map(\.id) + store.netLogins(key).map(\.network)) {
+            net.contactBooks["\(key)|\(n)"] = nil
+            store.setSetting(Messenger.netBookKey(key, n), nil)
+        }
         store.deleteNetLogins(key)
         store.deleteNetGhosts(key)
         forgetNetStories(bridge: key)
@@ -726,13 +730,15 @@ extension Messenger {
         }
         let invite = NetGroupInvite.from(inner: innerData)
         // Der Verlauf lädt nie von selbst.
-        guard let incoming = await incomingMedia(chat.id, m, now: now, verifyByKey: true, autoDownload: !backfill && netMediaAuto && !(e.fromMe && m.viewOnce != nil)) else {
+        guard var incoming = await incomingMedia(chat.id, m, now: now, verifyByKey: true, autoDownload: !backfill && netMediaAuto && !(e.fromMe && m.viewOnce != nil)) else {
             return
         }
         var text = incoming.text ?? m.text ?? ""
         if let fileHint { text = [text, fileHint].filter { !$0.isEmpty }.joined(separator: "\n") }
         if let invite, text.isEmpty { text = invite.name ?? invite.jid }
         if let poll = m.poll, (m.text ?? "").isEmpty { text = poll.options.joined(separator: " / ") }
+        // Live-Standort im Netz: nur die Startposition, gekennzeichnet – nie „live“.
+        if let l = m.location, incoming.media?.location != nil { incoming.media?.location?.liveUntil = l.liveInNetwork ? MessageMedia.Location.inNetwork : 0 }
         guard !text.isEmpty || m.image != nil || incoming.media != nil else { return }
         let at = min(max(e.at, 1), now)
         // Thread geprüft und nie verschachtelt, Rückfall-Antwort auf die Wurzel (Chats/ThreadRules.swift).

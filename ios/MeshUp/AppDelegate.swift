@@ -8,10 +8,13 @@ import UserNotifications
 /// Hintergrundabruf erlaubt, und – mit APNs am eigenen Node – nach einem Weckruf, sobald man die Benachrichtigung antippt.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     nonisolated static let refreshTask = "eu.threedns.meshup.ios.refresh"
-    nonisolated static let messageCategory = "message"
     nonisolated static let replyAction = "reply"
     /// „Als gelesen markieren“ (notif_action_mark_read): ohne die App zu öffnen.
     nonisolated static let markReadAction = "markRead"
+    /// „Teilen · 1 Stunde“ an einer Bitte um den Live-Standort. Öffnet die App: Nur dann gibt iOS den Standort frei.
+    nonisolated static let shareLocationAction = "shareLocation"
+    /// „Gelesen“ an einer Reaktion: nur diese Benachrichtigung weg (das macht iOS beim Antippen schon).
+    nonisolated static let reactionSeenAction = "reactionSeen"
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let center = UNUserNotificationCenter.current()
@@ -19,7 +22,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let reply = UNTextInputNotificationAction(identifier: AppDelegate.replyAction, title: String(localized: "Antworten"), options: [],
                                                   textInputButtonTitle: String(localized: "Senden"), textInputPlaceholder: String(localized: "Nachricht"))
         let markRead = UNNotificationAction(identifier: AppDelegate.markReadAction, title: String(localized: "Als gelesen markieren"), options: [])
-        center.setNotificationCategories(Set([UNNotificationCategory(identifier: AppDelegate.messageCategory, actions: [reply, markRead], intentIdentifiers: [], options: [])]
+        let share = UNNotificationAction(identifier: AppDelegate.shareLocationAction, title: String(localized: "Teilen · 1 Stunde"),
+                                         options: [.foreground, .authenticationRequired], icon: UNNotificationActionIcon(systemImageName: "location"))
+        let seen = UNNotificationAction(identifier: AppDelegate.reactionSeenAction, title: String(localized: "Gelesen"), options: [])
+        center.setNotificationCategories(Set([
+            UNNotificationCategory(identifier: NotificationKeys.messageCategory, actions: [reply, markRead], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: NotificationKeys.locationRequestCategory, actions: [share, reply, markRead], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: NotificationKeys.reactionCategory, actions: [seen], intentIdentifiers: [], options: []),
+        ]
                                              + CallController.missedCallCategories() + [SosController.alarmNotificationCategory()]
                                              + SocialNotifications.categories))
         // Anrufe: VoIP-Push kann die App schon beim Start wecken – PushKit gleich anmelden (Calls/CallController.swift).
@@ -79,6 +89,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                                             withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         // Feed und Community-Einladungen: Antippen, „Gefällt mir“, „Antworten“, „Annehmen“, „Ablehnen“.
         if SocialNotifications.handle(response, done: completionHandler) { return }
+        if response.actionIdentifier == AppDelegate.reactionSeenAction { return completionHandler() }
+        let shareLocation = response.actionIdentifier == AppDelegate.shareLocationAction
         let chat = response.notification.request.content.userInfo["chat"] as? String
         let story = response.notification.request.content.userInfo["story"] as? String
         let reply = response.actionIdentifier == AppDelegate.replyAction ? (response as? UNTextInputNotificationResponse)?.userText : nil
@@ -93,6 +105,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         Task { @MainActor in
             if let chat, let reply {
                 await AppModel.shared.reply(reply, to: chat, about: message)
+            } else if let chat, let message, shareLocation {
+                await AppModel.shared.shareLocationFromNotification(chat, request: message)
             } else if let chat, markRead {
                 await AppModel.shared.markReadFromNotification(chat, about: message)
             } else if let sos, let sosReply {

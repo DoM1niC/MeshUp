@@ -146,6 +146,7 @@ extension Messenger {
         if conv.net { values.merge(roomNetColumns(m)) { $1 } }
         // Live-Standort beim Umzug: der eines anderen läuft dort weiter, der eigene endet – das neue Handy teilt nichts ungefragt.
         if !sink.options.pairing, !deleted, let until = m.media?.location?.liveUntil, until > 0 { values["liveUntil"] = .int(item.outgoing ? min(until, now) : until) }
+        if conv.net, !deleted, m.media?.location?.liveInNetwork == true { values["liveUntil"] = .int(MessageMedia.Location.inNetwork) }
         guard try w.insert("messages", values) else { return nil }
         if let p = item.poll {
             try w.insert("polls", ["messageId": .text(id), "options": .text(p.options), "multiple": .bool(p.multiple), "endsAt": .int(p.endsAt),

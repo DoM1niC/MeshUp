@@ -1,32 +1,58 @@
 import Foundation
 
 /// Abschnitt einer Chat-Auswahl (share.TargetSection der App, Teilen und Weiterleiten mit „Zuletzt kontaktiert“).
-public enum TargetSection: Sendable, Equatable {
+public enum TargetSection: Sendable, Hashable {
     /// „Zuletzt kontaktiert“: Chats, in die man selbst zuletzt geschrieben bzw. angerufen hat.
     case contacted
     /// „Weitere Chats“: alle übrigen nach letzter Aktivität.
     case chats
+    /// „Über WhatsApp“: Kontakte eines Netzes (Anzeigename) ohne Chat – nur beim Suchen zu sehen.
+    case network(String)
 }
 
-/// Ein Abschnitt mit seinen Chats.
+/// Ein Abschnitt mit seinen Chats bzw. Kontakten im Netz ohne Chat ([people]).
 public struct TargetGroup: Sendable, Equatable {
     public var section: TargetSection
     public var chats: [ChatSummary]
+    public var people: [NetPerson]
 
-    public init(section: TargetSection, chats: [ChatSummary]) {
+    public init(section: TargetSection, chats: [ChatSummary] = [], people: [NetPerson] = []) {
         self.section = section
         self.chats = chats
+        self.people = people
     }
+
+    /// Nur beim Suchen zu sehen (TargetGroup.searchOnly der App).
+    public var searchOnly: Bool {
+        if case .network = section { return true }
+        return false
+    }
+
+    var isEmpty: Bool { chats.isEmpty && people.isEmpty }
+}
+
+/// Was aus gewählten Zielen geworden ist (PickerSources.resolve der App): die Chats, an die es geht, und Kontakte im Netz, für die
+/// sich keiner anlegen ließ.
+public struct ResolvedTargets: Sendable {
+    public struct Failure: Sendable {
+        public var person: NetPerson
+        public var error: NetError
+    }
+
+    public var chats: [String] = []
+    public var failed: [Failure] = []
 }
 
 /// Welche Chats in „Teilen mit …“ und „Weiterleiten an …“ stehen und in welcher Reihenfolge (share/ChatTargets.kt,
 /// contactedFirst): oben bis zu [recentLimit] Chats, in die man selbst zuletzt geschrieben oder angerufen hat (neueste zuerst),
 /// darunter alle übrigen nach letzter Aktivität. Nie dabei: gesperrte Chats (solange sie nicht entsperrt sind), verlassene
-/// Gruppen (auch im Netz) und blockierte Kontakte. Auf dem iPhone steht jeder Kontakt schon als Chat in der Liste – einen
-/// eigenen Abschnitt „Kontakte“ ohne Chat braucht es daher nicht.
+/// Gruppen (auch im Netz) und blockierte Kontakte. Auf dem iPhone steht jeder MeshUp-Kontakt schon als Chat in der Liste – einen
+/// eigenen Abschnitt „Kontakte“ braucht es daher nicht. Kontakte der Netze ohne Chat ([people]) stehen nur beim Suchen da.
 public enum ChatTargets {
     /// ChatTargets.RECENT_LIMIT der App.
     public static let recentLimit = 8
+    /// So viele Ziffern braucht die Suche nach einer Telefonnummer mindestens.
+    static let minPhoneDigits = 3
 
     /// Darf [chat] Ziel sein? [inactiveNet] = verlassene bzw. beendete Netz-Chats, [locked] = gesperrte Chats; Pseudonym-Chats
     /// (anonyme Gruppen) nur mit [allowAnonymous] (forShare der App; Kurzbefehle und Widgets nie).
@@ -61,13 +87,43 @@ public enum ChatTargets {
         return [TargetGroup(section: .contacted, chats: recent), TargetGroup(section: .chats, chats: others)].filter { !$0.chats.isEmpty }
     }
 
-    /// Abschnitte nach [query] gefiltert (Namen, ohne Groß-/Kleinschreibung); leere fallen weg.
+    /// Je Netz ein Abschnitt mit den Kontakten, die noch keinen Chat haben ([withChat] = x:-IDs mit Einzelchat): Favoriten des
+    /// Netzes zuerst, dann nach Namen (netPeopleWithoutChat und networkSections der App).
+    public static func people(_ books: [(network: String, people: [NetPerson])], withChat: Set<String>) -> [TargetGroup] {
+        var byNetwork = [String: [NetPerson]]()
+        var seen = withChat
+        for b in books {
+            for p in b.people where !p.name.trimmingCharacters(in: .whitespaces).isEmpty && seen.insert(p.id).inserted {
+                byNetwork[b.network, default: []].append(p)
+            }
+        }
+        return byNetwork.keys.sorted { $0.lowercased() < $1.lowercased() }.map { name in
+            let list = (byNetwork[name] ?? []).sorted {
+                if $0.favorite != $1.favorite { return $0.favorite }
+                return $0.name.lowercased() < $1.name.lowercased()
+            }
+            return TargetGroup(section: .network(name), people: list)
+        }
+    }
+
+    /// Passt [query] auf eine der Nummern („tel:…“)? Nur Ziffern zählen, führende Nullen nicht – „0170 123“ findet
+    /// „+49 170 1234567“. Buchstaben in der Suche: keine Nummernsuche.
+    public static func phoneMatches(_ query: String, _ identifiers: [String]) -> Bool {
+        guard !query.contains(where: \.isLetter) else { return false }
+        let digits = String(query.filter(\.isNumber).drop { $0 == "0" })
+        guard digits.count >= minPhoneDigits else { return false }
+        return identifiers.contains { $0.hasPrefix("tel:") && $0.filter(\.isNumber).contains(digits) }
+    }
+
+    /// Abschnitte nach [query] gefiltert (Namen ohne Groß-/Kleinschreibung, Kontakte im Netz auch über die Nummer); leere fallen
+    /// weg. Ohne Suche fehlen die Abschnitte, die es nur beim Suchen gibt.
     public static func filter(_ groups: [TargetGroup], query: String) -> [TargetGroup] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return groups }
+        guard !q.isEmpty else { return groups.filter { !$0.searchOnly } }
         return groups.map { g in
-            TargetGroup(section: g.section, chats: g.chats.filter { title($0).localizedCaseInsensitiveContains(q) })
-        }.filter { !$0.chats.isEmpty }
+            TargetGroup(section: g.section, chats: g.chats.filter { title($0).localizedCaseInsensitiveContains(q) },
+                        people: g.people.filter { $0.name.localizedCaseInsensitiveContains(q) || phoneMatches(q, $0.identifiers) })
+        }.filter { !$0.isEmpty }
     }
 
     /// Name eines Ziels: Gruppen- bzw. Listenname, sonst der des Kontakts.
@@ -120,6 +176,49 @@ extension Messenger {
     /// Ziele fürs Teilen und Weiterleiten in Abschnitten ([ChatTargets]); [includeLocked] = gesperrte Chats sind gerade entsperrt.
     public func chatTargets(includeLocked: Bool = false) -> [TargetGroup] {
         ChatTargets.sections(chats(), lastOwn: store.lastOwnPerChat(), locked: includeLocked ? [] : lockedChats(), inactiveNet: inactiveNetChats())
+            + netTargetPeople()
+    }
+
+    /// Gibt es gesperrte Chats, die die Auswahl anbieten darf („Gesperrte Chats zeigen“)? Ausgeblendete verrät sie nicht.
+    public var offersLockedTargets: Bool { !lockedChats().isEmpty && !chatLockState.hidden }
+
+    /// Kontakte der verbundenen Netze ohne Chat, zuletzt geladener Stand der Kontaktlisten ([netContacts]).
+    public func netTargetPeople() -> [TargetGroup] {
+        let books = netContactTargets().map { t in (network: t.name, people: savedNetContacts(bridge: t.bridge, network: t.network)) }
+        guard books.contains(where: { !$0.people.isEmpty }) else { return [] }
+        return ChatTargets.people(books, withChat: Set(store.netChats().filter(\.isDirect).compactMap(\.peer)))
+    }
+
+    /// Kontaktlisten aller verbundenen Netze auffrischen (je Netz höchstens alle zehn Minuten), dann [netTargetPeople].
+    public func refreshNetTargetPeople() async -> [TargetGroup] {
+        for t in netContactTargets() { _ = await netContacts(bridge: t.bridge, network: t.network) }
+        return netTargetPeople()
+    }
+
+    /// Netze mit einem nicht abgemeldeten Konto, deren Bridge eine Kontaktliste führt.
+    private func netContactTargets() -> [(bridge: String, network: String, name: String)] {
+        var out = [(bridge: String, network: String, name: String)]()
+        for b in store.netBridges() where b.paired {
+            var seen = Set<String>()
+            for l in store.netLogins(b.key) where !Messenger.netLoggedOut.contains(l.state.uppercased()) && seen.insert(l.network).inserted {
+                let name = b.network(l.network)?.displayName ?? ""
+                out.append((b.key, l.network, name.trimmingCharacters(in: .whitespaces).isEmpty ? l.network.prefix(1).uppercased() + l.network.dropFirst() : name))
+            }
+        }
+        return out
+    }
+
+    /// Gewählte Ziele → Chats: Kontakte im Netz ohne Chat bekommen ihn jetzt über die Bridge (je höchstens [timeout] Sekunden);
+    /// scheitert das, geht es trotzdem an die übrigen (PickerSources.resolve der App).
+    public func resolveTargets(chats: [String], people: [NetPerson], timeout: TimeInterval = 15) async -> ResolvedTargets {
+        var out = ResolvedTargets(chats: chats)
+        for p in people {
+            switch await startNetChat(with: p, timeout: timeout) {
+            case .chat(let id): if !out.chats.contains(id) { out.chats.append(id) }
+            case .failed(let e): out.failed.append(.init(person: p, error: e))
+            }
+        }
+        return out
     }
 
     /// Datei einer eigenen Nachricht an einen weiteren Chat – mit demselben Manifest (ChatRepository.sendFileCopy der App): Beim

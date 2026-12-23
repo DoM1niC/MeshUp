@@ -75,6 +75,8 @@ struct NetLoginScreen: View {
                 NetCookieLoginStep(step: step, networkName: networkName, error: view?.error.map(NetText.errorText)) { values in
                     Task { await nets.submitLogin(bridge: bridge, cookies: values) }
                 }
+                // Je Schritt der Bridge frisch (Absenden, Hinweise).
+                .id(step.process + "|" + (step.step ?? ""))
             case "webauthn":
                 Text("\(networkName) verlangt für dieses Konto einen Passkey. Eine andere App als die des Netzes kann ihn nicht bestätigen – versuch es per QR-Code oder bestätige in der App des Netzes.")
                 if let i = step.instructions, !i.isEmpty { Text(i).foregroundStyle(.secondary) }
@@ -229,6 +231,7 @@ private struct NetLoginDisplayStep: View {
     let networkName: String
     let error: String?
     @State private var copied = false
+    @State private var missingApp = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -270,11 +273,11 @@ private struct NetLoginDisplayStep: View {
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
                 .textSelection(.enabled)
             if let left { Text("Gültig noch \(left) s").font(.footnote).foregroundStyle(.secondary) }
-            Button {
-                UIPasteboard.general.string = code
-                copied = true
-            } label: { Label(copied ? String(localized: "Code kopiert") : String(localized: "Code kopieren"), systemImage: "doc.on.doc") }
-            .buttonStyle(.bordered)
+            ViewThatFits(in: .horizontal) {
+                HStack { codeButtons(code) }
+                VStack(alignment: .leading) { codeButtons(code) }
+            }
+            if missingApp { Text("\(networkName) ist auf diesem Gerät nicht installiert").font(.footnote).foregroundStyle(.red) }
             if network == "whatsapp" {
                 Text("In WhatsApp: Einstellungen → Verknüpfte Geräte → Gerät hinzufügen → „Stattdessen mit Telefonnummer verknüpfen“ und den Code eingeben.")
             } else if let i = step.instructions, !i.isEmpty {
@@ -284,5 +287,30 @@ private struct NetLoginDisplayStep: View {
             if let i = step.instructions, !i.isEmpty { Text(i) }
             if let data = d?.data, !data.isEmpty { Text(data).font(.system(size: 28)).frame(maxWidth: .infinity) }
         }
+    }
+
+    /// „… öffnen“ (App des Netzes, falls ihre Adresse bekannt ist) und „Code kopieren“.
+    @ViewBuilder
+    private func codeButtons(_ code: String) -> some View {
+        if let app = Self.appURL(network) {
+            Button {
+                // Der Code muss drüben eingetippt werden: gleich mitkopieren.
+                UIPasteboard.general.string = code
+                UIApplication.shared.open(app) { ok in missingApp = !ok }
+            } label: { Label("\(networkName) öffnen", systemImage: "arrow.up.forward.app") }
+                .prominentButton()
+        }
+        Button {
+            UIPasteboard.general.string = code
+            copied = true
+        } label: { Label(copied ? String(localized: "Code kopiert") : String(localized: "Code kopieren"), systemImage: "doc.on.doc") }
+            .quietButton()
+    }
+
+    /// App des Netzes für „… öffnen“; nil = unbekannt (dann gibt es den Knopf nicht).
+    private static func appURL(_ network: String) -> URL? {
+        let schemes = ["whatsapp": "whatsapp", "signal": "sgnl", "telegram": "tg", "snapchat": "snapchat", "discord": "discord",
+                       "linkedin": "linkedin", "steam": "steammobile"]
+        return schemes[network].flatMap { URL(string: $0 + "://") }
     }
 }

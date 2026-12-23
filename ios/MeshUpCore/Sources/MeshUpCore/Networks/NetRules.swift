@@ -228,7 +228,7 @@ public enum NetSearchRules {
 }
 
 /// Kontakt aus der Kontaktliste bzw. Suche eines Netzes (Networks.NetContact, NetSearch.Hit).
-public struct NetPerson: Sendable, Equatable, Identifiable {
+public struct NetPerson: Sendable, Equatable, Identifiable, Codable {
     /// x:-ID hier.
     public var id: String
     public var bridge: String

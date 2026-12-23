@@ -121,7 +121,14 @@ private struct BridgeSection: View {
                 }
             }
             if bridge.paired {
-                ForEach(logins) { l in loginRow(l) }
+                ForEach(logins) { l in
+                    loginRow(l)
+                    if NetText.isProblem(NetText.state(l)) {
+                        Button { login = .init(bridge: bridge.key, network: l.network, override: l.login) } label: {
+                            Label("\(name(l.network)) neu verbinden", systemImage: "arrow.clockwise")
+                        }
+                    }
+                }
                 ForEach(bridge.networks, id: \.id) { n in
                     let has = logins.contains { $0.network == n.id }
                     Button {
@@ -189,11 +196,12 @@ private struct BridgeSection: View {
     private func loginRow(_ l: NetLogin) -> some View {
         let state = NetText.state(l)
         return Menu {
-            if NetText.isProblem(state) {
-                Button {
-                    login = .init(bridge: bridge.key, network: l.network, override: l.login)
-                } label: { Label("Neu verbinden", systemImage: "arrow.clockwise") }
-            }
+            Button {
+                login = .init(bridge: bridge.key, network: l.network, override: l.login)
+            } label: { Label("Neu verbinden", systemImage: "arrow.clockwise") }
+            Button {
+                login = .init(bridge: bridge.key, network: l.network)
+            } label: { Label("Weiteres \(name(l.network))-Konto verbinden", systemImage: "plus.circle") }
             Button(role: .destructive) { removing = l } label: { Label("Konto entfernen", systemImage: "trash") }
         } label: {
             VStack(alignment: .leading, spacing: 2) {

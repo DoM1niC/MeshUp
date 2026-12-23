@@ -129,8 +129,10 @@ final class CommunityMessengerTests: XCTestCase {
         let maybeLink = await me.core.communityLink(id)
         let link = try XCTUnwrap(maybeLink)
         let parsed = try XCTUnwrap(CommunityLink.parse(link.toUri()))
-        _ = try await anna.core.joinCommunity(parsed)
+        _ = try await anna.core.joinCommunity(parsed, name: " Anna vom Garten ")
         try await SocialNet.settle(all)
+        // Der gewählte Name gilt in der Community (JoinCommunityDialog der App).
+        XCTAssertEqual(me.core.store.groupMembers(link.groupId).first { $0.key == anna.key }?.name, "Anna vom Garten")
         let annaMember = await anna.core.isCommunityMember(id)
         XCTAssertTrue(annaMember)
         let annaCommunity = await anna.core.community(id)

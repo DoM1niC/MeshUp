@@ -15,7 +15,7 @@ public struct DiscoverySettings: Sendable, Equatable {
 }
 
 /// Stand bei einem Node (NodeStatus der App).
-public struct DirectoryNodeStatus: Sendable, Equatable {
+public struct DirectoryNodeStatus: Sendable, Equatable, Codable {
     public var registered: [String] = []
     public var taken: [String] = []
     public var expires: Int64 = 0
@@ -47,6 +47,18 @@ extension Messenger {
         s.contactSync = store.setting("discovery.contactSync") == "1"
         s.syncedAt = Int64(store.setting("discovery.syncedAt") ?? "") ?? 0
         return s
+    }
+
+    /// Letzter Stand je Node (Eintragen, Austragen) – für die Anzeige, auch nach einem Neustart.
+    public var directoryStatus: [String: DirectoryNodeStatus] {
+        guard let raw = store.setting("discovery.status") else { return [:] }
+        return (try? JSONDecoder().decode([String: DirectoryNodeStatus].self, from: Data(raw.utf8))) ?? [:]
+    }
+
+    /// Was hinter den Kennungen eines Stands steckt: Prüfsumme → Nummer bzw. Adresse.
+    public var directoryLabels: [String: String] {
+        let s = discoverySettings
+        return Dictionary(zip(discoveryIds, [s.phone, s.email].compactMap { $0 }), uniquingKeysWith: { a, _ in a })
     }
 
     /// Eigene Kennungen (Prüfsummen), wie sie eingetragen werden.
@@ -129,6 +141,9 @@ extension Messenger {
             }
         }
         setDiscoveryNodes(registered)
+        if !out.isEmpty, let data = try? JSONEncoder().encode(directoryStatus.merging(out) { _, new in new }) {
+            store.setSetting("discovery.status", String(decoding: data, as: UTF8.self))
+        }
         if out.values.contains(where: { !$0.noAnswer && !$0.limited }) { store.setSetting("discovery.renewedAt", String(Store.now())) }
         return out
     }

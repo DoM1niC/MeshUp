@@ -562,10 +562,11 @@ public struct NetLoginFieldSource: Equatable, Sendable {
     public var cookieDomain: String?
     public var requestUrlRegex: String?
 
-    public init(type: String, name: String, cookieDomain: String? = nil) {
+    public init(type: String, name: String, cookieDomain: String? = nil, requestUrlRegex: String? = nil) {
         self.type = type
         self.name = name
         self.cookieDomain = cookieDomain
+        self.requestUrlRegex = requestUrlRegex
     }
 
     init(_ o: KotlinxObject) throws {

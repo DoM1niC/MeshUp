@@ -245,6 +245,8 @@ struct JoinCommunityView: View {
     let link: CommunityLink
     let done: () -> Void
     @State private var member = false
+    /// Wie ich in der Community heiße – vorbelegt mit dem eigenen Namen.
+    @State private var myName = AppModel.shared.myName
     @State private var error: String?
     @State private var busy = false
     private var model: CommunityModel { CommunityModel.shared }
@@ -271,6 +273,12 @@ struct JoinCommunityView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal)
+                TextField("Dein Name in der Community", text: $myName)
+                    .textFieldStyle(.roundedBorder)
+                    .textContentType(.name)
+                    .submitLabel(.done)
+                    .padding(.horizontal)
+                    .accessibilityIdentifier("community.join.name")
                 if let error { Text(error).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center) }
                 HStack {
                     Button("Abbrechen") { done() }
@@ -279,7 +287,7 @@ struct JoinCommunityView: View {
                         busy = true
                         Task {
                             do {
-                                try await model.join(link)
+                                try await model.join(link, name: myName)
                                 done()
                             } catch {
                                 self.error = CommunityText.message(error)
@@ -288,15 +296,18 @@ struct JoinCommunityView: View {
                         }
                     }
                     .prominentButton()
-                    .disabled(busy)
+                    .disabled(busy || myName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("community.join")
                 }
             }
             Spacer()
         }
         .padding()
-        .presentationDetents([.medium])
-        .task { member = await model.isMember(link.communityId) }
+        .presentationDetents([.medium, .large])
+        .task {
+            member = await model.isMember(link.communityId)
+            if myName.isEmpty { myName = await AppModel.shared.profileName() }
+        }
     }
 }
 

@@ -236,10 +236,10 @@ final class CommunityModel {
     }
 
     /// Beitritt über einen Community-Link: Anfrage an den Admin aus dem Link.
-    func join(_ link: CommunityLink) async throws {
+    func join(_ link: CommunityLink, name: String) async throws {
         guard let m = messenger else { throw CancellationError() }
         guard link.adminKey != myKey else { throw JoinError.ownLink }
-        try await m.joinCommunity(link)
+        try await m.joinCommunity(link, name: name)
         show(String(localized: "Beitrittsanfrage für „\(link.name)“ gesendet"))
         await refresh()
     }

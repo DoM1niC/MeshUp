@@ -552,8 +552,26 @@ extension Messenger {
             .sorted { $0.name.lowercased() < $1.name.lowercased() }
         rememberNetPeople(people)
         net.contactBooks[key] = (Date(), people)
+        saveNetContacts(people, bridge: bridge, network: network)
         return NetListResult(items: people, error: nil)
     }
+
+    /// Zustände eines Kontos, das neu verbunden werden muss.
+    static let netLoggedOut: Set<String> = ["BAD_CREDENTIALS", "LOGGED_OUT", "DELETED"]
+
+    /// Die Kontaktliste bleibt gespeichert: für die Auswahl beim Teilen und Weiterleiten, auch in der Teilen-Erweiterung und ohne Bridge.
+    private func saveNetContacts(_ people: [NetPerson], bridge: String, network: String) {
+        let json = (try? JSONEncoder().encode(people)).flatMap { String(data: $0, encoding: .utf8) }
+        let key = Messenger.netBookKey(bridge, network)
+        if store.setting(key) != json { store.setSetting(key, json) }
+    }
+
+    func savedNetContacts(bridge: String, network: String) -> [NetPerson] {
+        if let book = net.contactBooks["\(bridge)|\(network)"] { return book.people }
+        return store.setting(Messenger.netBookKey(bridge, network)).flatMap { try? JSONDecoder().decode([NetPerson].self, from: Data($0.utf8)) } ?? []
+    }
+
+    static func netBookKey(_ bridge: String, _ network: String) -> String { "net.book.\(bridge)|\(network)" }
 
     /// Was „Neuer Chat“ im Netz anbietet (Networks.newChatPossible): Kontaktliste, Telefonnummer, Kennung, Suche.
     public func netNewChatOptions(bridge: String, network: String) -> NetNewChatOptions {
@@ -589,10 +607,11 @@ extension Messenger {
 
     /// Chat mit einem Kontakt der Liste ([searchHit] false: Nummer bzw. ID im Netz) bzw. einem Treffer der Suche (Ghost-ID): der
     /// schon bestehende Einzelchat, sonst über create_dm.
-    public func startNetChat(with p: NetPerson, searchHit: Bool = false) async -> NetChatStart {
+    public func startNetChat(with p: NetPerson, searchHit: Bool = false, timeout: TimeInterval = Messenger.netContactsTimeout) async -> NetChatStart {
         if let chat = p.chatId, store.netChat(chat) != nil { return .chat(chat) }
         if let c = store.netChats(bridge: p.bridge).first(where: { $0.isDirect && $0.peer == p.id }) { return .chat(c.id) }
-        return await startNetChat(bridge: p.bridge, network: p.network, identifier: searchHit ? p.ghostId : NetSearchRules.identifier(p), name: p.name)
+        return await startNetChat(bridge: p.bridge, network: p.network, identifier: searchHit ? p.ghostId : NetSearchRules.identifier(p), name: p.name,
+                                  timeout: timeout)
     }
 
     /// Namen, Kennungen und Bilder neuer Kontakte merken (vorhandene behalten ihren Stand).

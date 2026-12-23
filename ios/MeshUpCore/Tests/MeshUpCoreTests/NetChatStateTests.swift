@@ -227,6 +227,21 @@ final class NetChatStateTests: XCTestCase {
         XCTAssertEqual(b.store.netChat(b.dmId)?.netArchived, true)
     }
 
+    /// Live-Standort eines Netzes: nur die Startposition, gekennzeichnet und nie „live“ (Networks.LIVE_IN_NETWORK der App).
+    func testLiveLocationInTheNetworkIsMarked() async throws {
+        let b = try await NetBench.make()
+        func location(_ id: String, _ info: LocationInfo) throws -> NetPayload {
+            var m = MessagePayload(id: id, sentAt: Store.now(), text: "")
+            m.location = info
+            return b.event(b.dm.chatId, id, try Payload.message(m).encode())
+        }
+        try await b.send([location("$live", LocationInfo(lat: 52.5, lon: 13.4, liveUntil: Store.now() + 3_600_000, liveInNetwork: true)),
+                          location("$fest", LocationInfo(lat: 52.5, lon: 13.4))])
+        let found = b.store.messages(chat: b.dmId).compactMap { $0.media?.location }
+        XCTAssertEqual(found.map(\.liveInNetwork), [true, false])
+        XCTAssertFalse(found.contains { $0.isLive })
+    }
+
     func testViewOnceForThePhoneOnlyIsUnread() async throws {
         let b = try await NetBench.make()
         var ev = NetEvent(chatId: b.group.chatId, eventId: "$v", sender: NetBench.annaId, at: Store.now())

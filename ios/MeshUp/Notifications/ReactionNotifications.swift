@@ -14,6 +14,7 @@ enum ReactionNotifications {
         content.body = body
         content.sound = NotificationSounds.sound(.reactions)
         content.threadIdentifier = notice.chat
+        content.categoryIdentifier = NotificationKeys.reactionCategory
         content.userInfo = notice.userInfo
         return content
     }

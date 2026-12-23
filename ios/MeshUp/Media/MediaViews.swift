@@ -703,8 +703,14 @@ struct LocationView: View {
             HStack {
                 Image(systemName: location.isLive ? "location.fill.viewfinder" : "mappin.and.ellipse").foregroundStyle(.tint)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(location.isLive ? (active ? String(localized: "Live-Standort") : String(localized: "Live-Standort beendet")) : String(localized: "Standort"))
+                    Text(title(active: active))
                         .font(.subheadline.bold())
+                    // Live-Standort in einem Netz: Die Bridge kennt nur den Anfang, weiter läuft er in dessen App.
+                    if location.liveInNetwork {
+                        Text("Hier steht der Startpunkt – wo er jetzt ist, zeigt nur \(networkName) auf dem Handy.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if location.isLive && active {
                         Text("Live bis \(Date(timeIntervalSince1970: Double(location.liveUntil) / 1000), format: .dateTime.hour().minute()) · aktualisiert \(Date(timeIntervalSince1970: Double(location.updatedAt) / 1000), format: .dateTime.hour().minute())")
                             .font(.caption).foregroundStyle(.secondary)
@@ -727,6 +733,14 @@ struct LocationView: View {
                 now = Date()
             }
         }
+    }
+
+    private var networkName: String { NetworksModel.shared.networkName(of: message.chat) ?? String(localized: "der App des Netzes") }
+
+    private func title(active: Bool) -> String {
+        if location.liveInNetwork { return String(localized: "Live-Standort (in \(networkName))") }
+        guard location.isLive else { return String(localized: "Standort") }
+        return active ? String(localized: "Live-Standort") : String(localized: "Live-Standort beendet")
     }
 
     private func openInMaps(_ coordinate: CLLocationCoordinate2D) {

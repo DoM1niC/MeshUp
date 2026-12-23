@@ -21,6 +21,11 @@ enum NotificationSounds {
         sound(NotificationTones.category(chat: chat, eventId: eventId, group: isGroup(chat, store: store)))
     }
 
+    /// Meldet sich die Art dieses Ereignisses (nicht einzeln ausgeschaltet)?
+    static func isOn(chat: String, eventId: String, store: Store?) -> Bool {
+        tones.isOn(NotificationTones.category(chat: chat, eventId: eventId, group: isGroup(chat, store: store)))
+    }
+
     static func isGroup(_ chat: String, store: Store?) -> Bool {
         guard let store else { return false }
         if chat.isNetChat { return store.netChat(chat).map { !$0.isDirect } ?? false }

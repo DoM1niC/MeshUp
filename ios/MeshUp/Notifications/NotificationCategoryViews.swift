@@ -2,8 +2,8 @@ import AudioToolbox
 import MeshUpCore
 import SwiftUI
 
-/// Einstellungen → Benachrichtigungen → Einzelchats, Gruppenchats, Weitere Nachrichten, Anrufe (NotificationsPage der App): Ton
-/// je Art (mitgelieferte Töne, MeshUpCore NotificationTones) und „Benachrichtigungen bei Reaktionen“ je Art (nur auf diesem
+/// Einstellungen → Benachrichtigungen → Einzelchats, Gruppenchats, Netze, Feed, Einladungen, Weitere Nachrichten, Anrufe
+/// (NotificationsPage der App): an/aus und Ton je Art (mitgelieferte Töne, MeshUpCore NotificationTones) und „Benachrichtigungen bei Reaktionen“ je Art (nur auf diesem
 /// Gerät; MeshUpCore ReactionNotifySettings).
 struct NotificationCategorySections: View {
     @Environment(AppModel.self) private var model
@@ -11,16 +11,20 @@ struct NotificationCategorySections: View {
 
     var body: some View {
         Group {
-            Section("Einzelchats") {
-                ToneRow(category: .direct)
+            CategorySection(category: .direct, title: "Einzelchats") {
                 reactionToggle(\.direct)
                     .accessibilityIdentifier("notifications.reactions.direct")
             }
-            Section("Gruppenchats") {
-                ToneRow(category: .groups)
+            CategorySection(category: .groups, title: "Gruppenchats") {
                 reactionToggle(\.groups)
                     .accessibilityIdentifier("notifications.reactions.groups")
             }
+            if !NetworksModel.shared.bridges.isEmpty {
+                CategorySection(category: .networks, title: "Netze (über Bridge)",
+                                note: "Neue Nachrichten aus Netzen, die über deine Bridge verbunden sind") {}
+            }
+            CategorySection(category: .feed, title: "Feed", note: "Neue Follower, Kommentare und Reaktionen") {}
+            CategorySection(category: .invites, title: "Einladungen", note: "Einladungen zu Communitys") {}
             Section("Weitere Nachrichten") {
                 ToneRow(category: .reactions)
             }
@@ -51,6 +55,36 @@ struct NotificationCategorySections: View {
     }
 }
 
+/// Eine Art von Nachrichten: an/aus und ihr Ton (Benachrichtigungskanal der App), darunter Weiteres.
+private struct CategorySection<More: View>: View {
+    let category: ToneCategory
+    let title: LocalizedStringKey
+    var note: LocalizedStringKey?
+    @ViewBuilder let more: More
+    @State private var on = true
+
+    var body: some View {
+        Section {
+            Toggle("Benachrichtigungen anzeigen", isOn: Binding(get: { on }, set: { value in
+                on = value
+                var tones = NotificationSounds.tones
+                tones.setOn(category, value)
+                tones.save(to: AppGroup.defaults)
+            }))
+            .accessibilityIdentifier("notifications.on.\(category.rawValue)")
+            if on {
+                ToneRow(category: category)
+                more
+            }
+        } header: {
+            Text(title)
+        } footer: {
+            if let note { Text(note) }
+        }
+        .onAppear { on = NotificationSounds.tones.isOn(category) }
+    }
+}
+
 /// Zeile „Benachrichtigungston“ bzw. „Klingelton“ mit dem gewählten Ton; führt zur Auswahl.
 private struct ToneRow: View {
     let category: ToneCategory
@@ -70,7 +104,7 @@ private struct ToneRow: View {
         switch category {
         case .calls: return "Klingelton"
         case .reactions: return "Reaktionen"
-        case .direct, .groups: return "Benachrichtigungston"
+        default: return "Benachrichtigungston"
         }
     }
 }

@@ -29,6 +29,14 @@ public enum NotificationKeys {
     public static let wakeKey = "t"
     public static let wakeValue = "wake"
 
+    // ---------------------------------------------------------------- Kategorien (Knöpfe richtet die App ein, AppDelegate)
+
+    public static let messageCategory = "message"
+    /// Offene Bitte um den Live-Standort: zusätzlich „Teilen · 1 Stunde“.
+    public static let locationRequestCategory = "locationRequest"
+    /// Reaktion auf eine eigene Nachricht: „Gelesen“.
+    public static let reactionCategory = "reaction"
+
     // ---------------------------------------------------------------- Gruppen (threadIdentifier)
 
     /// Nachrichten ohne Namen und Text (ID_HIDDEN_MESSAGES bzw. LockedNotifications der App): ein Stapel für alle Chats.

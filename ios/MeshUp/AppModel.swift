@@ -160,13 +160,20 @@ final class AppModel {
     }
 
     /// Einrichtung: Identität anlegen (Schlüsselbund), Profilnamen setzen, starten.
-    func createIdentity(name: String) async {
+    /// [photo]: gleich als Profilbild; [link]: Nummer bzw. E-Mail zum Finden (nil = nicht gefragt).
+    func createIdentity(name: String, photo: Data? = nil, link: (phone: String?, email: String?)? = nil) async {
         do {
             let identities = IdentityStore(secrets: secrets)
             let keys = try identities.create()
             let m = try Messenger(identity: keys, mailboxSecret: try identities.mailboxSecret(), configuration: configuration)
             await m.setProfileName(name)
+            if let photo { await m.updateProfile(name: name, about: "", avatar: .set(photo)) }
+            if link != nil { await m.setDiscoveryAsked() }
             await attach(m)
+            // Prüfsummen rechnen dauert; eingetragen wird, sobald ein Node verbunden ist.
+            if let link, link.phone != nil || link.email != nil {
+                Task { _ = await m.setDiscovery(phone: link.phone, email: link.email, discoverable: true, countryIso: Locale.current.region?.identifier.lowercased()) }
+            }
         } catch {
             phase = .failed(String(describing: error))
         }
@@ -341,6 +348,8 @@ final class AppModel {
         let prefs = NotificationContent.prefs
         guard prefs.enabled else { return }
         // Hinweise aus Feed und Communitys (Social/SocialNotifications.swift).
+        // Art ausgeschaltet (Einstellungen → Benachrichtigungen → Netze, Feed …).
+        guard NotificationSounds.isOn(chat: chat, eventId: messageId, store: messenger?.store) else { return }
         if let notice = SocialNotice(messageId: messageId) { return await SocialNotifications.post(notice, title: sender, body: preview, prefs: prefs) }
         // Reaktionen auf eigene Nachrichten (Notifications/ReactionNotifications.swift).
         if let notice = ReactionNotice(chat: chat, eventId: messageId) {
@@ -357,7 +366,7 @@ final class AppModel {
         if active && openChat == chat && !messageId.hasPrefix("story:") { return }
         let concealed = prefs.hideContent || AccountModel.shared.isLocked(chat)
         let content = UNMutableNotificationContent()
-        // Ton je Art: Einzel- bzw. Gruppenchat (Notifications/NotificationSounds.swift).
+        // Ton je Art: Netz, Einzel- bzw. Gruppenchat (Notifications/NotificationSounds.swift).
         content.sound = NotificationSounds.sound(chat: chat, eventId: messageId, store: messenger?.store)
         content.threadIdentifier = chat
         if messageId.hasPrefix("story:") {
@@ -369,7 +378,7 @@ final class AppModel {
         } else {
             content.title = sender
             content.body = preview.isEmpty ? String(localized: "Neue Nachricht") : preview
-            content.categoryIdentifier = AppDelegate.messageCategory
+            content.categoryIdentifier = messenger?.store.notificationCategory(chat: chat, id: messageId) ?? NotificationKeys.messageCategory
             content.userInfo = ["chat": chat, NotificationCleanup.marker: NotificationCleanup.message, NotificationKeys.messageIdKey: messageId]
             // Gesperrter Chat: weder Absender noch Inhalt (Account/AccountModel.swift) – und kein Foto.
             AccountModel.shared.protect(content, chat: chat)
@@ -408,6 +417,21 @@ final class AppModel {
         if let thread = await thread(of: messageId, in: chat) { await messenger?.markThreadRead(chat: chat, root: thread) }
         NotificationCleanup.remove(chat: chat)
         _ = await messenger?.depositNow(beforeSleep: UIApplication.shared.applicationState != .active)
+    }
+
+    /// „Teilen · 1 Stunde“ an einer Bitte um den Live-Standort: ihren Chat öffnen und dort teilen (LocationRequestShare der App).
+    func shareLocationFromNotification(_ chat: String, request: String) async {
+        await fetchNow()
+        await openFromNotification(chat, about: request)
+        guard let m = messenger else { return }
+        guard m.store.hasOpenLocationRequest(chat: chat, id: request) else {
+            return ChatManage.shared.show(String(localized: "Die Anfrage ist nicht mehr offen."))
+        }
+        guard let location = await MediaModel.shared.live.current() else {
+            return ChatManage.shared.show(String(localized: "Dein Standort ließ sich nicht bestimmen – versuch es im Chat erneut."))
+        }
+        await sendLocation(location, liveForMs: 3_600_000, requestId: request, in: chat)
+        NotificationCleanup.remove(chat: chat)
     }
 
     /// Wurzel des Threads, in dem die Nachricht [messageId] steht; nil = im Hauptchat.

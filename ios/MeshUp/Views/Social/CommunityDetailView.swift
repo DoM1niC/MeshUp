@@ -112,7 +112,7 @@ struct CommunityDetailView: View {
             Button("Abbrechen", role: .cancel) {}
             Button("Löschen", role: .destructive) { Task { await model.dissolve(id) } }
         } message: {
-            Text("Die Community wird für alle Mitglieder aufgelöst. Das lässt sich nicht rückgängig machen.")
+            Text(dissolveText(d))
         }
         .confirmationDialog(unlinkTarget.map { String(localized: "„\($0.name)“ aus „\(d.info.name)“ entfernen?") } ?? "",
                             isPresented: Binding(get: { unlinkTarget != nil }, set: { if !$0 { unlinkTarget = nil } }),
@@ -127,6 +127,18 @@ struct CommunityDetailView: View {
     }
 
     // ---------------------------------------------------------------- Abschnitte
+
+    /// Was beim Löschen passiert: Ankündigungen enden, die verknüpften Gruppen bleiben normale Gruppen.
+    private func dissolveText(_ d: CommunityModel.Detail) -> String {
+        var text = String(localized: "Die Community wird für alle Mitglieder aufgelöst. Das lässt sich nicht rückgängig machen.\n\n• Die Ankündigungen enden: Niemand kann dort mehr schreiben, der Verlauf bleibt.\n• Alle Mitglieder sehen „Community wurde aufgelöst“.")
+        let groups = d.info.linked.count
+        if groups == 1 {
+            text += "\n" + String(localized: "• Die Gruppe bleibt als normale Gruppe mit ihren Mitgliedern und Nachrichten bestehen – sie gehört nur zu keiner Community mehr.")
+        } else if groups > 1 {
+            text += "\n" + String(localized: "• Die \(groups) Gruppen bleiben als normale Gruppen mit ihren Mitgliedern und Nachrichten bestehen – sie gehören nur zu keiner Community mehr.")
+        }
+        return text
+    }
 
     private func header(_ d: CommunityModel.Detail) -> some View {
         Section {

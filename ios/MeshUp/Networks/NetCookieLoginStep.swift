@@ -1,99 +1,216 @@
 import MeshUpCore
 import SwiftUI
-import WebKit
 
 /// Cookie-Login (ui/networks/NetCookieLogin.kt): Anmeldung auf der Webseite des Netzes in einer eigenen, leeren Sitzung
-/// (WKWebView mit nicht dauerhaftem Datenspeicher) – MeshUp übernimmt danach Cookies und localStorage, wie es die Bridge je Feld
-/// verlangt (NetCookieLogin). Oder von Hand: Kopfzeile bzw. Export einfügen, Werte einzeln.
+/// (NetCookieWeb) – MeshUp übernimmt danach, was die Bridge je Feld verlangt (NetCookieLogin). Die Seite öffnet sich gleich;
+/// kann die Bridge die Anmeldung ohne Zutun prüfen (step.hidden), läuft sie unsichtbar. Oder von Hand: Kopfzeile bzw. Export
+/// einfügen, Werte einzeln.
 struct NetCookieLoginStep: View {
     let step: NetLoginStep
     let networkName: String
     let error: String?
     let submit: ([NetKeyValue]) -> Void
+
     @State private var showWeb = false
+    @State private var hidden: NetCookieWeb?
     @State private var manual = false
     @State private var pasted = ""
     @State private var perField = [String: String]()
     @State private var sent = false
+    @State private var notice: String?
+    @State private var begun = false
 
-    private var url: URL? {
-        guard let s = step.url, let u = URL(string: s), u.scheme == "https" || u.scheme == "http" else { return nil }
-        return u
+    /// So lange darf das unsichtbare Prüfen dauern, dann zurück zur Auswahl.
+    private static let hiddenTimeout: Duration = .seconds(45)
+    /// So lange wartet die App auf „verbunden“ oder einen Fehler der Bridge.
+    private static let submitTimeout: Duration = .seconds(120)
+
+    private var loadable: Bool { NetCookieLogin.loadable(step.url) }
+    /// Findet die App die Werte selbst? Ohne Quellen (älteres Gateway) geht es nur von Hand.
+    private var canAuto: Bool {
+        loadable && (step.fields.contains { !$0.sources.isEmpty } || !(step.extractJs ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
-
+    private var parsed: [String: String] { NetCookieLogin.parsePasted(pasted) }
     private var manualValues: [String: String] {
-        NetCookieLogin.fromManual(step.fields, perField: perField, pasted: NetCookieLogin.parsePasted(pasted))
+        step.fields.isEmpty ? parsed : NetCookieLogin.fromManual(step.fields, perField: perField, pasted: parsed)
+    }
+    private var manualReady: Bool {
+        step.fields.isEmpty ? !manualValues.isEmpty : NetCookieLogin.complete(step.fields, manualValues)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) { steps }
             .sheet(isPresented: $showWeb) {
-                if let url {
-                    NetCookieWebSheet(url: url, step: step, networkName: networkName) { values in
-                        showWeb = false
-                        send(values)
-                    }
-                }
+                NetCookieWebSheet(step: step, networkName: networkName, done: { values in
+                    showWeb = false
+                    send(values)
+                }, manual: {
+                    showWeb = false
+                    withAnimation { manual = true }
+                }, crashed: {
+                    showWeb = false
+                    notice = String(localized: "Die Anmeldeseite wurde unerwartet beendet (vielleicht ist der Speicher knapp). Versuch es noch einmal.")
+                })
             }
+            .onAppear(perform: begin)
+            .onDisappear { stopHidden() }
+            .onChange(of: error) { _, e in
+                if e != nil { sent = false }
+            }
+            // Keine Antwort der Bridge (weder „verbunden“ noch Fehler): nach einer Weile Hinweis mit „Erneut versuchen“.
+            .task(id: sent) {
+                guard sent, (try? await Task.sleep(for: Self.submitTimeout)) != nil else { return }
+                notice = String(localized: "keine Antwort von der Bridge – später noch einmal")
+                sent = false
+            }
+    }
+
+    /// Gleich die Anmeldeseite bzw. unsichtbar prüfen; nur wenn das nicht geht, die Seite mit Hinweis.
+    private func begin() {
+        guard !begun else { return }
+        begun = true
+        guard canAuto, error == nil else { return }
+        if step.hidden { hidden = NetCookieWeb(step: step) } else { showWeb = true }
+    }
+
+    private func stopHidden() {
+        hidden?.wipe()
+        hidden = nil
+    }
+
+    private func send(_ values: [String: String]) {
+        guard !sent else { return }
+        notice = nil
+        sent = true
+        submit(NetCookieLogin.ordered(step.fields, values))
     }
 
     @ViewBuilder
     private var steps: some View {
         if sent {
             waitingRow(String(localized: "Angemeldet – deine Bridge verbindet sich jetzt mit \(networkName) …"))
-            if let error { Text(error).foregroundStyle(.red) }
-        } else {
-            Text("Die Anmeldung bei \(networkName) läuft über dessen Webseite. Melde dich dort wie gewohnt an – MeshUp übernimmt danach die Anmeldedaten (Cookies) und gibt sie nur an deine Bridge weiter.")
-            if let error { Text(error).foregroundStyle(.red) }
-            if url != nil {
-                Button { showWeb = true } label: { Label("Anmeldeseite öffnen", systemImage: "safari") }
-                    .prominentButton()
-                Text("Die Seite läuft in einer eigenen, leeren Sitzung. Danach löscht MeshUp ihre Cookies und Daten wieder von diesem Gerät.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            } else {
-                Text("Die Bridge nennt keine Anmeldeseite, die MeshUp öffnen kann.").font(.footnote).foregroundStyle(.secondary)
+        } else if let hidden {
+            waitingRow(String(localized: "Anmeldung bei \(networkName) wird geprüft …"))
+            NetCookieWebView(web: hidden).frame(width: 1, height: 1).opacity(0.01).accessibilityHidden(true)
+                .task { await runHidden(hidden) }
+            Button("Cookies von Hand eingeben") {
+                stopHidden()
+                withAnimation { manual = true }
             }
-            DisclosureGroup("Cookies von Hand eingeben", isExpanded: $manual) { manualForm }
+            .font(.footnote)
+        } else {
+            intro
         }
+    }
+
+    /// Unsichtbar prüfen: klappt es nicht in absehbarer Zeit, zurück zur Auswahl (Seite zeigen bzw. von Hand).
+    private func runHidden(_ web: NetCookieWeb) async {
+        let limit = Task {
+            try await Task.sleep(for: Self.hiddenTimeout)
+            guard hidden === web else { return }
+            notice = String(localized: "Das hat nicht von selbst geklappt. Öffne die Anmeldeseite oder füge die Cookies von Hand ein.")
+            stopHidden()
+        }
+        await web.poll()
+        limit.cancel()
+        guard hidden === web else { return }
+        let values = web.values
+        if web.ready {
+            stopHidden()
+            send(values)
+        } else if web.crashed {
+            notice = String(localized: "Die Anmeldeseite wurde unerwartet beendet (vielleicht ist der Speicher knapp). Versuch es noch einmal.")
+            stopHidden()
+        }
+    }
+
+    @ViewBuilder
+    private var intro: some View {
+        Text("Die Anmeldung bei \(networkName) läuft über dessen Webseite. Melde dich dort wie gewohnt an – MeshUp übernimmt danach die Anmeldedaten (Cookies) und gibt sie nur an deine Bridge weiter.")
+        if let i = step.instructions, !i.isEmpty { Text(i).font(.footnote).foregroundStyle(.secondary) }
+        if let problem = error ?? notice {
+            Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(.red)
+        }
+        if loadable {
+            Button {
+                notice = nil
+                showWeb = true
+            } label: {
+                Label(error != nil || notice != nil ? String(localized: "Erneut versuchen") : String(localized: "Anmeldeseite öffnen"), systemImage: "safari")
+                    .frame(maxWidth: .infinity)
+            }
+            .prominentButton()
+            Text("Die Seite läuft in einer eigenen, leeren Sitzung. Danach löscht MeshUp ihre Cookies und Daten wieder von diesem Gerät.")
+                .font(.footnote).foregroundStyle(.secondary)
+            if !canAuto {
+                Text("Dein Gateway nennt nicht, welche Werte die Bridge braucht – nach der Anmeldung geht es dann nicht von selbst weiter. Aktualisiere das Gateway oder füge die Cookies von Hand ein.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        } else {
+            Text("Die Bridge nennt keine Anmeldeseite, die MeshUp öffnen kann.").font(.footnote).foregroundStyle(.secondary)
+        }
+        DisclosureGroup("Cookies von Hand eingeben", isExpanded: $manual) { manualForm }
     }
 
     private var manualForm: some View {
         VStack(alignment: .leading, spacing: 10) {
-            let host = url?.host ?? networkName
+            let host = step.url.flatMap { URL(string: $0)?.host } ?? networkName
             Text("So geht es am Computer: Im Browser bei \(networkName) anmelden, die Entwicklerwerkzeuge öffnen (F12) → „Netzwerk“ → die Seite neu laden und eine Anfrage an \(host) wählen → unter „Anfrage-Header“ den ganzen Wert von „Cookie“ kopieren und hier einfügen. Exporte von Cookie-Erweiterungen (JSON, cookies.txt) gehen auch. Oder trag die Werte unten einzeln ein.")
                 .font(.footnote).foregroundStyle(.secondary)
             TextField("Alle Cookies (Kopfzeile oder Export)", text: $pasted, axis: .vertical)
-                .lineLimit(2...6)
+                .lineLimit(3...6)
                 .textFieldStyle(.roundedBorder)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.system(.footnote, design: .monospaced))
-            Button("Aus der Zwischenablage") { pasted = UIPasteboard.general.string ?? pasted }.font(.footnote)
-            let found = NetCookieLogin.parsePasted(pasted).count
-            if found > 0 { Text("\(found) Cookies erkannt").font(.caption).foregroundStyle(.secondary) }
-            ForEach(step.fields, id: \.id) { f in
-                let base = f.name.isEmpty ? f.id : f.name
-                TextField(f.required ? String(localized: "\(base) (nötig)") : base,
-                          text: Binding(get: { perField[f.id] ?? "" }, set: { perField[f.id] = $0 }))
-                    .textFieldStyle(.roundedBorder)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+            Button { if let text = UIPasteboard.general.string, !text.isEmpty { pasted = text } } label: {
+                Label("Aus der Zwischenablage", systemImage: "doc.on.clipboard")
             }
+            .font(.footnote)
+            if !parsed.isEmpty { Text("\(parsed.count) Cookies erkannt").font(.caption).foregroundStyle(.secondary) }
+            ForEach(step.fields, id: \.id) { f in field(f) }
             let missing = NetCookieLogin.missing(step.fields, manualValues)
-            if !missing.isEmpty {
+            if !missing.isEmpty, !pasted.isEmpty || perField.values.contains(where: { !$0.isEmpty }) {
                 Text("Es fehlt noch: \(missing.map { $0.name.isEmpty ? $0.id : $0.name }.joined(separator: ", "))")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.red)
             }
             Button("Übernehmen") { send(manualValues) }
                 .prominentButton()
-                .disabled(!NetCookieLogin.complete(step.fields, manualValues))
+                .disabled(!manualReady)
         }
         .padding(.top, 6)
     }
 
-    private func send(_ values: [String: String]) {
-        sent = true
-        submit(NetCookieLogin.ordered(step.fields, values))
+    private func field(_ f: NetLoginField) -> some View {
+        let base = f.name.isEmpty ? f.id : f.name
+        let typed = perField[f.id] ?? ""
+        let auto = typed.isEmpty ? manualValues[f.id] : nil
+        let invalid = !typed.isEmpty && !NetCookieLogin.valid(f, typed.trimmingCharacters(in: .whitespacesAndNewlines))
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(f.required ? String(localized: "\(base) (nötig)") : base).font(.caption.bold())
+            TextField(auto.map { String(localized: "aus dem Eingefügten: \(String($0.prefix(24)) + ($0.count > 24 ? "…" : ""))") } ?? base,
+                      text: Binding(get: { perField[f.id] ?? "" }, set: { perField[f.id] = $0 }))
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .font(.system(.footnote, design: .monospaced))
+                .foregroundStyle(invalid ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+            if let hint = sourceHint(f) { Text(hint).font(.caption2).foregroundStyle(.secondary) }
+        }
+    }
+
+    /// „Cookie „…“ (Domain)“ – woher der Wert im Browser kommt; Beschreibung der Bridge davor.
+    private func sourceHint(_ f: NetLoginField) -> String? {
+        var seen = Set<String>()
+        let parts = NetCookieLogin.describeSources(f).map { s in
+            switch s.type {
+            case NetCookieLogin.cookie: return String(localized: "Cookie „\(s.text)“")
+            case NetCookieLogin.localStorage: return String(localized: "localStorage „\(s.text)“")
+            default: return String(localized: "Kopfzeile „\(s.text)“")
+            }
+        }.filter { seen.insert($0).inserted }.joined(separator: " · ")
+        let all = [f.description ?? "", parts].filter { !$0.isEmpty }
+        return all.isEmpty ? nil : all.joined(separator: "\n")
     }
 }
 
@@ -104,126 +221,80 @@ private func waitingRow(_ text: String) -> some View {
     }
 }
 
-/// Anmeldeseite in einer eigenen Sitzung; prüft alle zwei Sekunden, ob die verlangten Werte da sind. Stimmt auch die Adresse
-/// (waitForUrl), geht es von selbst weiter; sonst mit „Übernehmen“.
+/// Anmeldeseite als Blatt. Sind die verlangten Werte da und die Seite am Ziel der Bridge (waitForUrl), geht es von selbst
+/// weiter; sonst mit „Übernehmen“.
 private struct NetCookieWebSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let url: URL
     let step: NetLoginStep
     let networkName: String
     let done: ([String: String]) -> Void
-    @State private var web = NetCookieWeb()
-    @State private var found = [String: String]()
+    let manual: () -> Void
+    let crashed: () -> Void
+    @State private var web: NetCookieWeb?
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                Text("Bei \(networkName) anmelden – deine Daten gehen direkt an \(networkName), MeshUp sieht dein Passwort nicht.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(10)
-                    .frame(maxWidth: .infinity)
-                    .background(.bar)
-                if NetCookieLogin.complete(step.fields, found) {
+            Group {
+                if let web { page(web) } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(web?.host ?? networkName)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button { web?.view.reload() } label: { Label("Neu laden", systemImage: "arrow.clockwise") }
+                        Button(action: manual) { Label("Cookies von Hand eingeben", systemImage: "keyboard") }
+                    } label: { Image(systemName: "ellipsis") }
+                        .accessibilityLabel("Mehr")
+                }
+            }
+        }
+        .interactiveDismissDisabled()
+        .task {
+            let w = web ?? NetCookieWeb(step: step)
+            web = w
+            await w.poll()
+            guard !Task.isCancelled else { return }
+            if w.crashed { crashed() } else if w.ready { finish(w) }
+        }
+        .onDisappear { web?.wipe() }
+    }
+
+    private func page(_ web: NetCookieWeb) -> some View {
+        NetCookieWebView(web: web)
+            .ignoresSafeArea(edges: .bottom)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    Label("Bei \(networkName) anmelden – deine Daten gehen direkt an \(networkName), MeshUp sieht dein Passwort nicht.", systemImage: "lock")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if web.progress < 1 { ProgressView(value: web.progress).progressViewStyle(.linear) }
+                }
+                .background(.bar)
+            }
+            .safeAreaInset(edge: .bottom) {
+                // Alle Werte da, aber die Seite ist (noch) nicht am Ziel der Bridge: von Hand übernehmen.
+                if !web.ready, NetCookieLogin.complete(step.fields, web.values) {
                     HStack {
                         Text("Anmeldedaten gefunden – übernehmen oder weiter anmelden").font(.footnote)
                         Spacer()
-                        Button("Übernehmen") { finish() }.prominentButton()
+                        Button("Übernehmen") { finish(web) }.prominentButton()
                     }
-                    .padding(10)
-                    .background(MeshTheme.accent.opacity(0.12))
-                }
-                NetCookieWebView(web: web, url: url, userAgent: step.userAgent)
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationTitle(url.host ?? networkName)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
-        }
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                found = await web.collect(step)
-                if NetCookieLogin.complete(step.fields, found), NetCookieLogin.urlMatches(step.waitForUrl, web.view?.url?.absoluteString),
-                   step.waitForUrl?.isEmpty == false {
-                    finish()
-                    return
+                    .padding(12)
+                    .glassSurface(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
                 }
             }
-        }
-        .onDisappear { web.wipe() }
     }
 
-    private func finish() {
-        let values = found
+    private func finish(_ web: NetCookieWeb) {
+        let values = web.values
         web.wipe()
         done(values)
     }
-}
-
-/// Die Web-Ansicht und ihre Abfragen (Cookies samt HttpOnly über den Cookie-Speicher, localStorage und extractJs über JavaScript).
-@MainActor
-final class NetCookieWeb {
-    let store: WKWebsiteDataStore = {
-        let s = WKWebsiteDataStore.nonPersistent()
-        // Mit Proxy auch die Anmeldeseite darüber, ohne Ausweichen auf direkt (Transport/Proxy.swift).
-        s.proxyConfigurations = NetProxy.proxyConfigurations()
-        return s
-    }()
-    var view: WKWebView?
-    private var extracted = [String: String]()
-    private var extractedFor: URL?
-
-    func collect(_ step: NetLoginStep) async -> [String: String] {
-        guard let view else { return [:] }
-        let cookies = await store.httpCookieStore.allCookies()
-        var storage = [String: String]()
-        let names = Set(step.fields.flatMap(\.sources).filter { $0.type == NetCookieLogin.localStorage }.map(\.name))
-        for name in names {
-            if let value = try? await view.evaluateJavaScript("window.localStorage.getItem(\(Self.jsString(name)))") as? String { storage[name] = value }
-        }
-        // extractJs der Bridge: einmal je Seite, Ergebnis (Feld-ID → Wert) als Objekt.
-        if let js = step.extractJs, !js.isEmpty, view.url != extractedFor {
-            extractedFor = view.url
-            if let result = try? await view.callAsyncJavaScript("return await (async function(){ return (\(js)); })();", contentWorld: .page) as? [String: Any] {
-                extracted = result.compactMapValues { $0 as? String }
-            }
-        }
-        let page = view.url?.host?.lowercased()
-        return NetCookieLogin.collect(step.fields, extracted: extracted, cookie: { name, domain in
-            let host = (domain ?? page ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            return cookies.first { c in
-                let d = c.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-                return c.name == name && (host.isEmpty || d == host || d.hasSuffix("." + host) || host.hasSuffix("." + d))
-            }?.value
-        }, localStorage: { storage[$0] })
-    }
-
-    /// Sitzung verwerfen: Cookies und Daten der Seite löschen.
-    func wipe() {
-        view?.stopLoading()
-        store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
-    }
-
-    static func jsString(_ s: String) -> String {
-        let data = (try? JSONSerialization.data(withJSONObject: [s])) ?? Data("[\"\"]".utf8)
-        return String(decoding: data, as: UTF8.self).dropFirst().dropLast().description
-    }
-}
-
-private struct NetCookieWebView: UIViewRepresentable {
-    let web: NetCookieWeb
-    let url: URL
-    let userAgent: String?
-
-    func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = web.store
-        let view = WKWebView(frame: .zero, configuration: config)
-        if let userAgent, !userAgent.isEmpty { view.customUserAgent = userAgent }
-        web.view = view
-        view.load(URLRequest(url: url))
-        return view
-    }
-
-    func updateUIView(_ view: WKWebView, context: Context) {}
 }

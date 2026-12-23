@@ -48,8 +48,15 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             return handler(content)
         }
         // Leises („… hat abgelehnt“) ersetzt den Weckruf nur, wenn sonst nichts da ist.
-        let found = found.filter { !$0.quiet } + found.filter(\.quiet)
-        guard let first = found.first else { return handler(content) }
+        let tones = NotificationSounds.tones
+        let wanted = found.filter { tones.isOn($0.tone) }
+        let switchedOff = wanted.isEmpty && !found.isEmpty
+        let found = wanted.filter { !$0.quiet } + wanted.filter(\.quiet)
+        guard let first = found.first else {
+            // Nur Arten, die ausgeschaltet sind: wie bei „Benachrichtigungen aus“.
+            if switchedOff { NotificationContent.silence(content) }
+            return handler(content)
+        }
         content.sound = NotificationSounds.sound(first.tone)
         NotificationFetch.fill(content, with: first)
         for more in found.dropFirst() {
@@ -80,6 +87,8 @@ enum NotificationFetch {
         var locked = false
         /// Ton nach Art (MeshUp/Notifications/NotificationSounds.swift); nil = der von iOS.
         var tone: ToneCategory?
+        /// Knöpfe: Nachricht bzw. offene Bitte um den Live-Standort.
+        var category = NotificationKeys.messageCategory
         var quiet: Bool { LocationDeclinedNotice(chat: chat, eventId: messageId) != nil }
     }
 
@@ -104,7 +113,8 @@ enum NotificationFetch {
                         : reaction.map { ReactionNotifications.sender($0, title: sender, body: preview, store: messenger.store, myKey: messenger.myKey) }
                         ?? CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: messenger.store, myKey: messenger.myKey)
                     let tone = NotificationTones.category(chat: chat, eventId: messageId, group: NotificationSounds.isGroup(chat, store: messenger.store))
-                    items.append(Item(chat: chat, messageId: messageId, sender: sender, preview: preview, person: person, tone: tone))
+                    items.append(Item(chat: chat, messageId: messageId, sender: sender, preview: preview, person: person, tone: tone,
+                                      category: messenger.store.notificationCategory(chat: chat, id: messageId)))
                 }
             }
             return items
@@ -164,7 +174,7 @@ enum NotificationFetch {
             content.title = reaction.title
             content.body = reaction.body
             content.threadIdentifier = reaction.threadIdentifier
-            content.categoryIdentifier = ""
+            content.categoryIdentifier = reaction.categoryIdentifier
             content.userInfo = reaction.userInfo
             return
         }
@@ -183,7 +193,7 @@ enum NotificationFetch {
         content.title = item.sender
         content.body = item.preview.isEmpty ? String(localized: "Neue Nachricht") : item.preview
         // Gesperrter Chat (ohne Absender): keine Direktantwort, wie in der App (AccountModel.protect).
-        content.categoryIdentifier = item.locked ? "" : "message"
+        content.categoryIdentifier = item.locked ? "" : item.category
         // Markierung: Sobald der Chat gelesen ist, räumt die App die Benachrichtigung weg (Notifications/NotificationCleanup.swift).
         content.userInfo = ["chat": item.chat, "kind": "message", NotificationKeys.messageIdKey: item.messageId]
         if let image = item.image, let attachment = try? UNNotificationAttachment(identifier: "image", url: image, options: nil) {

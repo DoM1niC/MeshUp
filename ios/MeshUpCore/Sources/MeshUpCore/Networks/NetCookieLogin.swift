@@ -2,8 +2,8 @@ import Foundation
 
 /// Cookie-Login über eine Bridge (Bridge-Link 1.11, cookielogin.v1; networks/CookieLogin.kt der App) – die Regeln ohne
 /// Oberfläche: Welche Werte gebraucht werden und woher sie kommen, sagt die Bridge je Feld (NetLoginField.sources). Die
-/// Web-Ansicht der App sammelt Cookies und localStorage; Kopfzeilen und Inhalte von Anfragen schneidet WKWebView nicht mit –
-/// solche Quellen bleiben auf iOS leer (dann von Hand).
+/// Web-Ansicht der App sammelt Cookies und localStorage; Kopfzeilen und Inhalte von Anfragen schneidet ein Skript auf der Seite
+/// mit (NetCookieScripts.swift), denn WKWebView zeigt sie der App nicht.
 public enum NetCookieLogin {
     public static let cookie = "cookie"
     public static let localStorage = "local_storage"
@@ -12,7 +12,8 @@ public enum NetCookieLogin {
 
     /// Werte je Feld-ID: zuerst das Ergebnis von extractJs ([extracted]), sonst die erste Quelle des Felds mit gültigem Wert.
     public static func collect(_ fields: [NetLoginField], extracted: [String: String] = [:],
-                               cookie: (String, String?) -> String?, localStorage: (String) -> String?) -> [String: String] {
+                               cookie: (String, String?) -> String?, localStorage: (String) -> String?,
+                               captured: [String: String] = [:]) -> [String: String] {
         var out = [String: String]()
         for f in fields {
             if let v = extracted[f.id], !v.isBlank, valid(f, v) {
@@ -24,6 +25,7 @@ public enum NetCookieLogin {
                 switch s.type {
                 case Self.cookie: value = cookie(s.name, s.cookieDomain.flatMap { $0.isBlank ? nil : $0 })
                 case Self.localStorage: value = localStorage(s.name)
+                case Self.requestHeader, Self.requestBody: value = captured[capturedKey(s.type, s.name, s.requestUrlRegex)]
                 default: value = nil
                 }
                 if let value, !value.isBlank, valid(f, value) {
@@ -133,9 +135,19 @@ public enum NetCookieLogin {
         return out
     }
 
-    /// Werte in der Reihenfolge der Felder (für NetLoginSubmit.cookies).
+    /// Für die Anleitung „von Hand“: woher ein Feld kommt (Cookie-Namen mit Domain, localStorage-Schlüssel, Kopfzeile).
+    public static func describeSources(_ f: NetLoginField) -> [(type: String, text: String)] {
+        f.sources.filter { [Self.cookie, Self.localStorage, Self.requestHeader].contains($0.type) }.map { s in
+            let domain = (s.cookieDomain ?? "").trimmingCharacters(in: .whitespaces)
+            return (s.type, domain.isEmpty ? s.name : "\(s.name) (\(domain.drop { $0 == "." }))")
+        }
+    }
+
+    /// Werte in der Reihenfolge der Felder (für NetLoginSubmit.cookies). Nennt die Bridge keine Felder (älteres Gateway), alles
+    /// Gefundene, wie es ist.
     public static func ordered(_ fields: [NetLoginField], _ values: [String: String]) -> [NetKeyValue] {
-        fields.compactMap { f in values[f.id].map { NetKeyValue(key: f.id, value: $0) } }
+        if fields.isEmpty { return values.sorted { $0.key < $1.key }.map { NetKeyValue(key: $0.key, value: $0.value) } }
+        return fields.compactMap { f in values[f.id].map { NetKeyValue(key: f.id, value: $0) } }
     }
 }
 

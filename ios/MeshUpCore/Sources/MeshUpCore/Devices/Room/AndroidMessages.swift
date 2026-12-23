@@ -397,7 +397,8 @@ extension Messenger {
             media.sticker = Messenger.stickerInfo(json: item.sticker).map(Messenger.cleanSticker)
         case GapRules.Kind.location:
             // Eigener Live-Standort: Dieses Handy teilt ihn nicht – er endet mit der Übernahme.
-            media.location?.liveUntil = item.outgoing ? min(item.liveUntil, now) : max(0, item.liveUntil)
+            let network = item.liveUntil == MessageMedia.Location.inNetwork
+            media.location?.liveUntil = network ? item.liveUntil : item.outgoing ? min(item.liveUntil, now) : max(0, item.liveUntil)
             media.location?.updatedAt = item.locationUpdatedAt > 0 ? item.locationUpdatedAt : item.timestamp
         case GapRules.Kind.locationRequest:
             media.locationRequest = .init(until: item.requestUntil, answer: (0...2).contains(item.requestState) ? item.requestState : 0)

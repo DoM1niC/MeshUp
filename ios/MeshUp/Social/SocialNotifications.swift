@@ -32,7 +32,7 @@ enum SocialNotifications {
     /// ersetzen einander – weitere Reaktionen still (NotificationContent.add). Ohne Inhalt (App-Sperre): ohne Namen, Text und Knöpfe.
     static func post(_ notice: SocialNotice, title: String, body: String, prefs: NotificationPrefs) async {
         let content = UNMutableNotificationContent()
-        content.sound = .default
+        content.sound = NotificationSounds.sound(notice.kind == .invite ? .invites : .feed)
         content.title = title
         content.body = body
         content.threadIdentifier = notice.chat

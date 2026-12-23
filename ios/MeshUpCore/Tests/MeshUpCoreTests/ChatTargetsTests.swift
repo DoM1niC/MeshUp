@@ -48,6 +48,29 @@ final class ChatTargetsTests: XCTestCase {
         XCTAssertEqual(found[0].chats.map(\.id), ["g"])
     }
 
+    /// Kontakte der Netze ohne Chat: je Netz ein Abschnitt, nur beim Suchen, auch über die Nummer (netPeopleWithoutChat der App).
+    func testNetworkPeopleOnlyWhileSearching() {
+        func person(_ id: String, _ name: String, phone: String? = nil, favorite: Bool = false) -> NetPerson {
+            var p = NetPerson(id: id, bridge: "b", network: "whatsapp", ghostId: id, name: name)
+            p.identifiers = phone.map { ["tel:" + $0] } ?? []
+            p.favorite = favorite
+            return p
+        }
+        let groups = ChatTargets.people([
+            ("WhatsApp", [person("1", "Zoe"), person("2", "Anton", phone: "+491701234567"), person("3", "Mit Chat"), person("4", " "),
+                          person("5", "Mia", favorite: true), person("1", "Zoe")]),
+            ("Discord", [person("6", "Kim")]),
+        ], withChat: ["3"])
+        XCTAssertEqual(groups.map(\.section), [.network("Discord"), .network("WhatsApp")])
+        XCTAssertEqual(groups[1].people.map(\.name), ["Mia", "Anton", "Zoe"])
+        let all = [TargetGroup(section: .chats, chats: [summary("a", name: "Anna", at: 1)])] + groups
+        XCTAssertEqual(ChatTargets.filter(all, query: " ").map(\.section), [.chats])
+        XCTAssertEqual(ChatTargets.filter(all, query: "an").flatMap { $0.chats.map(\.id) + $0.people.map(\.id) }, ["a", "2"])
+        XCTAssertEqual(ChatTargets.filter(all, query: "0170 123").flatMap(\.people).map(\.id), ["2"])
+        XCTAssertFalse(ChatTargets.phoneMatches("17", ["tel:+4917"]))
+        XCTAssertFalse(ChatTargets.phoneMatches("a170", ["tel:+49170"]))
+    }
+
     func testFileCopySharesManifestAndSurvivesOriginal() async throws {
         let config = MessengerConfiguration(databasePath: nil, nodes: [])
         let a = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32), configuration: config)

@@ -56,6 +56,32 @@ final class NotificationTonesTests: XCTestCase {
         XCTAssertEqual(NotificationTones.category(chat: "g", eventId: "m-1", group: true), .groups)
         XCTAssertNil(NotificationTones.category(chat: "k", eventId: StoryRules.tagPrefix + "s", group: false))
         let social = SocialNotice(kind: .follow, actor: "a").messageId
-        XCTAssertNil(NotificationTones.category(chat: Messenger.feedEventChat, eventId: social, group: false))
+        XCTAssertEqual(NotificationTones.category(chat: Messenger.feedEventChat, eventId: social, group: false), .feed)
+        let invite = SocialNotice(kind: .invite, actor: "a", inviteId: "i").messageId
+        XCTAssertEqual(NotificationTones.category(chat: Messenger.communityEventChat, eventId: invite, group: false), .invites)
+        // Netze: eine Art für Einzel- und Gruppenchats (wie der Kanal der App).
+        let net = NetIds.prefix + "abcdef"
+        XCTAssertEqual(net.isNetChat, true)
+        XCTAssertEqual(NotificationTones.category(chat: net, eventId: "m-1", group: true), .networks)
+        XCTAssertEqual(NotificationTones.category(chat: net, eventId: "m-1", group: false), .networks)
+    }
+
+    /// Jede Art lässt sich abschalten – außer Anrufen; Reaktionen haben ihre eigenen Schalter.
+    func testCategoriesSwitchOff() throws {
+        let d = try defaults()
+        var t = NotificationTones(defaults: d)
+        XCTAssertTrue(ToneCategory.allCases.allSatisfy { t.isOn($0) })
+        XCTAssertTrue(t.isOn(nil))
+        t.setOn(.networks, false)
+        t.setOn(.calls, false)
+        t.set(.networks, "tone-pling")
+        t.save(to: d)
+        var read = NotificationTones(defaults: d)
+        XCTAssertFalse(read.isOn(.networks))
+        XCTAssertTrue(read.isOn(.calls))
+        XCTAssertEqual(read.tone(.networks), "tone-pling", "der Ton bleibt gemerkt")
+        read.setOn(.networks, true)
+        read.save(to: d)
+        XCTAssertTrue(NotificationTones(defaults: d).isOn(.networks))
     }
 }

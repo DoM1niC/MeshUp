@@ -76,7 +76,7 @@ public struct MessageMedia: Codable, Equatable, Sendable {
         public var lat: Double
         public var lon: Double
         public var accuracy: Float = 0
-        /// Live bis (ms, Uhr dieses Geräts); 0 = fester Standort.
+        /// Live bis (ms, Uhr dieses Geräts); 0 = fester Standort, [inNetwork] = Live-Standort eines Netzes (nur seine Startposition).
         public var liveUntil: Int64 = 0
         /// Letzte Position (ms, Uhr dieses Geräts).
         public var updatedAt: Int64 = 0
@@ -99,6 +99,10 @@ public struct MessageMedia: Codable, Equatable, Sendable {
             self.address = address
         }
 
+        /// Wie Networks.LIVE_IN_NETWORK der App: gekennzeichnet, aber nie „live“ – die Positionen sieht nur das Netz.
+        public static let inNetwork: Int64 = -1
+
+        public var liveInNetwork: Bool { liveUntil == Self.inNetwork }
         public var isLive: Bool { liveUntil > 0 }
         public func isActive(now: Int64) -> Bool { liveUntil > now }
     }

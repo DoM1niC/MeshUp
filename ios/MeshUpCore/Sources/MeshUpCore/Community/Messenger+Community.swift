@@ -560,7 +560,7 @@ extension Messenger {
     /// Über den Community-Link beitreten: Beitrittsanfrage für die Ankündigungsgruppe an den Admin aus dem Link (nie anonym); der
     /// Stand der Community kommt mit dem ersten Stand der Ankündigungsgruppe. Liefert deren ID.
     @discardableResult
-    public func joinCommunity(_ link: CommunityLink, inviteId: String? = nil) async throws -> String {
+    public func joinCommunity(_ link: CommunityLink, inviteId: String? = nil, name: String? = nil) async throws -> String {
         guard CommunityCodec.isValidId(link.communityId), GroupStateCodec.isValidGroupId(link.groupId), link.adminKey.isMeshKey,
               link.adminKey != myKey, let secret = Data(hex: link.secret), secret.count == 16 else { throw ProtocolError("Ungültiger Community-Link") }
         if isCommunityMember(link.communityId) { return link.groupId }
@@ -577,7 +577,9 @@ extension Messenger {
         store.upsertGroup(g)
         addGroupNote(g.id, GroupNote(.joinRequested))
         ensureContact(link.adminKey)
-        var request = JoinRequest(groupId: link.groupId, secret: secret, name: profileName, anonymous: false)
+        // [name]: wie ich dort heißen will (JoinCommunityDialog der App), sonst der eigene Name.
+        let wanted = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var request = JoinRequest(groupId: link.groupId, secret: secret, name: wanted.isEmpty ? profileName : wanted, anonymous: false)
         request.invite = inviteId
         var ids = (try? await profileIfNeeded(link.adminKey)) ?? []
         ids.append(try seal(.group(.join(request)), to: link.adminKey, messageId: nil))
