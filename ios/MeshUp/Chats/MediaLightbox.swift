@@ -316,7 +316,7 @@ private struct SetAsChoices: View {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(SetAsTexts.label(.allWallpaper))
-                                    Text("Standard in Einstellungen → Darstellung").font(.caption).foregroundStyle(.secondary)
+                                    Text("Standard in Einstellungen → Darstellung").font(.caption).foregroundStyle(Color.secondary)
                                 }
                             } icon: { Image(systemName: "photo.stack") }
                         }

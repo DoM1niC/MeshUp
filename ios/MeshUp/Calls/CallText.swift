@@ -189,7 +189,7 @@ enum CallText {
     }
 
     /// Eintrag im Chat (Systemnachricht „call:…“) wie ChatRepository.logCall: verbunden mit Dauer.
-    static func chat(_ text: String, outgoing: Bool) -> String? {
+    static func chat(_ text: String, outgoing: Bool, withDuration: Bool = true) -> String? {
         // Notruf eines Kontakts (Messenger+Sos: „sos:started:<Name>“, „sos:ended:<Name>“).
         if text.hasPrefix("sos:started:") { return String(localized: "🆘 \(String(text.dropFirst(12))) hat einen Notruf ausgelöst") }
         if text.hasPrefix("sos:ended:") { return String(localized: "\(String(text.dropFirst(10))) hat den Notruf beendet") }
@@ -212,7 +212,7 @@ enum CallText {
                 : c.video ? String(localized: "Videoanruf") : String(localized: "Sprachanruf")
         }
         let icon = c.group ? "👥" : c.video ? "📹" : "📞"
-        return c.status == .completed && c.durationSec > 0 ? "\(icon) \(label) · \(duration(c.durationSec))" : "\(icon) \(label)"
+        return withDuration && c.status == .completed && c.durationSec > 0 ? "\(icon) \(label) · \(duration(c.durationSec))" : "\(icon) \(label)"
     }
 
     /// Eintrag eines Anrufs im Netz (NetCalls.text der App): eigene und Gruppenanrufe wie bei MeshUp-Anrufen, dazu „am Handy

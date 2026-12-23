@@ -253,7 +253,7 @@ struct VoiceBubble: View {
                 if voice.radio || (current && player.earpiece) {
                     Text(voice.radio ? "Funkspruch" : "Hörmuschel").font(.caption2)
                 } else if pending, let progress {
-                    Text(progress.wanted ? "\(Int(progress.fraction * 100)) %" : ByteCountFormatter.string(fromByteCount: progress.size, countStyle: .file)).font(.caption2)
+                    Text(progress.wanted ? "\(Int(progress.fraction * 100)) %" : progress.size.fileSize).font(.caption2)
                 }
             }
             .foregroundStyle(meta)
@@ -436,10 +436,10 @@ struct FileView: View {
     }
 
     private var subtitle: String {
-        let size = ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file)
+        let size = file.size.fileSize
         guard let p = progress, !p.complete else { return size }
         if !p.wanted { return size }
-        let rate = p.bytesPerSecond > 0 ? " · " + ByteCountFormatter.string(fromByteCount: Int64(p.bytesPerSecond), countStyle: .file) + "/s" : ""
+        let rate = p.bytesPerSecond > 0 ? " · " + Int64(p.bytesPerSecond).fileSize + "/s" : ""
         return p.sources == 0 ? String(localized: "\(size) · wartet auf den Absender") : "\(Int(p.fraction * 100)) % von \(size)\(rate)"
     }
 }

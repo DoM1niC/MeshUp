@@ -33,19 +33,26 @@ extension View {
     }
 
     /// Hauptknopf eines Bildschirms in der Akzentfarbe, mit darauf lesbarer Schrift (helle Akzente im dunklen Design: dunkle Schrift).
-    @ViewBuilder
-    func prominentButton() -> some View {
-        if #available(iOS 26.0, *) {
-            buttonStyle(.glassProminent).foregroundStyle(MeshTheme.onAccent)
-        } else {
-            buttonStyle(.borderedProminent).foregroundStyle(MeshTheme.onAccent)
-        }
-    }
+    func prominentButton() -> some View { modifier(ProminentButton()) }
 
     /// Nebenaktion neben [prominentButton].
     @ViewBuilder
     func quietButton() -> some View {
         if #available(iOS 26.0, *) { buttonStyle(.glass) } else { buttonStyle(.bordered) }
+    }
+}
+
+private struct ProminentButton: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+
+    func body(content: Content) -> some View {
+        // Ausgeschaltet liegt der Knopf auf Grau: Schrift, die zur Akzentfarbe passt, wäre dort (im dunklen Design) nicht zu lesen.
+        let text = enabled ? AnyShapeStyle(MeshTheme.onAccent) : AnyShapeStyle(.secondary)
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glassProminent).foregroundStyle(text)
+        } else {
+            content.buttonStyle(.borderedProminent).foregroundStyle(text)
+        }
     }
 }
 

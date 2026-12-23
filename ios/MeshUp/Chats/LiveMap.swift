@@ -176,7 +176,7 @@ struct LiveMapView: View {
             locator.start()
             if let first = people.first(where: \.focused) {
                 follow = first.id
-                position = .region(MKCoordinateRegion(center: first.coordinate, latitudinalMeters: 800, longitudinalMeters: 800))
+                position = .region(MKCoordinateRegion(center: first.coordinate, latitudinalMeters: 1500, longitudinalMeters: 1500))
             }
         }
         .onDisappear { locator.stop() }

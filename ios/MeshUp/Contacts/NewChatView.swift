@@ -117,6 +117,7 @@ struct NewChatView: View {
                         ShareLink(item: card.invitation(german: Locale.current.language.languageCode?.identifier != "en")) {
                             ActionLabel(title: "Freunde einladen", symbol: "square.and.arrow.up", subtitle: "Einladungslink teilen")
                         }
+                        .buttonStyle(.plain)
                     }
                 }
                 Section {

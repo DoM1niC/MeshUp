@@ -16,8 +16,8 @@ struct RelinkRow: View {
     var body: some View {
         Button { Task { await decide() } } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Label("Mit anderem Konto verknüpfen", systemImage: "person.2.badge.key")
-                Text("Dieses Gerät als weiteres Gerät eines anderen Kontos – ersetzt das Konto hier").font(.footnote).foregroundStyle(.secondary)
+                Label("Mit anderem Konto verknüpfen", systemImage: "person.badge.key")
+                Text("Dieses Gerät als weiteres Gerät eines anderen Kontos – ersetzt das Konto hier").font(.footnote).foregroundStyle(Color.secondary)
             }
         }
         .accessibilityIdentifier("settings.relink")

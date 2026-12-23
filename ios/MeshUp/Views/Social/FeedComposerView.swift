@@ -188,7 +188,10 @@ struct FeedComposerView: View {
             .navigationTitle(scheduled != nil ? "Geplanten Beitrag bearbeiten" : reply != nil ? "Kommentar" : "Neuer Beitrag")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    // Als Symbol: Neben Uhr und „Posten“ passte der Titel sonst nicht mehr.
+                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Abbrechen")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     if sending { ProgressView() } else {
                         if scheduled != nil {

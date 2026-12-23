@@ -1,5 +1,10 @@
 import Foundation
 
+/// Größe, überall gleich geschrieben: „482 kB“, „4,2 MB“ (ByteCountFormatter schriebe „482 KB“).
+public extension Int64 {
+    var fileSize: String { formatted(.byteCount(style: .file)) }
+}
+
 /// Uhrzeit und Datum, überall gleich geschrieben: „09:49“ wie in der App. `.shortened` ließe im Deutschen die führende Null weg
 /// („9:49“) – neben den Zeiten im Chat sähe das uneinheitlich aus.
 public extension Date {

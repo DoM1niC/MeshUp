@@ -93,7 +93,7 @@ struct MusicView: View {
     }
 
     private var details: String {
-        AudioTypes.label(name: file.name, mime: file.mime) + " · " + ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file)
+        AudioTypes.label(name: file.name, mime: file.mime) + " · " + file.size.fileSize
     }
 
     private func time(_ player: FilePlayer?, _ duration: Double) -> String {

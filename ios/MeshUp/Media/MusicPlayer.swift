@@ -62,7 +62,7 @@ final class MusicPlayer: NowPlayable {
         message = m
         opening = true
         title = MessageMedia.musicTitle(file.name)
-        open = Task {
+        open = Task { [self] in
             let model = AppModel.shared
             let url = await model.fileURL(m)
             var p = url.map { FilePlayer(url: $0) }

@@ -22,9 +22,9 @@ struct PlayableVideo {
 enum PlaybackTexts {
     /// „42 % von 12 MB · 1,2 MB/s“ bzw. „… · warte auf ein Gerät mit der Datei“, solange etwas fehlt.
     static func loading(_ p: FileProgress) -> String {
-        let size = ByteCountFormatter.string(fromByteCount: p.size, countStyle: .file)
+        let size = p.size.fileSize
         let rate = p.sources == 0 ? String(localized: "warte auf ein Gerät mit der Datei")
-                                  : ByteCountFormatter.string(fromByteCount: Int64(p.bytesPerSecond), countStyle: .file) + "/s"
+                                  : Int64(p.bytesPerSecond).fileSize + "/s"
         return String(localized: "\(Int(p.fraction * 100)) % von \(size) · \(rate)")
     }
 

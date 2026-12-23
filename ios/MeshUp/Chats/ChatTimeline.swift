@@ -657,8 +657,7 @@ struct CallBubble: View {
         let missed = call.status == .missed || call.status == .declined || call.status == .failed
         let look = MeshTheme.chat
         let tone = missed && !message.outgoing ? look.missed : look.tickRead
-        HStack {
-            if message.outgoing { Spacer(minLength: 48) }
+        VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 3) {
             Button(action: callBack) {
                 HStack(spacing: 10) {
                     Image(systemName: missed && !message.outgoing ? "phone.arrow.down.left" : message.outgoing ? "phone.arrow.up.right" : "phone.arrow.down.left")
@@ -666,9 +665,10 @@ struct CallBubble: View {
                         .frame(width: 40, height: 40)
                         .background(Circle().fill(tone.opacity(0.16)))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(CallText.chat(message.text, outgoing: message.outgoing)?.dropFirst(2).description ?? "").font(.subheadline.weight(.medium)).foregroundStyle(look.onBubble)
+                        Text(CallText.chat(message.text, outgoing: message.outgoing, withDuration: false)?.dropFirst(2).description ?? "").font(.subheadline.weight(.medium)).foregroundStyle(look.onBubble)
                         Text(call.durationSec > 0 ? CallText.duration(call.durationSec)
-                             : canCallBack ? String(localized: "Tippen zum Zurückrufen") : Date(timeIntervalSince1970: Double(message.receivedAt) / 1000).clock)
+                             : message.chat.isNetChat ? NetText.via(NetworksModel.shared.networkName(of: message.chat) ?? String(localized: "das Netz"))
+                             : canCallBack ? String(localized: "Tippen zum Zurückrufen") : String(localized: "Anruf"))
                             .font(.caption).foregroundStyle(look.metaIn)
                     }
                     Spacer(minLength: 8)
@@ -681,8 +681,11 @@ struct CallBubble: View {
             .buttonStyle(.plain)
             .accessibilityHint(canCallBack ? String(localized: "Zurückrufen") : "")
             .accessibilityIdentifier("call.back")
-            if !message.outgoing { Spacer(minLength: 48) }
+            // Uhrzeit darunter wie bei jeder Nachricht; Häkchen gibt es bei Anrufen nicht.
+            Text(Date(timeIntervalSince1970: Double(message.receivedAt) / 1000).clock)
+                .font(.caption2).monospacedDigit().foregroundStyle(look.metaIn).padding(.horizontal, 4)
         }
+        .frame(maxWidth: .infinity, alignment: message.outgoing ? .trailing : .leading)
         .alert("\(AppModel.shared.openContact?.displayName ?? AppModel.shared.name(of: message.chat)) anrufen?",
                isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { video in
             Button("Abbrechen", role: .cancel) {}

@@ -107,7 +107,7 @@ struct ContactInfoSections: View {
                     Button { extras.addToGroup = true } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Label("Zu Gruppen hinzufügen", systemImage: "person.2.badge.plus")
-                            Text("Füge diesen Kontakt Gruppen hinzu, in denen du Admin bist.").font(.caption).foregroundStyle(.secondary)
+                            Text("Füge diesen Kontakt Gruppen hinzu, in denen du Admin bist.").font(.caption).foregroundStyle(Color.secondary)
                         }
                     }
                     .accessibilityIdentifier("contact.addToGroups")

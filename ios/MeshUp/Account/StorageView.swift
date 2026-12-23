@@ -120,7 +120,7 @@ struct StorageView: View {
 }
 
 /// Größe zum Anzeigen (z. B. „12,3 MB“).
-func storageBytes(_ n: Int64) -> String { n.formatted(.byteCount(style: .file)) }
+func storageBytes(_ n: Int64) -> String { n.fileSize }
 
 /// Balken: Medien, übriges MeshUp, andere Apps, frei.
 private struct StorageBar: View {

@@ -215,7 +215,7 @@ struct CommunityDetailView: View {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Neue Gruppe erstellen")
-                            Text("In dieser Community").font(.caption).foregroundStyle(.secondary)
+                            Text("In dieser Community").font(.caption).foregroundStyle(Color.secondary)
                         }
                     } icon: { Image(systemName: "plus.circle") }
                 }
@@ -301,7 +301,7 @@ struct CommunityDetailView: View {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Kontakte einladen")
-                        Text("Sie bekommen eine Einladung, die sie annehmen oder ablehnen können").font(.caption).foregroundStyle(.secondary)
+                        Text("Sie bekommen eine Einladung, die sie annehmen oder ablehnen können").font(.caption).foregroundStyle(Color.secondary)
                     }
                 } icon: { Image(systemName: "person.badge.plus") }
             }

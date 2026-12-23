@@ -246,6 +246,8 @@ struct StatusListView: View {
                 }
             }
         }
+        // Ruhige Zeile wie die der Kontakte, nicht in der Akzentfarbe.
+        .foregroundStyle(Color.primary, Color.secondary)
         .accessibilityIdentifier("status.mine")
     }
 

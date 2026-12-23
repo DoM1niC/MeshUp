@@ -74,7 +74,7 @@ extension GalleryMedia {
             }
         }
         if size.width > 0, size.height > 0 { addFile("Auflösung", ExifText.resolution(size.width, size.height)) }
-        if let bytes { addFile("Dateigröße", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) }
+        if let bytes { addFile("Dateigröße", bytes.fileSize) }
         if let format { addFile("Format", format) }
         return out
     }
@@ -128,7 +128,7 @@ struct MediaDetailsView: View {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("In Karten öffnen")
-                                    Text(coordinates(place)).font(.caption).foregroundStyle(.secondary)
+                                    Text(coordinates(place)).font(.caption).foregroundStyle(Color.secondary)
                                 }
                             } icon: { Image(systemName: "map") }
                         }

@@ -15,6 +15,7 @@ struct FeedSettingsView: View {
                     Text("Jede Anfrage bestätigen").tag(FeedFollowPolicy.approve)
                 }
                 .pickerStyle(.inline)
+                .labelsHidden()
             } header: {
                 Text("Wer darf mir folgen")
             } footer: {
@@ -44,6 +45,7 @@ struct FeedSettingsView: View {
                     }
                 }
                 .pickerStyle(.inline)
+                .labelsHidden()
                 .accessibilityIdentifier("feed.settings.keep")
             } header: {
                 Text("Beiträge anderer behalten")

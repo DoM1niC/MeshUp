@@ -83,14 +83,14 @@ private struct NetCommunityChatRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(announcement ? AttributedString(String(localized: "Ankündigungen")) : FoldHighlight.text(chat.title, query)).foregroundStyle(Color.primary).lineLimit(1)
                     if let summary, let last = summary.last {
-                        Text(ChatText.plain(GroupNoteText.preview(summary, last))).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(ChatText.plain(GroupNoteText.preview(summary, last))).font(.caption).foregroundStyle(Color.secondary).lineLimit(1)
                     }
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     if let last = summary?.last {
                         Text(Date(timeIntervalSince1970: Double(last.receivedAt) / 1000), format: .dateTime.hour().minute())
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .font(.caption2).foregroundStyle(Color.secondary)
                     }
                     if let n = summary?.unread, n > 0 {
                         Text("\(n)").font(.caption2.bold()).foregroundStyle(MeshTheme.onAccent)

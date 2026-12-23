@@ -306,7 +306,7 @@ struct FilesSendSheet: View {
 
     private func details(_ d: FileDraft) -> String {
         let size = ((try? FileManager.default.attributesOfItem(atPath: d.url.path)[.size]) as? NSNumber)?.int64Value ?? 0
-        let bytes = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+        let bytes = size.fileSize
         guard d.durationMs > 0 else { return bytes }
         return MessageMedia.duration(Int64(d.durationMs)) + " · " + bytes
     }

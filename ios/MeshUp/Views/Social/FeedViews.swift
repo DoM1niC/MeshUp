@@ -113,7 +113,7 @@ struct FeedView: View {
             HStack {
                 Label("Geplant", systemImage: "clock")
                 Spacer()
-                Text("\(feed.scheduled.count)").foregroundStyle(.secondary)
+                Text("\(feed.scheduled.count)").foregroundStyle(Color.secondary)
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
             }
         }
@@ -685,8 +685,10 @@ struct FeedPollView: View {
                 .disabled(item.pollEnded)
                 .accessibilityAddTraits(chosen.contains(i) ? .isSelected : [])
             }
-            HStack(spacing: 4) {
-                let votes = Text(Self.votes(total, multi: poll.multi))
+            // Stimmen, darunter das Ende – daneben „Umfrage beenden“.
+            let votes = Text(Self.votes(total, multi: poll.multi))
+            let ends = !item.pollEnded && poll.endsAt > 0 ? Text("Endet: \(Date(timeIntervalSince1970: Double(poll.endsAt) / 1000).dayAndClock())") : nil
+            let line = VStack(alignment: .leading, spacing: 2) {
                 if let showVoters, total > 0 {
                     Button(action: showVoters) { votes.underline() }
                         .buttonStyle(.borderless)
@@ -694,10 +696,11 @@ struct FeedPollView: View {
                 } else {
                     votes
                 }
-                if !item.pollEnded, poll.endsAt > 0 {
-                    Text("· Endet: \(Date(timeIntervalSince1970: Double(poll.endsAt) / 1000).dayAndClock())")
-                }
-                Spacer()
+                ends
+            }
+            HStack(alignment: .top, spacing: 8) {
+                line
+                Spacer(minLength: 0)
                 if item.mine && item.boost == nil && !item.pollEnded {
                     Button("Umfrage beenden") { confirmEnd = true }.buttonStyle(.borderless)
                 }

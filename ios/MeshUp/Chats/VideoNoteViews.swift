@@ -289,7 +289,7 @@ struct VideoNoteView: View {
 
     private func clock(_ loud: Bool) -> String {
         if url == nil, let progress, !progress.complete {
-            return progress.wanted ? "\(Int(progress.fraction * 100)) %" : ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file)
+            return progress.wanted ? "\(Int(progress.fraction * 100)) %" : file.size.fileSize
         }
         return MessageMedia.duration(VideoNotes.clockMs(loud: loud, positionMs: Int64((playback?.position ?? 0) * 1000), durationMs: Int64(file.durationMs)))
     }

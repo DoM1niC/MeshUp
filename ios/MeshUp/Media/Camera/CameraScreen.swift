@@ -593,6 +593,7 @@ private struct CameraFinder: UIViewRepresentable {
     let front: Bool
     let tapped: (CGPoint, CGPoint) -> Void
 
+    @MainActor
     final class Coordinator: NSObject {
         var tapped: (CGPoint, CGPoint) -> Void = { _, _ in }
 

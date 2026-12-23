@@ -453,7 +453,7 @@ enum MediaEstimate {
         return "~" + size(min(bytes, Int64(rate * seconds / 8))) + " · \(w)×\(h)"
     }
 
-    private static func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+    private static func size(_ bytes: Int64) -> String { bytes.fileSize }
 }
 
 /// Auswahl aus der Mediathek, die auf den Sendedialog wartet.

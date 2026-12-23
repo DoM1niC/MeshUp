@@ -327,9 +327,11 @@ private struct StarredRow: View {
 
     private var visual: Bool { GalleryMedia.isVisual(message) }
 
+    private var senderName: String { message.outgoing ? model.myName : model.name(of: message.sender ?? message.chat) }
+
     private var title: String {
         let you = String(localized: "Du")
-        let sender = message.outgoing ? you : model.name(of: message.sender ?? message.chat)
+        let sender = message.outgoing ? you : senderName
         guard withChat else { return sender }
         let group = model.chats.first { $0.id == message.chat }.map { $0.group != nil } ?? (message.sender != nil)
         return "\(sender) ▸ \(group || message.outgoing ? model.name(of: message.chat) : you)"
@@ -338,7 +340,7 @@ private struct StarredRow: View {
     var body: some View {
         let look = MeshTheme.chat
         HStack(alignment: .top, spacing: 12) {
-            AvatarView(key: message.outgoing ? model.myKey : message.sender ?? message.chat, name: title, size: 36)
+            AvatarView(key: message.outgoing ? model.myKey : message.sender ?? message.chat, name: senderName, size: 36)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)

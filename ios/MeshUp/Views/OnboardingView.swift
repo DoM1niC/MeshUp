@@ -83,7 +83,7 @@ struct OnboardingView: View {
                     .submitLabel(.done)
                     .accessibilityIdentifier("onboarding.name")
                     .padding(12)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .onSubmit(start)
                 Text("Der Name steht in deiner Kontaktkarte. Deine Identität ist ein Schlüssel, der nur auf diesem Gerät liegt.")
                     .font(.footnote)

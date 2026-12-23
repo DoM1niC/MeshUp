@@ -307,7 +307,7 @@ private struct TakeoverRow: View {
         Button { explain = true } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Label("Hauptgerät übernehmen", systemImage: "key")
-                Text("Wenn das Hauptgerät kaputt oder verloren ist").font(.footnote).foregroundStyle(.secondary)
+                Text("Wenn das Hauptgerät kaputt oder verloren ist").font(.footnote).foregroundStyle(Color.secondary)
             }
         }
         .accessibilityIdentifier("handover.takeover")

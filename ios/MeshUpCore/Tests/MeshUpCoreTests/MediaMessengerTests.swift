@@ -62,6 +62,20 @@ final class MediaMessengerTests: XCTestCase {
         XCTAssertEqual(voice.media?.file?.mime, "audio/ogg")
         XCTAssertTrue(voice.media?.file?.name.hasPrefix("Sprachnachricht_") == true)
 
+        // „Einmal anhören“, zu lang für den Umschlag: ebenfalls als Datei, aber ohne Wellenform und nicht als gewöhnliche Sprachnachricht.
+        let longOnceOgg = Crypto.randomBytes(700 * 1024)
+        let longOnceId = try await a.sendVoice(VoiceAudio.Recording(ogg: longOnceOgg, durationMs: 240_000, waveform: wave), to: b.myKey, viewOnce: true)
+        try await eventually("lange Einmal-Sprachnachricht geladen", timeout: 20) {
+            guard let m = await at(b, a.myKey, longOnceId) else { return false }
+            return await b.voiceAudio(of: m) == longOnceOgg
+        }
+        let longOnceAtB = await at(b, a.myKey, longOnceId)
+        let longOnce = try XCTUnwrap(longOnceAtB)
+        XCTAssertEqual(longOnce.media?.viewOnce?.kind, .voice)
+        XCTAssertEqual(longOnce.media?.viewOnce?.durationMs, 240_000)
+        XCTAssertNil(longOnce.media?.voice)
+        XCTAssertEqual(longOnce.text, "")
+
         // Datei über mehrere Blöcke (P2P über den Tunnel).
         let content = Crypto.randomBytes(700_000)
         let source = FileManager.default.temporaryDirectory.appendingPathComponent("bericht-\(UUID().uuidString).pdf")
