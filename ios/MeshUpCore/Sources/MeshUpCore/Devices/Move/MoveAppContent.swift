@@ -1,7 +1,7 @@
 import Foundation
 
-/// Was beim Umzug auf ein Android-Handy nur die Oberfläche beisteuern kann: Hintergründe der Chats (ChatPreferences) und die Sätze zu
-/// den Hinweisen im Verlauf – die App speichert sie als fertigen Text, iOS als Angabe, aus der erst die Anzeige den Satz bildet.
+/// Was bei Umzug und Backup nur die Oberfläche beisteuern kann: Hintergründe der Chats (ChatPreferences) und – für ein Android-Handy –
+/// die Sätze zu den Hinweisen im Verlauf: die App speichert sie als fertigen Text, iOS als Angabe, aus der erst die Anzeige den Satz bildet.
 public struct MoveAppContent: Sendable {
     public struct WallpaperImage: Sendable {
         public var wallpaper: WallpaperHandover

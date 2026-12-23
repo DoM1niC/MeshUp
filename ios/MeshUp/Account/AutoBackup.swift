@@ -177,7 +177,8 @@ final class AutoBackup {
             let out = try FileHandle(forWritingTo: local)
             let size: Int64
             do {
-                size = try await AccountBackup.write(messenger: m, secrets: secrets, recipient: recipient, includeMedia: true, includeVideos: videos, sink: { data in
+                size = try await AccountBackup.write(messenger: m, secrets: secrets, recipient: recipient, includeMedia: true, includeVideos: videos,
+                                                         app: await AndroidHandover.content(), sink: { data in
                     try Task.checkCancellation()
                     try out.write(contentsOf: data)
                 }, progress: { p in Task { @MainActor in AutoBackup.shared.progress = p } })

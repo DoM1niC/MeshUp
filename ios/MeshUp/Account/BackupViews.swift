@@ -231,7 +231,8 @@ struct BackupView: View {
                     FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
                     let out = try FileHandle(forWritingTo: url)
                     defer { try? out.close() }
-                    return try await AccountBackup.write(messenger: m, secrets: secrets, recipient: recipient, includeMedia: media, includeVideos: videos, sink: { data in
+                    return try await AccountBackup.write(messenger: m, secrets: secrets, recipient: recipient, includeMedia: media, includeVideos: videos,
+                                                         app: await AndroidHandover.content(), sink: { data in
                         try Task.checkCancellation()
                         try out.write(contentsOf: data)
                     }, progress: report)

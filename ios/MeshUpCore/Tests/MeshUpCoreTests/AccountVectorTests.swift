@@ -246,7 +246,10 @@ final class AccountVectorTests: XCTestCase {
         let password = "Ein sicheres Passwort 1"
         let recipient = try BackupFormat.recipient(for: password, kdf: KdfParams(memoryKiB: 8 * 1024, iterations: 1, parallelism: 1))
         var file = Data()
-        let size = try await AccountBackup.write(messenger: m, secrets: secrets, recipient: recipient, includeMedia: true) { file.append($0) }
+        // Hintergründe der Chats kennt nur die Oberfläche; sie gehen als eigener Ordner mit.
+        let app = MoveAppContent(wallpapers: [.init(WallpaperHandover(chat: nil, color: 0xFF0B_141A, pattern: false, dim: 10)),
+                                              .init(WallpaperHandover(chat: bea), jpeg: Data([7, 8, 9]))])
+        let size = try await AccountBackup.write(messenger: m, secrets: secrets, recipient: recipient, includeMedia: true, app: app) { file.append($0) }
         XCTAssertEqual(size, Int64(file.count))
         let manifest = try AccountBackup.readManifest(source: source(file), password: password)
         XCTAssertTrue(manifest.isIOS)
@@ -264,6 +267,15 @@ final class AccountVectorTests: XCTestCase {
         try target.write(IdentityStore.mailboxSecretName, mailbox)
         _ = try await AccountBackup.restore(source: source(file), password: password, databasePath: restoredPath, secrets: target)
         XCTAssertNil(try target.read(IdentityStore.mailboxSecretName))
+        var papers = [(chat: String?, color: UInt32?, dim: Int, image: Data?)]()
+        for _ in 0..<2 {
+            // Beim zweiten Mal ist der Ordner schon abgeholt.
+            WallpaperHandover.take(dataDirectory: dir.appendingPathComponent("b")) { papers.append(($0.chat, $0.color, $0.dim, $1)) }
+        }
+        XCTAssertEqual(papers.map(\.chat), [nil, bea])
+        XCTAssertEqual(papers.map(\.color), [0xFF0B_141A, nil])
+        XCTAssertEqual(papers.map(\.dim), [10, 30])
+        XCTAssertEqual(papers.map(\.image), [nil, Data([7, 8, 9])])
         let store = try Store(path: restoredPath)
         XCTAssertEqual(store.contact(bea)?.name, "Bea")
         XCTAssertEqual(store.messages(chat: bea).map(\.text), ["Hallo 👋"])

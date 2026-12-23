@@ -45,7 +45,9 @@ public enum AccountBackup {
     /// Stück – die Datei ist als unvollständig erkennbar.
     /// [includeVideos] = false: mit Medien, aber ohne empfangene Videos (Optionen „Videos“ der App) – sie gelten nach dem
     /// Wiederherstellen als nicht geladen und kommen per P2P wieder; eigene bleiben drin (sie sind die Quelle für andere).
+    /// [app]: Hintergründe der Chats, die nur die Oberfläche kennt.
     public static func write(messenger: Messenger, secrets: SecretStore, recipient: BackupRecipient, includeMedia: Bool, includeVideos: Bool = true,
+                             app: MoveAppContent = MoveAppContent(),
                              sink: @escaping (Data) throws -> Void, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Int64 {
         let identities = IdentityStore(secrets: secrets)
         // Zweitgerät (BackupKeys der App): ohne Kontoschlüssel – den hat nur das Hauptgerät –, im Manifest als „secondary“ mit
@@ -87,6 +89,7 @@ public enum AccountBackup {
         if let keys { try zip.add(keyEntry, data: keys.privateKey, time: now) }
         try zip.add(pseudonymsEntry, data: Data("[]".utf8), time: now)
         try zip.add(iosMailboxEntry, data: mailbox, time: now)
+        for e in try WallpaperHandover.entries(app.wallpapers) { try zip.add("ios/\(WallpaperHandover.directory)/" + e.name, data: e.data, time: now) }
         var done: Int64 = 0
         try addFile(zip, iosDatabaseEntry, snapshot, compress: true) { done += $0; progress(Double(done) / Double(max(1, total))) }
         for f in mediaFiles {
@@ -269,7 +272,7 @@ public enum AccountBackup {
                 try extract(zip, to: stagedDatabase, counter: counter)
                 database = true
             default:
-                if let folder = (["files"] + sideFolders).first(where: { name.hasPrefix("ios/\($0)/") }) {
+                if let folder = (["files", WallpaperHandover.directory] + sideFolders).first(where: { name.hasPrefix("ios/\($0)/") }) {
                     let root = dir.appendingPathComponent(folder, isDirectory: true)
                     try extract(zip, to: try safeTarget(root, String(name.dropFirst("ios/\(folder)/".count))), counter: counter)
                 }

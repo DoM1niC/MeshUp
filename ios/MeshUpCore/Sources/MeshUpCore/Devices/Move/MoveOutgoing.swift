@@ -522,6 +522,7 @@ public final class MoveOutgoing: @unchecked Sendable {
             } else {
                 _ = try await AccountBackup.write(messenger: messenger, secrets: secrets, recipient: BackupFormat.recipientForKey(t.device),
                                                   includeMedia: options.media, includeVideos: options.videos,
+                                                  app: await appContent?() ?? MoveAppContent(),
                                                   sink: { try handle.write(contentsOf: $0) },
                                                   progress: { progress($0 * MoveOutgoing.exportShare) })
             }

@@ -31,6 +31,22 @@ public struct WallpaperHandover: Codable, Equatable, Sendable {
         try JSONEncoder().encode(list).write(to: dir.appendingPathComponent(listName))
     }
 
+    /// Dasselbe als Einträge einer Kontodatei (Backup bzw. Umzug auf ein iPhone): Liste und Bilder, Namen relativ zum Ordner.
+    static func entries(_ wallpapers: [MoveAppContent.WallpaperImage]) throws -> [(name: String, data: Data)] {
+        guard !wallpapers.isEmpty else { return [] }
+        var list = [WallpaperHandover](), images = [(name: String, data: Data)]()
+        for item in wallpapers {
+            var w = item.wallpaper
+            w.image = item.jpeg.map { jpeg in
+                let name = "\(images.count).jpg"
+                images.append((name, jpeg))
+                return name
+            }
+            list.append(w)
+        }
+        return [(listName, try JSONEncoder().encode(list))] + images
+    }
+
     /// Wartende Hintergründe neben der Datenbank in [dataDirectory] – jedes Bild erst, wenn [body] an der Reihe ist. Danach sind sie weg.
     public static func take(dataDirectory: URL, _ body: (WallpaperHandover, Data?) -> Void) {
         let dir = dataDirectory.appendingPathComponent(directory, isDirectory: true)
