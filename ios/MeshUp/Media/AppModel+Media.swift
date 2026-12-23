@@ -13,6 +13,7 @@ extension AppModel {
         #if DEBUG
         PlaybackTestHooks.start(m)
         StickerTestHooks.start(m)
+        SampleChats.start(m)
         #endif
     }
 
@@ -113,7 +114,22 @@ extension AppModel {
         await messenger?.stopLiveLocation(message.id, in: message.chat)
     }
 
-    func requestLiveLocation() async {
+    /// Um den Live-Standort bitten; läuft schon eine Bitte, dorthin springen.
+    func requestLiveLocation(title: String) async {
+        guard let m = messenger, let chat = openChat else { return }
+        switch await m.checkLocationRequest(in: chat) {
+        case .ok: break
+        case .alreadyOpen(let id):
+            ChatJump.shared.pending[chat] = id
+            ChatManage.shared.show(String(localized: "Du hast schon um den Live-Standort gebeten."))
+            return
+        case .alreadySharing:
+            ChatManage.shared.show(String(localized: "\(title) teilt den Live-Standort schon mit dir."))
+            return
+        case .notDirect, .blocked:
+            ChatManage.shared.show(String(localized: "Anfrage konnte nicht gesendet werden."))
+            return
+        }
         await run(String(localized: "Anfrage")) { m, chat in _ = try await m.requestLiveLocation(in: chat) }
     }
 

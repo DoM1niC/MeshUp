@@ -210,13 +210,22 @@ enum AudioFileInfo {
         return FileDraft(url: url, name: name, mime: mime, thumbnail: cover, durationMs: duration.isFinite ? Int(duration * 1000) : 0)
     }
 
-    /// Titel und Interpret aus den Tags (für die Anzeige beim Empfänger).
+    /// Titel und Interpret aus den Tags (für die Anzeige beim Empfänger); ohne Interpret der des Albums.
     static func titleAndArtist(_ url: URL) async -> (title: String?, artist: String?) {
         let asset = AVURLAsset(url: url)
         guard let items = try? await asset.load(.commonMetadata) else { return (nil, nil) }
-        let title = try? await AVMetadataItem.metadataItems(from: items, filteredByIdentifier: .commonIdentifierTitle).first?.load(.stringValue)
-        let artist = try? await AVMetadataItem.metadataItems(from: items, filteredByIdentifier: .commonIdentifierArtist).first?.load(.stringValue)
-        return (title ?? nil, artist ?? nil)
+        func text(_ items: [AVMetadataItem], _ ids: [AVMetadataIdentifier]) async -> String? {
+            for id in ids {
+                guard let item = AVMetadataItem.metadataItems(from: items, filteredByIdentifier: id).first, let value = try? await item.load(.stringValue) else { continue }
+                let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !clean.isEmpty { return clean }
+            }
+            return nil
+        }
+        let title = await text(items, [.commonIdentifierTitle])
+        if let artist = await text(items, [.commonIdentifierArtist]) { return (title, artist) }
+        guard let all = try? await asset.load(.metadata) else { return (title, nil) }
+        return (title, await text(all, [.id3MetadataBand, .iTunesMetadataAlbumArtist]))
     }
 }
 

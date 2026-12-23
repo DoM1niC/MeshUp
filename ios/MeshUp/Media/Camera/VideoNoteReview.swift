@@ -118,23 +118,3 @@ struct VideoNoteReview: View {
         observer = nil
     }
 }
-
-/// Bild eines Players ohne Bedienelemente.
-private struct PlayerLayerView: UIViewRepresentable {
-    let player: AVPlayer
-
-    final class Layered: UIView {
-        override class var layerClass: AnyClass { AVPlayerLayer.self }
-        // swiftlint:disable:next force_cast
-        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
-    }
-
-    func makeUIView(context: Context) -> Layered {
-        let v = Layered()
-        v.playerLayer.videoGravity = .resizeAspectFill
-        v.playerLayer.player = player
-        return v
-    }
-
-    func updateUIView(_ view: Layered, context: Context) { view.playerLayer.player = player }
-}

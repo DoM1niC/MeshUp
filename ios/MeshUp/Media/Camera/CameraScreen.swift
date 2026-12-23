@@ -61,6 +61,7 @@ final class CameraModel {
         setBright(false)
         UIApplication.shared.isIdleTimerDisabled = false
         engine.stop()
+        SoundSources.shared.release()
     }
 
     private func apply(_ info: CameraEngine.Info) {
@@ -172,6 +173,7 @@ final class CameraModel {
         starting = false
         if ok {
             recordingSince = Date()
+            SoundSources.shared.pauseAll()
             UIApplication.shared.isIdleTimerDisabled = true
         } else {
             holding = false

@@ -11,6 +11,7 @@ final class MediaModel {
     static let shared = MediaModel()
 
     let player = VoicePlayer()
+    let music = MusicPlayer()
     let recorder = VoiceRecorder()
     let live = LiveLocationService()
     /// Fehler beim Senden (zu groß, Datei nicht lesbar …) – die Oberfläche zeigt ihn einmal.
@@ -45,8 +46,13 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
     private(set) var playing = false { didSet { if playing != oldValue { VoiceSession.shared.changed(self) } } }
     private(set) var position: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
+    /// Am Ohr: Der Ton kommt aus der Hörmuschel.
+    var earpiece = false
     var rate: Float = 1 {
-        didSet { player?.rate = rate }
+        didSet {
+            player?.rate = rate
+            NowPlaying.shared.update(self)
+        }
     }
     private var player: AVAudioPlayer?
     private var ticker: Timer?
@@ -56,12 +62,13 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
         return min(1, position / duration)
     }
 
-    func toggle(_ message: ChatMessage, model: AppModel) async {
+    /// Abspielen, anhalten oder weiterspielen; [at] = von dieser Stelle an (0…1), wenn sie noch nicht läuft.
+    func toggle(_ message: ChatMessage, model: AppModel, at fraction: Double = 0) async {
         if current == message.id, let player {
-            if player.isPlaying {
-                player.pause()
-                playing = false
+            if playing {
+                halt()
             } else {
+                SoundSources.shared.claim(self, mode: .spokenAudio)
                 try? AVAudioSession.sharedInstance().setActive(true)
                 player.play()
                 playing = true
@@ -76,7 +83,9 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
             MediaModel.shared.error = String(localized: "Sprachnachricht lässt sich nicht abspielen")
             return
         }
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        SoundSources.shared.register(self, playing: { [weak self] in self?.playing == true }, pause: { [weak self] in self?.nowPause() },
+                                     resume: { [weak self] in self?.nowPlay() })
+        SoundSources.shared.claim(self, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         p.enableRate = true
         p.rate = rate
@@ -84,7 +93,8 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
         player = p
         self.message = message
         duration = p.duration
-        position = 0
+        if fraction > 0 { p.currentTime = min(1, fraction) * p.duration }
+        position = p.currentTime
         p.play()
         playing = true
         ticker = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
@@ -93,10 +103,18 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
         if !message.outgoing && message.media?.opened == false { await model.markPlayed(message) }
     }
 
+    /// Anhalten; die Stelle bleibt.
+    func halt() {
+        player?.pause()
+        position = player?.currentTime ?? position
+        playing = false
+    }
+
     func seek(_ id: String, to fraction: Double) {
         guard current == id, let player else { return }
         player.currentTime = fraction * player.duration
         position = player.currentTime
+        NowPlaying.shared.update(self)
     }
 
     func cycleRate() {
@@ -123,9 +141,8 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
         MainActor.assumeIsolated {
             let id = current
             stop()
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             // Automatisch weiter mit der nächsten ungehörten (Chats/VoiceSession.swift).
-            if let id { VoiceSession.shared.finished(id) }
+            if let id { VoiceSession.shared.finished(id) } else { SoundSources.shared.release() }
         }
     }
 }
@@ -170,6 +187,7 @@ final class VoiceRecorder {
             return false
         }
         MediaModel.shared.player.stop()
+        SoundSources.shared.pauseAll()
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
@@ -249,6 +267,6 @@ final class VoiceRecorder {
         recorder = nil
         secondsLeft = nil
         state = .idle
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        SoundSources.shared.release()
     }
 }

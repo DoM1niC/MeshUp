@@ -17,7 +17,17 @@ final class CallController: NSObject {
     static let shared = CallController()
 
     /// Stand des laufenden Anrufs (nil = keiner).
-    private(set) var state: CallState?
+    private(set) var state: CallState? {
+        didSet {
+            guard (oldValue == nil) != (state == nil) else { return }
+            guard state == nil else { return SoundSources.shared.pauseAll() }
+            // Danach dürfen andere Apps weiterspielen; CallKit gibt die Audio-Sitzung selbst erst kurz darauf frei.
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                SoundSources.shared.release()
+            }
+        }
+    }
     /// Anrufbildschirm offen (sonst nur die Leiste „Zurück zum Anruf“).
     var presented = false
     private(set) var speaker = false

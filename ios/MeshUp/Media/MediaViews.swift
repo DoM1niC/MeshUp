@@ -36,7 +36,7 @@ struct MediaContent: View {
         } else if let pack = media.stickerPack {
             StickerPackView(message: message, pack: pack)
         } else if let card = media.card {
-            if let vcard = card.vcard { ContactCardView(vcard: vcard) } else if let ics = card.ics { EventCardView(ics: ics) }
+            CardBubble(message: message, card: card)
         } else if let location = media.location {
             LocationView(message: message, location: location)
         } else if let request = media.locationRequest {
@@ -47,14 +47,14 @@ struct MediaContent: View {
     /// Text unter den Medien: bei Karten, Stickern, Einmal-Medien und Paketen ist er nur Zusammenfassung bzw. Hinweis.
     static func showsText(_ m: ChatMessage) -> Bool {
         guard let media = m.media else { return true }
-        return media.card == nil && media.sticker == nil && media.viewOnce == nil && media.stickerPack == nil && media.locationRequest == nil
+        return media.card == nil && media.sticker == nil && media.viewOnce == nil && media.stickerPack == nil && media.locationRequest == nil && media.location == nil
     }
 }
 
 extension ChatMessage {
     /// Eine Zeile für Zitate, angepinnte Nachrichten und die Antwortleiste: bei Medien die Vorschau der App („🎤 Sprachnachricht (0:12)“).
-    var summaryText: String {
-        media?.preview(text: text, outgoing: outgoing) ?? (text.isEmpty && hasImage ? String(localized: "📷 Foto") : text)
+    @MainActor var summaryText: String {
+        media?.preview(text: text, outgoing: outgoing, details: FileLabels.shared.details(self)) ?? (text.isEmpty && hasImage ? String(localized: "📷 Foto") : text)
     }
 }
 
@@ -205,57 +205,59 @@ struct MediaPill: View {
 
 // ---------------------------------------------------------------- Sprachnachrichten
 
+/// Sprachnachricht in einer Zeile (VoiceBubble der App): Knopf in der Akzentfarbe, Wellenform zum Spulen (antippen oder ziehen), rechts die
+/// Zeit mit dem Mikrofon – grün = noch nicht gehört, blau = gehört –, beim Abspielen das Tempo. Lange kommen als Datei: Dann lädt der Knopf.
 struct VoiceBubble: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.bubbleMedia) private var frame
     let message: ChatMessage
     let voice: MessageMedia.Voice
     @State private var progress: FileProgress?
+    /// Stelle, solange man zieht.
+    @State private var dragging: Double?
 
     private var player: VoicePlayer { MediaModel.shared.player }
-    private var ready: Bool { message.media?.file == nil || progress?.complete == true || message.outgoing }
+    /// Als Datei gekommen und noch nicht ganz da.
+    private var pending: Bool { progress?.complete == false }
 
     var body: some View {
+        let look = MeshTheme.chat
+        let meta = message.outgoing ? look.metaOut : look.metaIn
         let current = player.current == message.id
+        let playing = current && player.playing
         HStack(spacing: 10) {
-            Button {
-                Task { await player.toggle(message, model: model) }
-            } label: {
-                Image(systemName: current && player.playing ? "pause.circle.fill" : (voice.radio ? "dot.radiowaves.left.and.right" : "play.circle.fill"))
-                    .font(.system(size: 34))
+            if pending, let progress {
+                DownloadButton(message: message, progress: progress).scaleEffect(44 / 32).frame(width: 44, height: 44)
+            } else {
+                PlayCircle(playing: playing) { Task { await player.toggle(message, model: model) } }.accessibilityIdentifier("voice.play")
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.tint)
-            .disabled(!ready)
-            .accessibilityLabel(current && player.playing ? "Pause" : "Abspielen")
-            VStack(alignment: .leading, spacing: 3) {
-                WaveformView(levels: VoiceWaveform.forDisplay(voice.waveform), progress: player.progress(message.id))
-                    .frame(width: 150, height: 26)
-                    .onTapGesture { point in player.seek(message.id, to: min(1, max(0, point.x / 150))) }
-                HStack(spacing: 6) {
-                    Text(MessageMedia.duration(current ? Int64(player.position * 1000) : Int64(voice.durationMs)))
-                        .monospacedDigit()
-                    if !message.outgoing && message.media?.opened == false {
-                        Circle().fill(.tint).frame(width: 6, height: 6).accessibilityLabel("nicht abgespielt")
-                    }
-                    if message.outgoing && message.media?.opened == true {
-                        Image(systemName: "headphones").accessibilityLabel("abgespielt")
-                    }
-                    if message.media?.file != nil && !message.outgoing {
-                        DownloadButton(message: message, progress: progress).scaleEffect(0.7)
-                    }
-                    Spacer()
-                    if current {
-                        Button(player.rate == 1 ? "1×" : (player.rate == 1.5 ? "1,5×" : "2×")) { player.cycleRate() }
-                            .font(.caption.bold())
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
-                            .accessibilityLabel("Tempo")
-                    }
+            WaveformView(levels: VoiceWaveform.forDisplay(voice.waveform), progress: dragging ?? player.progress(message.id), played: look.unreadBadge, rest: look.unreadBadge.opacity(0.32))
+                .frame(height: 30)
+                .overlay { if !pending { ScrubArea(moved: { dragging = $0 }, ended: scrubbed) } }
+                .accessibilityElement()
+                .accessibilityLabel("Wiedergabeposition")
+                .accessibilityValue(MessageMedia.duration(current ? Int64(player.position * 1000) : 0))
+                .accessibilityAdjustableAction { d in scrubbed(player.progress(message.id) + (d == .increment ? 0.1 : -0.1)) }
+            if playing { RateChip(rate: player.rate) { player.cycleRate() }.transition(.opacity.combined(with: .scale(scale: 0.8))) }
+            VStack(alignment: .trailing, spacing: 1) {
+                HStack(spacing: 2) {
+                    Image(systemName: voice.radio ? "antenna.radiowaves.left.and.right" : "mic.fill")
+                        .font(.system(size: 11)).foregroundStyle(badge)
+                        .accessibilityLabel(state ?? "")
+                    Text(time(current)).monospacedDigit().fixedSize()
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                if voice.radio || (current && player.earpiece) {
+                    Text(voice.radio ? "Funkspruch" : "Hörmuschel").font(.caption2)
+                } else if pending, let progress {
+                    Text(progress.wanted ? "\(Int(progress.fraction * 100)) %" : ByteCountFormatter.string(fromByteCount: progress.size, countStyle: .file)).font(.caption2)
+                }
             }
+            .foregroundStyle(meta)
         }
+        .frame(width: width)
+        .animation(.snappy(duration: 0.25), value: playing)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(voice.radio ? "Funkspruch" : "Sprachnachricht")
         .task(id: message.id) {
@@ -263,9 +265,47 @@ struct VoiceBubble: View {
             while !Task.isCancelled {
                 progress = await model.fileProgress(message)
                 if progress?.complete != false { break }
-                try? await Task.sleep(nanoseconds: 500_000_000)
+                try? await Task.sleep(for: .milliseconds(500))
             }
         }
+    }
+
+    private var width: CGFloat {
+        min(frame.full - BubbleMetrics.textX * 2, max(220, min(340, UIScreen.main.bounds.width * 0.7 - 34)))
+    }
+
+    private func time(_ current: Bool) -> String {
+        if let dragging { return MessageMedia.duration(Int64(dragging * Double(voice.durationMs))) }
+        return MessageMedia.duration(current && player.position > 0 ? Int64(player.position * 1000) : Int64(voice.durationMs))
+    }
+
+    /// Losgelassen bzw. angetippt: dorthin – läuft sie noch nicht, von da an abspielen.
+    private func scrubbed(_ to: Double?) {
+        dragging = nil
+        guard let to, !pending else { return }
+        let at = min(1, max(0, to))
+        if player.current == message.id { player.seek(message.id, to: at) } else { Task { await player.toggle(message, model: model, at: at) } }
+    }
+
+    private var heard: Bool { message.media?.opened == true }
+
+    private var badge: Color {
+        if message.outgoing { return heard ? VoiceBubble.heardColor : MeshTheme.chat.metaOut }
+        return heard ? VoiceBubble.heardColor : (scheme == .dark ? Color(red: 0.13, green: 0.75, blue: 0.39) : Color(red: 0.11, green: 0.67, blue: 0.38))
+    }
+
+    /// Eigene ohne Quittung: ob abgespielt, ist unbekannt.
+    private var state: String? {
+        if heard { return String(localized: "Abgespielt") }
+        return message.outgoing ? nil : String(localized: "Noch nicht abgespielt")
+    }
+
+    /// „Gehört“ wie gelesene Haken; ist die Akzentfarbe selbst grün, das Blau der Haken.
+    static var heardColor: Color {
+        let read = MeshTheme.chat.tickRead
+        var (h, s, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        UIColor(read).getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        return s > 0.15 && h > 0.22 && h < 0.47 ? Color(red: 0.33, green: 0.74, blue: 0.92) : read
     }
 }
 
@@ -273,19 +313,20 @@ struct VoiceBubble: View {
 struct WaveformView: View {
     let levels: [Float]
     var progress: Double = 0
+    var played = MeshTheme.accent
+    var rest = Color.secondary.opacity(0.45)
 
     var body: some View {
-        GeometryReader { geo in
-            let count = max(1, Int(geo.size.width / 4))
+        Canvas { context, size in
+            let step: CGFloat = 5, bar: CGFloat = 3
+            let count = max(1, Int((size.width + step - bar) / step))
             let bars = VoiceWaveform.resample(levels.isEmpty ? [Float](repeating: 0.1, count: 8) : levels, to: count)
-            HStack(alignment: .center, spacing: 1.5) {
-                ForEach(0..<bars.count, id: \.self) { i in
-                    Capsule()
-                        .fill(Double(i) / Double(bars.count) < progress ? MeshTheme.accent : Color.secondary.opacity(0.45))
-                        .frame(width: 2.5, height: max(3, CGFloat(bars[i]) * geo.size.height))
-                }
+            let edge = size.width * progress
+            for (i, level) in bars.enumerated() {
+                let h = max(bar, CGFloat(level) * size.height), x = CGFloat(i) * step
+                let path = Path(roundedRect: CGRect(x: x, y: (size.height - h) / 2, width: bar, height: h), cornerRadius: bar / 2)
+                context.fill(path, with: .color(progress > 0 && x + bar / 2 <= edge ? played : rest))
             }
-            .frame(maxHeight: .infinity)
         }
         .accessibilityHidden(true)
     }
@@ -346,14 +387,29 @@ struct DownloadButton: View {
     }
 }
 
+/// Datei; eine .vcf- bzw. .ics-Datei erscheint als Karte, sobald sie ganz da und gelesen ist (fileCard der App).
 struct FileView: View {
     let message: ChatMessage
     let file: MessageMedia.FileRef
     @State private var progress: FileProgress?
     @State private var url: URL?
     @State private var preview: URL?
+    @State private var card: MessageMedia.Card?
 
     var body: some View {
+        Group {
+            if let card { CardBubble(message: message, card: card) } else { row.modifier(TextInset()) }
+        }
+        .fileProgress(message, $progress, $url)
+        .quickLookPreview($preview)
+        .task(id: url) {
+            guard card == nil, let url, Cards.isCardFile(name: file.name, mime: file.mime, size: file.size) else { return }
+            let (name, mime) = (file.name, file.mime)
+            card = await Task.detached { (try? Data(contentsOf: url)).flatMap { Cards.file($0, name: name, mime: mime)?.card } }.value
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 10) {
             Image(systemName: icon).font(.title).foregroundStyle(.tint).frame(width: 36)
             VStack(alignment: .leading, spacing: 2) {
@@ -367,8 +423,6 @@ struct FileView: View {
         .frame(minWidth: 220)
         .contentShape(Rectangle())
         .onTapGesture { if let url { preview = url } }
-        .fileProgress(message, $progress, $url)
-        .quickLookPreview($preview)
     }
 
     private var icon: String {
@@ -399,7 +453,6 @@ struct ImageFileView: View {
     @State private var url: URL?
     @State private var thumb: UIImage?
     @State private var preview: URL?
-    @State private var animation: UIImage?
     @State private var tapped = false
 
     /// GIF-Datei: läuft in Schleife, sofern „GIFs automatisch abspielen“ an ist, sonst nach einem Tipp.
@@ -408,13 +461,12 @@ struct ImageFileView: View {
 
     var body: some View {
         ZStack {
-            if let animation, plays {
-                AnimatedImage(image: animation)
-            } else if let thumb {
+            if let thumb {
                 Image(uiImage: thumb).resizable().scaledToFill()
             } else {
                 Rectangle().fill(Color(.tertiarySystemFill))
             }
+            if isGif, plays, let url, file.size <= ImageFileView.maxAnimated { AnimatedPicture(source: .file(url)) }
             DownloadButton(message: message, progress: progress).background(.ultraThinMaterial, in: Circle())
             if isGif, url != nil, !plays { GifPlayBadge() }
         }
@@ -431,10 +483,6 @@ struct ImageFileView: View {
         .task(id: url) {
             if thumb == nil, let data = await model.thumbnail(message) { thumb = UIImage(data: data) }
             if let url, let image = await ChatImages.file(url, side: max(frame.width, height)) { thumb = image }
-        }
-        .task(id: isGif && plays ? url : nil) {
-            guard isGif, plays, animation == nil, let url, file.size <= ImageFileView.maxAnimated else { return }
-            animation = await Task.detached { FeedMedia.animation(url, side: 360) }.value
         }
         .accessibilityLabel(isGif ? "GIF" : "Foto")
     }
@@ -509,74 +557,6 @@ struct VideoView: View {
     }
 
     private var height: CGFloat { frame.width / BubbleMetrics.ratio(file.width, file.height, fallback: 16 / 9) }
-}
-
-/// Videonotiz: rund, tippen spielt sie im Kreis ab (VideoNote der App).
-struct VideoNoteView: View {
-    @Environment(AppModel.self) private var model
-    let message: ChatMessage
-    let file: MessageMedia.FileRef
-    @State private var progress: FileProgress?
-    @State private var url: URL?
-    @State private var thumb: UIImage?
-    @State private var player: AVPlayer?
-
-    var body: some View {
-        ZStack {
-            if let player {
-                VideoPlayer(player: player).disabled(true)
-            } else if let thumb {
-                Image(uiImage: thumb).resizable().scaledToFill()
-            } else {
-                Color.black.opacity(0.8)
-            }
-            if player == nil {
-                if url != nil {
-                    Image(systemName: "play.fill").font(.title).foregroundStyle(.white).shadow(radius: 3)
-                } else {
-                    DownloadButton(message: message, progress: progress).background(.ultraThinMaterial, in: Circle())
-                }
-            }
-        }
-        .frame(width: 200, height: 200)
-        .clipShape(Circle())
-        .overlay(alignment: .bottom) {
-            Text(MessageMedia.duration(Int64(file.durationMs) + 500)).font(.caption2.bold()).padding(4)
-                .background(.black.opacity(0.5), in: Capsule()).foregroundStyle(.white).padding(.bottom, 8)
-        }
-        .onTapGesture {
-            guard let url else { return }
-            if let player {
-                player.pause()
-                self.player = nil
-            } else {
-                let p = AVPlayer(url: url)
-                player = p
-                p.play()
-            }
-        }
-        .fileProgress(message, $progress, $url)
-        .task(id: message.id) { if let data = await model.thumbnail(message) { thumb = UIImage(data: data) } }
-        .accessibilityLabel("Videonotiz")
-    }
-}
-
-/// GIF als Video: stumm in Schleife.
-struct LoopingVideo: View {
-    let url: URL
-    @State private var player = AVQueuePlayer()
-    @State private var looper: AVPlayerLooper?
-
-    var body: some View {
-        VideoPlayer(player: player)
-            .disabled(true)
-            .onAppear {
-                player.isMuted = true
-                looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
-                player.play()
-            }
-            .onDisappear { player.pause() }
-    }
 }
 
 // ---------------------------------------------------------------- Einmal ansehen
@@ -700,11 +680,16 @@ struct ViewOnceScreen: View {
             if let videoURL {
                 let p = AVPlayer(url: videoURL)
                 player = p
+                SoundSources.shared.register(p, playing: { [weak p] in p?.timeControlStatus == .playing }, pause: { [weak p] in p?.pause() })
+                SoundSources.shared.claim(p, mode: .moviePlayback)
                 p.play()
             }
             if kind == .photo, let content { image = FeedMedia.image(content, side: Self.maxSide) }
         }
-        .onDisappear { player?.pause() }
+        .onDisappear {
+            player?.pause()
+            SoundSources.shared.release()
+        }
         // Beim Verlassen der App anhalten – sonst liefe das Video ungesehen zu Ende und wäre verbraucht.
         .onChange(of: phase) { if phase != .active { player?.pause() } }
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
@@ -718,242 +703,6 @@ struct ViewOnceScreen: View {
         case .photo: return String(localized: "Nach dem Schließen ist das Foto weg.")
         case .video: return String(localized: "Nach dem Schließen ist das Video weg.")
         case .voice: return String(localized: "Nach dem Schließen ist die Sprachnachricht weg.")
-        }
-    }
-}
-
-// ---------------------------------------------------------------- Standort
-
-struct LocationView: View {
-    @Environment(AppModel.self) private var model
-    let message: ChatMessage
-    let location: MessageMedia.Location
-    @State private var now = Date()
-    /// Live-Karte mit diesem Standort (Chats/LiveMap.swift).
-    @State private var showMap = false
-
-    var body: some View {
-        let coordinate = CLLocationCoordinate2D(latitude: location.lat, longitude: location.lon)
-        let active = location.isActive(now: Int64(now.timeIntervalSince1970 * 1000))
-        VStack(alignment: .leading, spacing: 6) {
-            // Datenschutz → „Kartenausschnitte laden“ aus: keine Karte (sie käme von Apple Karten), nur Antippen öffnet sie.
-            if AccountModel.shared.privacy.mapPreviews {
-                Map(position: .constant(.region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 600, longitudinalMeters: 600)))) {
-                    Marker(location.name ?? "", coordinate: coordinate)
-                }
-                .id("\(location.lat),\(location.lon)")
-                .frame(width: 240, height: 140)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .allowsHitTesting(false)
-                .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { showMap = true } }
-            }
-            HStack {
-                Image(systemName: location.isLive ? "location.fill.viewfinder" : "mappin.and.ellipse").foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title(active: active))
-                        .font(.subheadline.bold())
-                    // Live-Standort in einem Netz: Die Bridge kennt nur den Anfang, weiter läuft er in dessen App.
-                    if location.liveInNetwork {
-                        Text("Hier steht der Startpunkt – wo er jetzt ist, zeigt nur \(networkName) auf dem Handy.")
-                            .font(.caption).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if location.isLive && active {
-                        Text("Live bis \(Date(timeIntervalSince1970: Double(location.liveUntil) / 1000), format: .dateTime.hour().minute()) · aktualisiert \(Date(timeIntervalSince1970: Double(location.updatedAt) / 1000), format: .dateTime.hour().minute())")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else if let address = location.address ?? location.name {
-                        Text(address).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                Button { openInMaps(coordinate) } label: { Image(systemName: "map") }.accessibilityLabel("In Karten-App öffnen")
-            }
-            if message.outgoing && active {
-                Button(role: .destructive) { Task { await model.stopLiveLocation(message) } } label: { Text("Teilen beenden") }
-                    .buttonStyle(.bordered).controlSize(.small)
-            }
-        }
-        .sheet(isPresented: $showMap) { LiveMapView(focus: message) }
-        .task {
-            while !Task.isCancelled && location.isLive {
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
-                now = Date()
-            }
-        }
-    }
-
-    private var networkName: String { NetworksModel.shared.networkName(of: message.chat) ?? String(localized: "der App des Netzes") }
-
-    private func title(active: Bool) -> String {
-        if location.liveInNetwork { return String(localized: "Live-Standort (in \(networkName))") }
-        guard location.isLive else { return String(localized: "Standort") }
-        return active ? String(localized: "Live-Standort") : String(localized: "Live-Standort beendet")
-    }
-
-    private func openInMaps(_ coordinate: CLLocationCoordinate2D) {
-        let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
-        item.name = location.name ?? String(localized: "Standort")
-        item.openInMaps()
-    }
-}
-
-struct LocationRequestView: View {
-    @Environment(AppModel.self) private var model
-    let message: ChatMessage
-    let request: MessageMedia.LocationRequest
-    @State private var choose = false
-
-    var body: some View {
-        let open = request.answer == MessageMedia.LocationRequest.open && request.until > Store.now()
-        VStack(alignment: .leading, spacing: 8) {
-            Label(message.outgoing ? String(localized: "Live-Standort angefragt") : String(localized: "Bittet um deinen Live-Standort"), systemImage: "location.circle")
-                .font(.subheadline.bold())
-            switch request.answer {
-            case MessageMedia.LocationRequest.shared: Text("Geteilt").font(.caption).foregroundStyle(.secondary)
-            case MessageMedia.LocationRequest.declined: Text("Abgelehnt").font(.caption).foregroundStyle(.secondary)
-            default: if !open { Text("Abgelaufen").font(.caption).foregroundStyle(.secondary) }
-            }
-            if !message.outgoing && open {
-                HStack {
-                    Button("Ablehnen", role: .destructive) { Task { await model.declineLocationRequest(message) } }.buttonStyle(.bordered)
-                    Button("Teilen") { choose = true }.prominentButton()
-                }
-                .controlSize(.small)
-            }
-        }
-        .confirmationDialog("Live-Standort teilen", isPresented: $choose, titleVisibility: .visible) {
-            ForEach(LiveDuration.all, id: \.ms) { d in
-                Button(d.title) {
-                    Task {
-                        if let location = await MediaModel.shared.live.current() {
-                            await model.sendLocation(location, liveForMs: d.ms, requestId: message.id, in: message.chat)
-                        } else {
-                            MediaModel.shared.error = String(localized: "Kein Standort – ist der Zugriff erlaubt?")
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Dauern für den Live-Standort (15 min, 1 h, 8 h wie die App).
-struct LiveDuration: Sendable {
-    let ms: Int64
-    let title: String
-
-    static let all = [
-        LiveDuration(ms: 15 * 60_000, title: String(localized: "15 Minuten")),
-        LiveDuration(ms: 3600_000, title: String(localized: "1 Stunde")),
-        LiveDuration(ms: 8 * 3600_000, title: String(localized: "8 Stunden")),
-    ]
-}
-
-// ---------------------------------------------------------------- Karten
-
-struct ContactCardView: View {
-    let vcard: String
-    @State private var showing: CNContact?
-
-    var body: some View {
-        let cards = Cards.contacts(vcard)
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(cards.enumerated()), id: \.offset) { i, c in
-                HStack(spacing: 10) {
-                    Image(systemName: "person.crop.circle.fill").font(.title).foregroundStyle(.tint)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(c.name).font(.subheadline.bold())
-                        if let phone = c.phones.first { Text(phone).font(.caption).foregroundStyle(.secondary) }
-                        else if let mail = c.emails.first { Text(mail).font(.caption).foregroundStyle(.secondary) }
-                    }
-                    Spacer(minLength: 0)
-                    Button("Ansehen") { showing = contact(at: i) }.font(.caption).buttonStyle(.bordered).controlSize(.small)
-                }
-                // Bei MeshUp? Dann darunter „In MeshUp schreiben“ (Chats/CardLookupViews.swift).
-                .modifier(CardMeshUpRow(card: c))
-            }
-        }
-        .frame(minWidth: 220)
-        .sheet(item: Binding(get: { showing.map(IdentifiedContact.init) }, set: { showing = $0?.contact })) { item in
-            ContactScreen(contact: item.contact)
-        }
-    }
-
-    private func contact(at index: Int) -> CNContact? {
-        guard let data = vcard.data(using: .utf8), let list = try? CNContactVCardSerialization.contacts(with: data), index < list.count else { return nil }
-        return list[index]
-    }
-}
-
-struct IdentifiedContact: Identifiable {
-    let contact: CNContact
-    var id: String { contact.identifier }
-}
-
-/// Kontakt aus der vCard zeigen – „Neuer Kontakt“ bzw. „Zu Kontakt hinzufügen“ bietet das System selbst an.
-struct ContactScreen: UIViewControllerRepresentable {
-    let contact: CNContact
-
-    func makeUIViewController(context: Context) -> UINavigationController {
-        let vc = CNContactViewController(forUnknownContact: contact)
-        vc.contactStore = CNContactStore()
-        vc.allowsActions = true
-        let dismiss = context.environment.dismiss
-        vc.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { _ in dismiss() })
-        return UINavigationController(rootViewController: vc)
-    }
-
-    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
-}
-
-struct EventCardView: View {
-    let ics: String
-    @State private var adding = false
-
-    var body: some View {
-        if let e = Cards.singleEvent(ics) {
-            VStack(alignment: .leading, spacing: 4) {
-                Label(e.title.isEmpty ? String(localized: "Termin") : e.title, systemImage: "calendar").font(.subheadline.bold())
-                if let start = e.start {
-                    Text(Cards.whenText(start: start, end: e.end, allDay: e.allDay, timeZone: .current)).font(.caption)
-                }
-                if let location = e.location { Text(location).font(.caption).foregroundStyle(.secondary) }
-                Button("Zum Kalender hinzufügen") { adding = true }.font(.caption).buttonStyle(.bordered).controlSize(.small)
-            }
-            .frame(minWidth: 220, alignment: .leading)
-            .sheet(isPresented: $adding) { EventEditScreen(event: e) }
-        }
-    }
-}
-
-/// Termin in den Kalender übernehmen: Bearbeiten-Ansicht des Systems (braucht seit iOS 17 keinen Kalenderzugriff).
-struct EventEditScreen: UIViewControllerRepresentable {
-    let event: Cards.Event
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIViewController(context: Context) -> EKEventEditViewController {
-        let store = EKEventStore()
-        let e = EKEvent(eventStore: store)
-        e.title = event.title
-        e.startDate = event.start
-        e.endDate = event.end ?? event.start?.addingTimeInterval(event.allDay ? 86_400 : 3600)
-        e.isAllDay = event.allDay
-        e.location = event.location
-        e.notes = event.description
-        let vc = EKEventEditViewController()
-        vc.eventStore = store
-        vc.event = e
-        vc.editViewDelegate = context.coordinator
-        return vc
-    }
-
-    func updateUIViewController(_ controller: EKEventEditViewController, context: Context) {}
-
-    @MainActor
-    final class Coordinator: NSObject, @preconcurrency EKEventEditViewDelegate {
-        func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
-            controller.dismiss(animated: true)
         }
     }
 }

@@ -164,6 +164,7 @@ final class RadioAudio: RadioAudioDevice, @unchecked Sendable {
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP, .duckOthers])
             try session.setActive(true)
             sessionActive = true
+            Task { @MainActor in SoundSources.shared.radio = true }
         } catch {
             log.error("Audio-Sitzung für Funk: \(error.localizedDescription, privacy: .public)")
         }
@@ -173,6 +174,7 @@ final class RadioAudio: RadioAudioDevice, @unchecked Sendable {
         guard sessionActive, captureEngine == nil, playEngine == nil else { return }
         sessionActive = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        Task { @MainActor in SoundSources.shared.radio = false }
     }
 
     // ---------------------------------------------------------------- Echtzeit

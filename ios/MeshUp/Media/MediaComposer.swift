@@ -279,10 +279,10 @@ struct LocationSheet: View {
                         Section {
                             Button {
                                 Task {
-                                    await model.requestLiveLocation()
                                     dismiss()
+                                    if let chat = model.openChat { await model.requestLiveLocation(title: model.name(of: chat)) }
                                 }
-                            } label: { Label("Um Live-Standort bitten", systemImage: "location.circle") }
+                            } label: { Label("Live-Standort anfragen", systemImage: "location.circle") }
                         }
                     }
                 }

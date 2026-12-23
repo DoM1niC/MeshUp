@@ -119,29 +119,15 @@ enum ContactCards {
 
     // ---------------------------------------------------------------- Bezeichnungen (Cards.phoneLabel … der App)
 
-    static func phoneLabel(_ f: ContactShare.Field) -> String {
-        if let label = f.label { return label }
-        let t = f.types
-        if t.contains("fax") && t.contains("home") { return String(localized: "Fax privat") }
-        if t.contains("fax") && t.contains("work") { return String(localized: "Fax geschäftlich") }
-        if t.contains("fax") { return String(localized: "Fax") }
-        if t.contains("cell") { return String(localized: "Mobil") }
-        if t.contains("pager") { return String(localized: "Pager") }
-        if t.contains("main") { return String(localized: "Hauptnummer") }
-        return typed(t) ?? String(localized: "Telefon")
-    }
+    static func emailLabel(_ f: ContactShare.Field) -> String { f.label ?? Cards.typeLabel(f.types) ?? String(localized: "E-Mail") }
 
-    static func emailLabel(_ f: ContactShare.Field) -> String { f.label ?? typed(f.types) ?? String(localized: "E-Mail") }
+    static func addressLabel(_ a: ContactShare.Address) -> String { a.label ?? Cards.typeLabel(a.types) ?? String(localized: "Adresse") }
 
-    static func addressLabel(_ a: ContactShare.Address) -> String { a.label ?? typed(a.types) ?? String(localized: "Adresse") }
+    static func urlLabel(_ f: ContactShare.Field) -> String { f.label ?? Cards.typeLabel(f.types) ?? String(localized: "Website") }
 
-    static func urlLabel(_ f: ContactShare.Field) -> String { f.label ?? typed(f.types) ?? String(localized: "Website") }
-
-    private static func typed(_ t: Set<String>) -> String? {
-        if t.contains("work") { return String(localized: "Geschäftlich") }
-        if t.contains("home") { return String(localized: "Privat") }
-        if t.contains("other") { return String(localized: "Sonstige") }
-        return nil
+    /// Für die Ansicht des Systems, aus derselben vCard, die auch verschickt würde.
+    static func contact(_ card: ContactShare.Card) -> CNContact? {
+        (try? CNContactVCardSerialization.contacts(with: Data(ContactShare.write([card]).utf8)))?.first
     }
 
     /// „17. Mai 1990“, ohne Jahr „17. Mai“ (birthdayText der App).
@@ -196,7 +182,7 @@ struct ContactShareSheet: View {
                             Text(c.formattedName).font(.headline)
                         }
                         if c.photo != nil { field(index, "photo", "photo", String(localized: "Foto"), nil) }
-                        ForEach(Array(c.phones.enumerated()), id: \.offset) { i, f in field(index, "p\(i)", "phone", f.value, ContactCards.phoneLabel(f)) }
+                        ForEach(Array(c.phones.enumerated()), id: \.offset) { i, f in field(index, "p\(i)", "phone", f.value, Cards.phoneLabel(f)) }
                         ForEach(Array(c.emails.enumerated()), id: \.offset) { i, f in field(index, "e\(i)", "envelope", f.value, ContactCards.emailLabel(f)) }
                         ForEach(Array(c.addresses.enumerated()), id: \.offset) { i, a in
                             field(index, "a\(i)", "mappin.and.ellipse", a.oneLine, ContactCards.addressLabel(a))
@@ -514,13 +500,9 @@ private struct EventSharePreview: View {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(EventTexts.title(ev.title)).font(.title3.bold())
-                        if let start = ev.start {
-                            Text(Cards.whenText(start: start, end: ev.end, allDay: ev.allDay, timeZone: .current)
-                                 + (ev.allDay ? " · " + String(localized: "ganztägig") : ""))
-                                .font(.subheadline)
-                        }
+                        Text(EventTexts.when(ev, EventFormat())).font(.subheadline)
                         if let l = ev.location { Label(l, systemImage: "mappin.and.ellipse").font(.subheadline) }
-                        if let r = ev.rrule { Label(EventTexts.repeatText(r), systemImage: "repeat").font(.subheadline) }
+                        if let r = ev.rrule { Label(Cards.repeatText(r), systemImage: "repeat").font(.subheadline) }
                         if let d = ev.description { Text(d).font(.subheadline).foregroundStyle(.secondary).lineLimit(8) }
                     }
                     .padding(.vertical, 4)
@@ -549,43 +531,15 @@ private struct EventSharePreview: View {
     }
 }
 
-/// Texte zu Terminen wie Cards.repeatText der App.
+/// Texte zu Terminen wie in den Karten der App.
 enum EventTexts {
     static func title(_ t: String?) -> String {
         let s = (t ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return s.isEmpty ? String(localized: "(Ohne Titel)") : s
     }
 
-    /// „Wöchentlich am Mo., Mi.“, „Alle 2 Wochen, 3-mal“, „Jährlich bis 01.01.30“.
-    static func repeatText(_ rrule: String) -> String {
-        var parts = [String: String]()
-        for p in rrule.uppercased().split(separator: ";") {
-            let kv = p.split(separator: "=", maxSplits: 1).map(String.init)
-            if kv.count == 2 { parts[kv[0]] = kv[1] }
-        }
-        let n = max(1, Int(parts["INTERVAL"] ?? "") ?? 1)
-        var text: String
-        switch parts["FREQ"] {
-        case "DAILY": text = n == 1 ? String(localized: "Täglich") : String(localized: "Alle \(n) Tage")
-        case "WEEKLY":
-            let base = n == 1 ? String(localized: "Wöchentlich") : String(localized: "Alle \(n) Wochen")
-            let codes = CalendarShare.dayCodes
-            let symbols = Calendar.current.shortWeekdaySymbols
-            let days = (parts["BYDAY"] ?? "").split(separator: ",").compactMap { code -> String? in
-                codes.firstIndex(of: String(code.suffix(2))).map { symbols[$0] }
-            }
-            text = days.isEmpty ? base : String(localized: "\(base) am \(days.joined(separator: ", "))")
-        case "MONTHLY": text = n == 1 ? String(localized: "Monatlich") : String(localized: "Alle \(n) Monate")
-        case "YEARLY": text = n == 1 ? String(localized: "Jährlich") : String(localized: "Alle \(n) Jahre")
-        default: return String(localized: "Wiederholt sich")
-        }
-        if let count = parts["COUNT"].flatMap({ Int($0) }) { text = String(localized: "\(text), \(count)-mal") }
-        if let until = parts["UNTIL"]?.prefix(8), until.count == 8 {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US_POSIX")
-            f.dateFormat = "yyyyMMdd"
-            if let d = f.date(from: String(until)) { text = String(localized: "\(text) bis \(d.formatted(date: .numeric, time: .omitted))") }
-        }
-        return text
+    /// „Mo., 6. Okt. · 14:00–15:00“, ganztägig „Mo., 6. Okt. · ganztägig“.
+    static func when(_ e: Cards.Event, _ format: EventFormat, long: Bool = false) -> String {
+        format.whenText(e, long: long, withYear: long) + (e.allDay ? " · " + String(localized: "ganztägig") : "")
     }
 }

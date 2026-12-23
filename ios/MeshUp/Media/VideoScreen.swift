@@ -89,11 +89,13 @@ struct VideoScreen: View {
             .padding()
         }
         .task { await load() }
-        .onDisappear { player?.close() }
+        .onDisappear {
+            player?.close()
+            SoundSources.shared.release()
+        }
     }
 
     private func load() async {
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
         url = await video.url()
         if let url {
             player = FilePlayer(url: url)
@@ -107,6 +109,7 @@ struct VideoScreen: View {
             player?.close()
             return
         }
+        player?.joinSound()
         player?.play()
         while !Task.isCancelled, url == nil, !missing {
             progress = await video.progress()
