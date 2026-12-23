@@ -59,7 +59,7 @@ final class ChatUITests: XCTestCase {
         let app = launch()
         onboard(app, name: "Dominic")
 
-        app.buttons["chats.newGroup"].tap()
+        app.newChat("chats.newGroup")
         let name = app.textFields["group.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
@@ -153,12 +153,12 @@ final class ChatUITests: XCTestCase {
         screenshot("darstellung-dunkel")
     }
 
-    /// Sticker-Fach im Anhang-Menü, geplante Nachricht öffnen und sofort senden, Anpinnen mit Dauer.
+    /// Sticker-Fach neben den Emojis, geplante Nachricht öffnen und sofort senden, Anpinnen mit Dauer.
     func testStickersScheduledAndPin() {
         continueAfterFailure = false
         let app = launch()
         onboard(app, name: "Dominic")
-        app.buttons["chats.newGroup"].tap()
+        app.newChat("chats.newGroup")
         let name = app.textFields["group.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
@@ -167,12 +167,11 @@ final class ChatUITests: XCTestCase {
         let input = app.textViews["chat.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 10))
 
-        // Sticker-Fach aus dem Anhang-Menü.
-        app.buttons["chat.attach"].tap()
-        app.buttons["Sticker"].tap()
+        // Sticker-Fach neben den Emojis.
+        app.buttons["chat.emoji"].tap()
+        app.segmentedControls["chat.panel"].buttons["Sticker"].tap()
         XCTAssertTrue(app.staticTexts["Noch keine Sticker"].waitForExistence(timeout: 5), "Sticker-Fach fehlt")
         screenshot("sticker-fach")
-        app.buttons["Fertig"].tap()
 
         // Senden planen; die geplante Nachricht öffnen und sofort senden.
         input.tap()

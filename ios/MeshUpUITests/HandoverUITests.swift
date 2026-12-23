@@ -93,6 +93,7 @@ final class HandoverUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Einstellungen"].waitForExistence(timeout: 5))
 
         // Mit anderem Konto verknüpfen: einziges Gerät – erst mit Haken.
+        app.openSettingsPage("settings.account", title: "Konto")
         let relink = app.buttons["settings.relink"]
         for _ in 0..<6 where !relink.isHittable { app.swipeUp() }
         relink.tap()

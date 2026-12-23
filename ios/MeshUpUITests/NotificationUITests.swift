@@ -108,7 +108,8 @@ final class NotificationUITests: XCTestCase {
 
         // „Inhalt in Benachrichtigungen anzeigen“ nur mit App-Sperre.
         XCTAssertTrue(app.navigationBars["Einstellungen"].waitForExistence(timeout: 5))
-        for _ in 0..<6 where !app.switches["App-Sperre"].isHittable { app.swipeDown() }
+        app.openSettingsPage("settings.privacy", title: "Datenschutz")
+        XCTAssertTrue(app.switches["App-Sperre"].waitForExistence(timeout: 5))
         let content = app.switches["settings.appLockContent"]
         XCTAssertFalse(content.exists)
         flip(app.switches["App-Sperre"])

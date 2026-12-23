@@ -21,15 +21,16 @@ final class CallUITests: XCTestCase {
         let app = launchAndOnboard()
         XCTAssertFalse(app.buttons["chats.sos"].exists)
         app.buttons["chats.settings"].tap()
-        // Die Einstellungen sind lang: nach unten blättern, bis der Schalter geladen ist.
-        let radio = app.switches["settings.radio"]
         XCTAssertTrue(app.buttons["settings.profile"].waitForExistence(timeout: 5))
+        app.openSettingsPage("settings.chats", title: "Chats")
+        let radio = app.switches["settings.radio"]
         for _ in 0..<6 where !radio.exists || !radio.isHittable { app.swipeUp() }
         XCTAssertTrue(radio.waitForExistence(timeout: 5))
         XCTAssertEqual(radio.value as? String, "0")
         radio.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(radio.value as? String, "1")
-        app.buttons["settings.sos"].tap()
+        app.leaveSettingsPage("Chats")
+        app.openSettingsPage("settings.sos", title: "Notruf")
         let enable = app.switches["settings.sos.enabled"]
         XCTAssertTrue(enable.waitForExistence(timeout: 5))
         enable.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
@@ -62,6 +63,7 @@ final class CallUITests: XCTestCase {
 
         app.buttons["chats.settings"].tap()
         XCTAssertTrue(app.buttons["settings.profile"].waitForExistence(timeout: 5))
+        app.openSettingsPage("settings.connections", title: "Verbindungen")
         let quality = app.buttons["settings.videoQuality"]
         for _ in 0..<6 where !quality.exists || !quality.isHittable { app.swipeUp() }
         XCTAssertTrue(quality.waitForExistence(timeout: 5))
@@ -75,7 +77,8 @@ final class CallUITests: XCTestCase {
         XCTAssertTrue(footer.waitForExistence(timeout: 5))
         screenshot("videoqualitaet")
 
-        app.buttons["settings.sos"].tap()
+        app.leaveSettingsPage("Verbindungen")
+        app.openSettingsPage("settings.sos", title: "Notruf")
         let enable = app.switches["settings.sos.enabled"]
         XCTAssertTrue(enable.waitForExistence(timeout: 5))
         enable.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()

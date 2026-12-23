@@ -71,7 +71,7 @@ final class MeshUpUITests: XCTestCase {
         let app = launch()
         onboard(app, name: "Dominic")
         XCTAssertTrue(app.staticTexts["Noch keine Chats"].exists)
-        app.buttons["chats.add"].tap()
+        app.newChat("chats.myCode")
         XCTAssertTrue(app.images["QR-Code deiner Kontaktkarte"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Dominic"].exists)
         screenshot("kontaktkarte")
@@ -107,23 +107,28 @@ final class MeshUpUITests: XCTestCase {
         guard settings.exists else {
             throw XCTSkip("Einstellungen lassen sich in diesem Simulator nicht über das Zahnrad öffnen")
         }
-        let screens: [(String, String, String)] = [
-            ("settings.backup", "Chat-Backup", "backup.setPassword"),
-            ("settings.transfer", "Konto übertragen", "transfer.export"),
-            ("settings.discovery", "Kontakte finden", "discovery.discoverable"),
-            ("settings.devices", "Verknüpfte Geräte", ""),
-            ("settings.privacy", "Datenschutz", ""),
-            ("settings.storage", "Speicher verwalten", ""),
-        ]
-        for (row, title, element) in screens {
-            let link = app.buttons[row]
-            for _ in 0..<6 where !link.isHittable { app.swipeUp() }
-            link.tap()
-            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5), title)
+        screenshot("Einstellungen")
+        func check(_ row: String, _ title: String, _ element: String = "") {
+            app.openSettingsPage(row, title: title)
             if !element.isEmpty { XCTAssertTrue(app.descendants(matching: .any)[element].waitForExistence(timeout: 5), element) }
             screenshot(title)
-            app.navigationBars[title].buttons.element(boundBy: 0).tap()
+            app.leaveSettingsPage(title)
         }
+        app.openSettingsPage("settings.account", title: "Konto")
+        XCTAssertTrue(app.buttons["settings.shortId"].exists)
+        screenshot("Konto")
+        check("settings.discovery", "Kontakte finden", "discovery.discoverable")
+        check("settings.transfer", "Konto übertragen", "transfer.export")
+        check("settings.account.myCode", "Mein QR-Code", "add.shortId")
+        app.leaveSettingsPage("Konto")
+        app.openSettingsPage("settings.chats", title: "Chats")
+        check("settings.backup", "Chat-Backup", "backup.setPassword")
+        app.leaveSettingsPage("Chats")
+        check("settings.devices", "Verknüpfte Geräte")
+        check("settings.privacy", "Datenschutz")
+        check("settings.connections", "Verbindungen", "settings.nodes")
+        check("settings.storage", "Speicher verwalten")
+        check("settings.help", "Hilfe", "help.version")
     }
 
     /// Gegen die echte Android-App im Emulator (gesteuert von ios/tools/android-ui-interop.js): eigenen Schlüssel für die
@@ -148,14 +153,17 @@ final class MeshUpUITests: XCTestCase {
         onboard(app, name: "iPhone")
         // Eigenen Schlüssel für die Gegenseite ablegen (sie nimmt uns damit als Kontakt auf).
         app.buttons["chats.settings"].tap()
-        let keyText = app.staticTexts["settings.key"]
-        XCTAssertTrue(keyText.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settings.profile"].waitForExistence(timeout: 5))
+        app.openSettingsPage("settings.account", title: "Konto")
+        let keyText = app.descendants(matching: .any)["settings.key"]
+        for _ in 0..<4 where !keyText.waitForExistence(timeout: 2) { app.swipeUp() }
         let key = keyText.label.replacingOccurrences(of: " ", with: "")
         XCTAssertEqual(key.count, 64)
         try key.write(toFile: dir + "/ios-key.txt", atomically: true, encoding: .utf8)
+        app.leaveSettingsPage("Konto")
         app.buttons["Fertig"].tap()
 
-        app.buttons["chats.add"].tap()
+        app.newChat("chats.add")
         app.segmentedControls["add.mode"].buttons["Scannen"].tap()
         let field = app.textFields["add.link"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -196,7 +204,7 @@ final class MeshUpUITests: XCTestCase {
             return false
         }
         onboard(app, name: "Dominic")
-        app.buttons["chats.add"].tap()
+        app.newChat("chats.add")
         app.segmentedControls["add.mode"].buttons["Scannen"].tap()
         let field = app.textFields["add.link"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -232,7 +240,7 @@ final class MeshUpUITests: XCTestCase {
         input.typeText("Das ist eine Antwort")
         app.buttons["chat.send"].tap()
         XCTAssertTrue(app.staticTexts["Das ist eine Antwort"].waitForExistence(timeout: 5))
-        app.buttons["Mehr"].tap()
+        app.buttons["chat.attach"].tap()
         app.buttons["Umfrage"].tap()
         let question = app.textFields["Frage"]
         XCTAssertTrue(question.waitForExistence(timeout: 5))

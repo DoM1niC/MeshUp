@@ -41,7 +41,7 @@ final class ChatInputUITests: XCTestCase {
     private func addContact(_ app: XCUIApplication, name: String, keyByte: UInt8) {
         let key = Data((0..<32).map { keyByte &+ UInt8($0) }).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        app.buttons["chats.add"].tap()
+        app.newChat("chats.add")
         app.segmentedControls["add.mode"].buttons["Scannen"].tap()
         let field = app.textFields["add.link"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -89,7 +89,7 @@ final class ChatInputUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Chats"].waitForExistence(timeout: 5))
 
-        app.buttons["chats.newGroup"].tap()
+        app.newChat("chats.newGroup")
         let name = app.textFields["group.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()

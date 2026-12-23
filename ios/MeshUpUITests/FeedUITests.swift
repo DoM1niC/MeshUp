@@ -58,9 +58,7 @@ final class FeedUITests: XCTestCase {
         onboard(app, name: "Dominic")
 
         // Broadcast-Liste: Suche in den Empfängern blendet den Namen der Liste aus.
-        let newList = app.buttons["chats.newBroadcast"]
-        XCTAssertTrue(newList.waitForExistence(timeout: 5))
-        tapAnyway(newList)
+        app.newChat("chats.newBroadcast")
         XCTAssertTrue(app.navigationBars["Neue Broadcast-Liste"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.textFields["broadcast.name"].exists)
         let search = app.searchFields["Namen suchen …"]

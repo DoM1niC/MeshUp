@@ -40,7 +40,7 @@ final class ChatViewUITests: XCTestCase {
     private func addContact(_ app: XCUIApplication, name: String, keyByte: UInt8) {
         let key = Data((0..<32).map { keyByte &+ UInt8($0) }).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        app.buttons["chats.add"].tap()
+        app.newChat("chats.add")
         app.segmentedControls["add.mode"].buttons["Scannen"].tap()
         let field = app.textFields["add.link"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))

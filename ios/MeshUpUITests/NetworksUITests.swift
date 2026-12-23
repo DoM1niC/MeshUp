@@ -80,7 +80,7 @@ final class NetworksUITests: XCTestCase {
         info.tap()
         XCTAssertTrue(app.navigationBars["Gruppeninfo"].waitForExistence(timeout: 5))
         XCTAssertTrue(text(app, "3 Teilnehmer").waitForExistence(timeout: 5))
-        for id in ["net.info.media", "net.info.starred"] { XCTAssertTrue(app.buttons[id].exists) }
+        for id in ["info.media", "info.starred"] { XCTAssertTrue(app.buttons[id].exists) }
         screenshot("netz-chatinfo")
 
         // Nur Admins dürfen senden.
@@ -212,9 +212,8 @@ final class NetworksUITests: XCTestCase {
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         tapAnyway(gear)
         guard app.navigationBars["Einstellungen"].waitForExistence(timeout: 5) else { return }
-        let networks = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Verbundene Netze'")).firstMatch
-        scroll(app, to: networks)
-        networks.tap()
+        app.openSettingsPage("settings.advanced", title: "Erweitert")
+        app.buttons["settings.networks"].tap()
         let media = app.switches["networks.mediaAuto"]
         scroll(app, to: media)
         XCTAssertEqual(media.value as? String, "1")

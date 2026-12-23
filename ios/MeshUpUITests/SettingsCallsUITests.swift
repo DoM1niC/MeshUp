@@ -134,8 +134,9 @@ final class SettingsCallsUITests: XCTestCase {
         let app = launch()
         onboard(app)
         try openSettings(app)
+        app.openSettingsPage("settings.privacy", title: "Datenschutz")
         let lock = app.switches["App-Sperre"]
-        reveal(lock, in: app)
+        XCTAssertTrue(lock.waitForExistence(timeout: 5))
         let delay = app.buttons["settings.appLockAfter"]
         if isOn(lock) { flip(lock) }
         XCTAssertFalse(delay.exists, "ohne App-Sperre nichts zu wählen")
@@ -158,6 +159,8 @@ final class SettingsCallsUITests: XCTestCase {
         XCTAssertFalse(isOn(lock))
         XCTAssertTrue(delay.waitForNonExistence(timeout: 5))
 
+        app.leaveSettingsPage("Datenschutz")
+        app.openSettingsPage("settings.connections", title: "Verbindungen")
         let wifi = app.switches["settings.wifi"]
         reveal(wifi, in: app)
         XCTAssertTrue(app.staticTexts["Geräte im selben Netz finden (mDNS) und feste Adressen"].exists)

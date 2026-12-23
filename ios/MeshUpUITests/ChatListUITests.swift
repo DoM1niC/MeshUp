@@ -77,7 +77,7 @@ final class ChatListUITests: XCTestCase {
         onboard(app, name: "Dominic")
 
         // Kontakt über seine Kontaktkarte.
-        app.buttons["chats.add"].tap()
+        app.newChat("chats.add")
         app.segmentedControls["add.mode"].buttons["Scannen"].tap()
         let link = app.textFields["add.link"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))
@@ -196,7 +196,7 @@ final class ChatListUITests: XCTestCase {
         continueAfterFailure = false
         let app = launch()
         onboard(app, name: "Dominic")
-        app.buttons["chats.newGroup"].tap()
+        app.newChat("chats.newGroup")
         let name = app.textFields["group.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()

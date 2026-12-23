@@ -140,8 +140,8 @@ final class StickerUITests: XCTestCase {
     func testReorderPacksAndSend() {
         let app = launch()
         func open() {
-            app.buttons["chat.attach"].tap()
-            app.buttons["Sticker"].tap()
+            if !app.segmentedControls["chat.panel"].exists { app.buttons["chat.emoji"].tap() }
+            app.segmentedControls["chat.panel"].buttons["Sticker"].tap()
             XCTAssertTrue(app.buttons["Paket Tiere"].waitForExistence(timeout: 10))
         }
         func order() -> [String] { ["Tiere", "Zahlen"].sorted { app.buttons["Paket \($0)"].frame.minY < app.buttons["Paket \($1)"].frame.minY } }
@@ -155,7 +155,8 @@ final class StickerUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Nach vorn"].exists, "das erste Paket geht nicht weiter nach vorn")
         app.buttons["Nach hinten"].tap()
         expect("getauscht") { order() == before.reversed() }
-        app.buttons["Fertig"].tap()
+        app.buttons["chat.emoji"].tap()
+        XCTAssertTrue(app.segmentedControls["chat.panel"].waitForNonExistence(timeout: 5))
         open()
         XCTAssertEqual(order(), before.reversed(), "bleibt")
 
@@ -163,7 +164,7 @@ final class StickerUITests: XCTestCase {
         let own = any(app, "stickers.item").firstMatch
         XCTAssertTrue(own.waitForExistence(timeout: 5))
         own.tap()
-        expect("gesendet") { !app.navigationBars["Sticker"].exists && stickers.count >= 2 }
+        expect("gesendet") { stickers.count >= 2 }
     }
 
     /// Foto → „Motiv ausschneiden“: radieren, rückgängig, wiederherstellen, zuschneiden; fertigstellen, speichern, teilen, senden.

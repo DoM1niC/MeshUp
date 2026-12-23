@@ -52,7 +52,7 @@ final class GroupUITests: XCTestCase {
         let app = launch()
         onboard(app, name: "Dominic")
 
-        app.buttons["chats.newGroup"].tap()
+        app.newChat("chats.newGroup")
         let name = app.textFields["group.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
@@ -110,7 +110,7 @@ final class GroupUITests: XCTestCase {
         let app = launch()
         onboard(app, name: "Dominic")
 
-        app.buttons["chats.newGroup"].tap()
+        app.newChat("chats.newGroup")
         let link = app.textFields["group.joinLink"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         link.tap()

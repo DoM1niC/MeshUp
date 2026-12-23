@@ -96,6 +96,7 @@ final class PlaybackUITests: XCTestCase {
         let app = launch()
         onboard(app)
         try openSettings(app)
+        app.openSettingsPage("settings.chats", title: "Chats")
         let row = app.buttons["settings.mobileAuto"]
         reveal(row, in: app)
         XCTAssertTrue(row.label.contains("Fotos und GIFs, Sprach- und Videonachrichten, Audio"), row.label)
@@ -131,6 +132,7 @@ final class PlaybackUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.navigationBars["Chats"].waitForExistence(timeout: 15))
         try openSettings(app)
+        app.openSettingsPage("settings.chats", title: "Chats")
         reveal(row, in: app)
         expect("bleibt") { row.label.contains("Nichts – erst im WLAN oder per Tipp") }
         reveal(gif, in: app)
