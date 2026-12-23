@@ -39,4 +39,45 @@ public enum StoryLists {
         if networks.isEmpty { return .all }
         return filter
     }
+
+    /// Wer nach [key] in der Liste [keys] steht – dort läuft der Betrachter weiter; leer, wenn [key] fehlt.
+    public static func queueAfter(_ keys: [String], _ key: String) -> [String] {
+        keys.firstIndex(of: key).map { Array(keys[($0 + 1)...]) } ?? []
+    }
+
+    /// Wer in der Liste vor [key] steht (in Reihenfolge) – „Zurück“ auf dem ersten Status führt dorthin; leer, wenn [key] fehlt.
+    public static func queueBefore(_ keys: [String], _ key: String) -> [String] {
+        keys.firstIndex(of: key).map { Array(keys[..<$0]) } ?? []
+    }
+
+    /// Index des ersten eigenen Status, der neuer ist als [seenUpTo] – sonst 0 (alle gesehen: von vorn; OwnStorySeen).
+    public static func firstUnseen(own: [Story], seenUpTo: Int64) -> Int {
+        own.firstIndex { $0.createdAt > seenUpTo } ?? 0
+    }
+}
+
+/// Verfasser im Status-Betrachter (StoryAuthors der App): [current], die davor ([past], der letzte ist der vorige) und die danach
+/// ([next]). „Weiter“ nach dem letzten Status geht zum nächsten, „Zurück“ auf dem ersten zum vorigen – dort beim letzten Status.
+public struct StoryAuthors: Sendable, Equatable {
+    public var current: String
+    public var past: [String]
+    public var next: [String]
+
+    public init(current: String, past: [String] = [], next: [String] = []) {
+        self.current = current
+        self.past = past
+        self.next = next
+    }
+
+    /// Zum nächsten Verfasser, der noch Status hat; nil = keiner mehr (der Betrachter schließt).
+    public func forward(_ hasStories: (String) -> Bool) -> StoryAuthors? {
+        guard let i = next.firstIndex(where: hasStories) else { return nil }
+        return StoryAuthors(current: next[i], past: past + [current] + next[..<i], next: Array(next[(i + 1)...]))
+    }
+
+    /// Zum vorigen Verfasser, der noch Status hat; nil = keiner (dann beginnt der erste Status von vorn).
+    public func backward(_ hasStories: (String) -> Bool) -> StoryAuthors? {
+        guard let i = past.lastIndex(where: hasStories) else { return nil }
+        return StoryAuthors(current: past[i], past: Array(past[..<i]), next: [current] + next)
+    }
 }

@@ -88,10 +88,10 @@ struct StatusListView: View {
                         .foregroundStyle(.secondary)
                 }
                 if !recent.isEmpty {
-                    Section("Neueste Updates") { ForEach(recent) { row($0) } }
+                    Section("Neueste Updates") { ForEach(recent) { row($0, among: recent) } }
                 }
                 if !viewed.isEmpty {
-                    Section("Angesehene Updates") { ForEach(viewed) { row($0) } }
+                    Section("Angesehene Updates") { ForEach(viewed) { row($0, among: viewed) } }
                 }
                 if !muted.isEmpty {
                     Section {
@@ -108,6 +108,8 @@ struct StatusListView: View {
                 }
             }
             .navigationTitle("Status")
+            // „Gespeichert“, „Weitergeleitet“ … auch, wenn der Betrachter schon zu ist.
+            .chatNotices(bottom: 12)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showPrivacy = true } label: { Image(systemName: "lock") }
@@ -222,19 +224,24 @@ struct StatusListView: View {
 
     private var myRow: some View {
         let mine = status.mine
+        let uploading = status.uploading
         return Button {
             if mine.isEmpty { showText = true } else { status.open(author: myKey) }
         } label: {
             HStack(spacing: 12) {
-                AvatarView(key: myKey, name: AppModel.shared.myName, size: 52, ring: status.ring(for: myKey))
+                AvatarView(key: myKey, name: AppModel.shared.myName, size: 52, ring: uploading == nil ? status.ring(for: myKey) : .none)
+                    .scaleEffect(uploading == nil ? 1 : 0.84)
+                    .overlay { if let uploading { uploadRing(uploading) } }
                     .overlay(alignment: .bottomTrailing) {
-                        if mine.isEmpty {
+                        if mine.isEmpty && uploading == nil {
                             Image(systemName: "plus.circle.fill").foregroundStyle(.white, .tint).font(.title3)
                         }
                     }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Mein Status").font(.headline).foregroundStyle(.primary)
-                    if let last = mine.last {
+                    if let uploading {
+                        Text("Wird gesendet … \(Int(uploading * 100)) %").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                    } else if let last = mine.last {
                         Text(Date(timeIntervalSince1970: Double(last.createdAt) / 1000), format: .relative(presentation: .named)).font(.subheadline).foregroundStyle(.secondary)
                     } else {
                         Text("Tippen, um Status hinzuzufügen").font(.subheadline).foregroundStyle(.secondary)
@@ -245,10 +252,24 @@ struct StatusListView: View {
         .accessibilityIdentifier("status.mine")
     }
 
-    private func row(_ group: StatusModel.AuthorStories) -> some View {
-        Button { status.open(author: group.author) } label: {
+    /// Fortschritt eines eigenen Videos, das gerade umgewandelt wird, um das Profilbild.
+    private func uploadRing(_ progress: Double) -> some View {
+        ZStack {
+            Circle().stroke(Color(.systemGray5), lineWidth: 3)
+            Circle().trim(from: 0, to: max(0.02, progress))
+                .stroke(.tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.25), value: progress)
+        }
+        .padding(1.5)
+        .accessibilityHidden(true)
+    }
+
+    /// [among]: der Abschnitt – nach dem letzten Status geht es mit dem nächsten Kontakt daraus weiter (Stummgeschaltete einzeln).
+    private func row(_ group: StatusModel.AuthorStories, among: [StatusModel.AuthorStories] = []) -> some View {
+        Button { status.open(author: group.author, among: among.map(\.author)) } label: {
             HStack(spacing: 12) {
-                AvatarView(key: group.author, name: AppModel.shared.name(of: group.author), size: 52, ring: status.ring(for: group.author))
+                AvatarView(key: group.author, name: AppModel.shared.name(of: group.author), size: 52, ring: status.ring(for: group.author, list: true))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(AppModel.shared.name(of: group.author)).font(.headline).foregroundStyle(.primary)
                     Text(Date(timeIntervalSince1970: Double(group.latest) / 1000), format: .relative(presentation: .named)).font(.subheadline).foregroundStyle(.secondary)

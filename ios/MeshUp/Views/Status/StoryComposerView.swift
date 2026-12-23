@@ -116,7 +116,12 @@ struct StoryPrivacyView: View {
                 } header: {
                     Text("Wer meine Status-Updates sehen kann")
                 } footer: {
-                    Text("Änderungen gelten für neue Status-Updates.")
+                    // Im Netz gelten dessen Einstellungen – sonst dächte man, sie stünden hier.
+                    if let net = NetworksModel.shared.statusTargetName {
+                        Text("Änderungen gelten für neue Status-Updates.") + Text(verbatim: "\n") + Text("Gilt nur für MeshUp. Wer deinen Status bei \(net) sieht, bestimmt deine Status-Datenschutzeinstellung in \(net).")
+                    } else {
+                        Text("Änderungen gelten für neue Status-Updates.")
+                    }
                 }
                 if privacy.mode != .contacts {
                     Section("Kontakte auswählen") {
@@ -136,9 +141,14 @@ struct StoryPrivacyView: View {
                     }
                 }
                 Section {
-                    Toggle("Speichern und Weiterleiten erlauben", isOn: $privacy.allowSave)
+                    Toggle(isOn: $privacy.allowSave) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Speichern und Weiterleiten erlauben")
+                            Text("Kontakte können deine Status speichern und als Foto bzw. Video in Chats weiterleiten").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                 } footer: {
-                    Text("Gilt für neue Status-Updates. Bildschirmfotos lassen sich nicht verhindern.")
+                    Text("Gilt für neue Status-Updates. Bildschirmfotos lassen sich nicht verhindern, und bei WhatsApp und anderen Netzen gelten deren Regeln.")
                 }
             }
             .navigationTitle("Status-Datenschutz")

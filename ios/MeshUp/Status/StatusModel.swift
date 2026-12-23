@@ -12,6 +12,14 @@ final class StatusModel {
     private(set) var stories: [Story] = []
     private(set) var muted: Set<String> = []
     private(set) var privacy = StoryPrivacySettings()
+    /// Verfasser, deren Status in die Liste gehören: gespeicherte Kontakte und Kontakte in anderen Netzen.
+    private var visible: Set<String> = []
+    /// Zählt jede Aktualisierung – der Betrachter lädt daran Aufrufe und Likes nach.
+    private(set) var revision = 0
+    /// Eigene Videos, die gerade umgewandelt werden (0…1 je Video).
+    private var uploads: [UUID: Double] = [:]
+    /// „Wird gesendet … 40 %“ (StoryRepository.uploading); nil = nichts unterwegs.
+    var uploading: Double? { uploads.values.min() }
     /// Gerade offener Betrachter (Verfasser und erster Status) – Status-Liste, Kontaktinfo und geteilte Status öffnen ihn.
     var viewer: ViewerTarget?
     /// Gewählter Reiter der App – „Chat öffnen“ im Betrachter wechselt zu den Chats.
@@ -24,6 +32,9 @@ final class StatusModel {
     struct ViewerTarget: Identifiable, Equatable {
         let author: String
         let start: String?
+        /// Wer in der Liste danach bzw. davor steht – dorthin läuft der Betrachter weiter (StoryLists.queueAfter/queueBefore).
+        var next: [String] = []
+        var past: [String] = []
         var id: String { author + (start ?? "") }
     }
 
@@ -41,9 +52,14 @@ final class StatusModel {
 
     func refresh() async {
         guard let m = messenger else { return }
-        stories = await m.stories()
-        muted = await m.mutedStoryAuthors()
+        let authors = await m.visibleStoryAuthors()
+        let list = await m.stories()
+        let quiet = await m.mutedStoryAuthors()
         privacy = await m.storyPrivacy
+        visible = authors
+        stories = list
+        muted = quiet
+        revision += 1
     }
 
     // ---------------------------------------------------------------- Listen
@@ -52,19 +68,20 @@ final class StatusModel {
 
     /// Status der Kontakte je Verfasser, neueste zuerst.
     var others: [AuthorStories] {
-        Dictionary(grouping: stories.filter { $0.author != myKey }, by: \.author)
+        Dictionary(grouping: stories.filter { $0.author != myKey && visible.contains($0.author) }, by: \.author)
             .map { AuthorStories(author: $0.key, stories: $0.value.sorted { $0.createdAt < $1.createdAt }) }
             .sorted { $0.latest > $1.latest }
     }
 
     func stories(of author: String) -> [Story] { stories.filter { $0.author == author }.sorted { $0.createdAt < $1.createdAt } }
 
-    /// Ring um das Profilbild: neue Status farbig, angesehene grau.
-    func ring(for author: String) -> AvatarView.StoryRing {
-        let list = stories.filter { $0.author == author }
-        if list.isEmpty { return .none }
-        if author == myKey { return .seen }
-        return list.allSatisfy(\.viewed) ? .seen : .unseen
+    /// Ring um das Profilbild: ein Bogen je Status, neue farbig, angesehene grau (StoryLists.rings) – nur gespeicherte Kontakte.
+    /// Stummgeschaltete bekommen außerhalb der Statusliste ([list]) keinen: Er machte wieder auf sie aufmerksam.
+    func ring(for author: String, list: Bool = false) -> AvatarView.StoryRing {
+        let own = author == myKey
+        guard own || (visible.contains(author) && (list || !muted.contains(author))) else { return .none }
+        let current = stories(of: author)
+        return current.isEmpty ? .none : .stories(current.map(\.viewed), own: own)
     }
 
     /// Geteilter Status hier – unter seiner ID oder als „ID~Absender8“ (SharedStories.resolve); nil = nicht verfügbar.
@@ -77,9 +94,10 @@ final class StatusModel {
         stories.first { $0.author == author && ($0.id == id || $0.originalId == id) }
     }
 
-    func open(author: String, start: String? = nil) {
+    /// [among]: die Liste, aus der heraus geöffnet wird – danach geht es mit dem nächsten daraus weiter.
+    func open(author: String, start: String? = nil, among: [String] = []) {
         guard !stories(of: author).isEmpty else { return }
-        viewer = ViewerTarget(author: author, start: start)
+        viewer = ViewerTarget(author: author, start: start, next: StoryLists.queueAfter(among, author), past: StoryLists.queueBefore(among, author))
     }
 
     // ---------------------------------------------------------------- Aktionen
@@ -97,6 +115,32 @@ final class StatusModel {
         let id = try await m.postStory(draft)
         // „Auch als WhatsApp-Status“ (Networks/): danach, ohne darauf zu warten.
         if alsoNet { Task { await NetworksModel.shared.postStory(id) } }
+        await refresh()
+    }
+
+    /// Aus dem Editor. Ein Video wird erst umgewandelt – das dauert: im Hintergrund, mit Fortschritt an „Mein Status“ ([uploading]); der
+    /// Editor schließt gleich. Fotos gehen sofort hinaus, Fehler zeigt dann noch der Editor.
+    func post(_ out: StoryEditorOutput) async throws {
+        guard let m = messenger else { return }
+        guard case .video = out.media else { return try await post(out, with: m, progress: nil) }
+        let upload = UUID()
+        uploads[upload] = 0
+        Task {
+            do {
+                try await post(out, with: m) { p in
+                    Task { @MainActor in if StatusModel.shared.uploads[upload] != nil { StatusModel.shared.uploads[upload] = min(1, max(0, p)) } }
+                }
+            } catch {
+                ChatManage.shared.show(String(localized: "Status konnte nicht gesendet werden"))
+            }
+            uploads[upload] = nil
+        }
+    }
+
+    private func post(_ out: StoryEditorOutput, with m: Messenger, progress: (@Sendable (Double) -> Void)?) async throws {
+        let id = try await StoryEditorPost.post(out, with: m, progress: progress)
+        // „Auch als WhatsApp-Status“ (Networks/): danach, ohne darauf zu warten.
+        if out.alsoNet { Task { await NetworksModel.shared.postStory(id) } }
         await refresh()
     }
 
@@ -120,6 +164,9 @@ final class StatusModel {
     }
 
     func liked(_ id: String) async -> Bool { await messenger?.storyLiked(id) ?? false }
+
+    /// Eigener, im Netz geposteter Status: über welche eigene Nummer („…2414“) – nur bei mehreren Logins des Netzes.
+    func netAccount(_ id: String) async -> String? { await messenger?.netStoryAccount(id) }
 
     func setLiked(_ id: String, _ liked: Bool) async { await messenger?.setStoryLiked(id, liked) }
 

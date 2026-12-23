@@ -126,6 +126,13 @@ public enum StoryContrast {
         }
         return 0.2126 * channel((argb >> 16) & 0xFF) + 0.7152 * channel((argb >> 8) & 0xFF) + 0.0722 * channel(argb & 0xFF)
     }
+
+    /// Ab dieser Leuchtdichte gilt ein Hintergrund als hell: Schrift und Symbole darauf werden dunkel. Alle Farben des Status-Editors
+    /// liegen weit darunter; Weiß, Gelb, Hellgrau und Pastell, wie sie aus WhatsApp kommen, darüber.
+    public static let lightLuminance = 0.45
+
+    /// Heller Hintergrund eines Textstatus (ARGB mit Vorzeichen wie in [Story.background])?
+    public static func isLight(_ argb: Int) -> Bool { luminance(UInt32(truncatingIfNeeded: argb)) >= lightLuminance }
 }
 
 /// Regeln und Maße der Hervorhebung (StoryHighlight). Alle Maße hängen nur an der Schriftgröße und an Grundlinie und Rändern der

@@ -64,4 +64,16 @@ extension Messenger {
         guard let f = store.story(id)?.file else { return nil }
         return await files.progress(f.fileId.hex)
     }
+
+    /// Datei eines Status jetzt laden – etwa ein Video „auf Abruf“ aus einem Netz, das gespeichert oder weitergeleitet werden soll.
+    public func loadStoryFile(_ id: String) async {
+        guard let f = store.story(id)?.file else { return }
+        await files.startDownload(f.fileId.hex)
+    }
+
+    /// Verfasser, deren Status in die Liste gehören (StoryLists.visibleAuthor): gespeicherte Kontakte und Kontakte in anderen Netzen.
+    public func visibleStoryAuthors() -> Set<String> {
+        let saved = Set(store.contacts().filter { $0.saved && !$0.blocked }.map(\.key))
+        return Set(store.stories().map(\.author).filter { saved.contains($0) || $0.isNetChat })
+    }
 }

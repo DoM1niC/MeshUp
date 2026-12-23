@@ -90,6 +90,9 @@ final class StatusUITests: XCTestCase {
         let mine = app.buttons["status.mine"]
         XCTAssertTrue(mine.waitForExistence(timeout: timeout))
         waitFor("label CONTAINS %@", "Mein Status", on: mine, timeout: timeout)
+        // Ein Video wird erst im Hintergrund umgewandelt („Wird gesendet … 40 %“).
+        waitFor("NOT (label CONTAINS %@)", "Wird gesendet", on: mine, timeout: timeout)
+        waitFor("NOT (label CONTAINS %@)", "Tippen, um", on: mine, timeout: timeout)
         mine.tap()
         XCTAssertTrue(app.buttons["story.close"].waitForExistence(timeout: 10), "Viewer ging nicht auf")
     }

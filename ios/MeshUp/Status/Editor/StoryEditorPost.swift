@@ -21,8 +21,8 @@ struct StoryEditorOutput: @unchecked Sendable {
 /// Posten aus dem Editor – in der App und in der Teilen-Erweiterung „Als Status teilen“ gleich (StoryRepository.postImage bzw.
 /// postVideo der App): Foto wie MediaFiles.encodeStory, Video auf 720p mit eingebrannten Ebenen, Linkvorschau zur Bildunterschrift.
 enum StoryEditorPost {
-    /// Postet [out] als eigenen Status; liefert seine ID.
-    static func post(_ out: StoryEditorOutput, with m: Messenger) async throws -> String {
+    /// Postet [out] als eigenen Status; liefert seine ID. [progress]: 0…1 beim Umwandeln eines Videos.
+    static func post(_ out: StoryEditorOutput, with m: Messenger, progress: (@Sendable (Double) -> Void)? = nil) async throws -> String {
         let shown = out.caption.trimmingCharacters(in: .whitespacesAndNewlines)
         let caption = shown.isEmpty ? nil : out.caption
         let link = shown.isEmpty ? nil : await LinkPreviews.fetch(for: shown)
@@ -36,7 +36,7 @@ enum StoryEditorPost {
             draft.mentions = out.mentions
             return try await m.postStory(draft)
         case .video(let url, let clip, let overlay):
-            let file = try await prepareVideo(url, clip: clip, overlay: overlay.map(Overlay.init))
+            let file = try await prepareVideo(url, clip: clip, overlay: overlay.map(Overlay.init), progress: progress)
             var draft = StoryDraft.video(file.url, mime: file.mime, width: file.width, height: file.height, durationMs: file.durationMs,
                                          thumbnail: file.thumbnail, caption: caption)
             draft.link = link
@@ -93,13 +93,14 @@ enum StoryEditorPost {
 
     /// Ohne Ebenen und Ausschnitt wie bisher (720p); sonst erst ausschneiden und die Ebenen einbrennen (StoryRepository.postVideo:
     /// das Overlay beim Umwandeln), danach nur noch Maße und Vorschaubild.
-    static func prepareVideo(_ url: URL, clip: ClosedRange<Double>?, overlay: Overlay?) async throws -> FileDraft {
-        guard overlay != nil || clip != nil else { return try await VideoEncoder.prepare(url, level: .medium) }
-        let out = try await BackgroundTime.run("Video umwandeln") { try await export(url, clip: clip, overlay: overlay) }
+    static func prepareVideo(_ url: URL, clip: ClosedRange<Double>?, overlay: Overlay?,
+                             progress: (@Sendable (Double) -> Void)? = nil) async throws -> FileDraft {
+        guard overlay != nil || clip != nil else { return try await VideoEncoder.prepare(url, level: .medium, progress: progress) }
+        let out = try await BackgroundTime.run("Video umwandeln") { try await export(url, clip: clip, overlay: overlay, progress: progress) }
         return try await VideoEncoder.prepare(out, level: .original)
     }
 
-    private static func export(_ url: URL, clip: ClosedRange<Double>?, overlay: Overlay?) async throws -> URL {
+    private static func export(_ url: URL, clip: ClosedRange<Double>?, overlay: Overlay?, progress: (@Sendable (Double) -> Void)?) async throws -> URL {
         let failed = MediaError(String(localized: "Video lässt sich nicht umwandeln"))
         let asset = AVURLAsset(url: url)
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720) else { throw failed }
@@ -120,14 +121,7 @@ enum StoryEditorPost {
             }
         }
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("status-\(UUID().uuidString).mp4")
-        if #available(iOS 18, *) {
-            do { try await session.export(to: out, as: .mp4) } catch { throw failed }
-        } else {
-            session.outputURL = out
-            session.outputFileType = .mp4
-            await session.export()
-            guard session.status == .completed else { throw session.error ?? failed }
-        }
+        do { try await VideoEncoder.run(session, to: out, progress: progress) } catch { throw failed }
         return out
     }
 

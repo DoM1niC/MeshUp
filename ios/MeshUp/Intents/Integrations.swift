@@ -94,11 +94,8 @@ final class Integrations {
             var item = WidgetSnapshot.Chat(id: key, title: c.group?.name ?? c.contact.displayName, group: c.group != nil,
                                            time: c.last?.receivedAt ?? 0, unread: c.unread, pinned: c.settings.pinned)
             if c.group == nil {
-                switch StatusModel.shared.ring(for: key) {
-                case .unseen: item.ring = 1
-                case .seen: item.ring = 2
-                case .none: item.ring = 0
-                }
+                let ring = StatusModel.shared.ring(for: key)
+                item.ring = ring == .none ? 0 : ring.unseen ? 1 : 2
             }
             if show { item.preview = Integrations.preview(c) }
             // Netz-Chats: „über WhatsApp“ neben dem Namen, Gruppen des Netzes wie Gruppen.

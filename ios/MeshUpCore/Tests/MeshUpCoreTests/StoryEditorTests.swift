@@ -383,6 +383,57 @@ final class StoryEditorTests: XCTestCase {
         XCTAssertEqual(StoryLists.valid(.meshup, networks: []), .all)
     }
 
+    // ---------------------------------------------------------------- Betrachter: Reihenfolge, helle Gründe, eigene Nummer
+
+    /// „Weiter“ nach dem letzten Status geht zum nächsten Verfasser, „Zurück“ zum vorigen – wer keine mehr hat, fällt weg.
+    func testViewerRunsThroughTheAuthors() throws {
+        let keys = ["a", "b", "c", "d"]
+        XCTAssertEqual(StoryLists.queueAfter(keys, "b"), ["c", "d"])
+        XCTAssertEqual(StoryLists.queueBefore(keys, "b"), ["a"])
+        XCTAssertEqual(StoryLists.queueAfter(keys, "x"), [])
+        XCTAssertEqual(StoryLists.queueBefore(keys, "a"), [])
+
+        let start = StoryAuthors(current: "b", past: ["a"], next: ["c", "d"])
+        let all: (String) -> Bool = { _ in true }
+        XCTAssertEqual(start.forward(all), StoryAuthors(current: "c", past: ["a", "b"], next: ["d"]))
+        XCTAssertEqual(start.forward { $0 != "c" }, StoryAuthors(current: "d", past: ["a", "b", "c"], next: []))
+        XCTAssertNil(StoryAuthors(current: "d", past: keys, next: []).forward(all))
+        XCTAssertEqual(start.backward(all), StoryAuthors(current: "a", past: [], next: ["b", "c", "d"]))
+        XCTAssertNil(start.backward { _ in false })
+        let back = try XCTUnwrap(StoryAuthors(current: "c", past: ["a", "b"], next: ["d"]).backward { $0 == "a" })
+        XCTAssertEqual(back, StoryAuthors(current: "a", past: [], next: ["c", "d"]))
+    }
+
+    func testOwnStoriesStartAtTheFirstNewOne() {
+        func story(_ at: Int64) -> Story { Story(id: "s\(at)", author: "me", kind: StoryKind.text, createdAt: at, sentAt: at, expiresAt: at + 100) }
+        let own = [story(10), story(20), story(30)]
+        XCTAssertEqual(StoryLists.firstUnseen(own: own, seenUpTo: 0), 0)
+        XCTAssertEqual(StoryLists.firstUnseen(own: own, seenUpTo: 20), 2)
+        XCTAssertEqual(StoryLists.firstUnseen(own: own, seenUpTo: 30), 0)
+    }
+
+    /// Farben des Editors behalten weiße Schrift, helle Gründe aus WhatsApp bekommen dunkle.
+    func testLightBackgroundsGetDarkControls() {
+        for c in StoryRules.backgrounds { XCTAssertFalse(StoryContrast.isLight(c), String(c, radix: 16)) }
+        XCTAssertTrue(StoryContrast.isLight(Int(Int32(bitPattern: 0xFFFF_FFFF))))
+        XCTAssertTrue(StoryContrast.isLight(Int(Int32(bitPattern: 0xFFFF_EB3B))))
+        XCTAssertFalse(StoryContrast.isLight(Int(Int32(bitPattern: 0xFF00_0000))))
+    }
+
+    func testLoginLabelOnlyForSeveralLogins() {
+        func login(_ id: String, phone: String? = nil, name: String? = nil, network: String = "whatsapp") -> NetLogin {
+            NetLogin(bridge: "b", login: id, network: network, remoteName: name, phone: phone, state: "CONNECTED", updatedAt: 0)
+        }
+        let one = login("4917011112414", phone: "+49 170 1111 2414")
+        let two = login("4917022223535")
+        XCTAssertNil(NetLoginLabel.label(one.login, network: "whatsapp", logins: [one]))
+        XCTAssertNil(NetLoginLabel.label(one.login, network: "whatsapp", logins: [one, login("x", network: "signal")]))
+        XCTAssertNil(NetLoginLabel.label(nil, network: "whatsapp", logins: [one, two]))
+        XCTAssertEqual(NetLoginLabel.label(one.login, network: "whatsapp", logins: [one, two]), "…\u{2060}2414")
+        XCTAssertEqual(NetLoginLabel.label(two.login, network: "whatsapp", logins: [one, two]), "…\u{2060}3535")
+        XCTAssertEqual(NetLoginLabel.label("abc", network: "signal", logins: [login("abc", name: "Privat", network: "signal"), login("d", network: "signal")]), "Privat")
+    }
+
     // ---------------------------------------------------------------- Erwähnungen
 
     func testMentionDisplayCasesLikeTheApp() throws {

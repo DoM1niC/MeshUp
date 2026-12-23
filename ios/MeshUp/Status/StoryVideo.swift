@@ -1,6 +1,5 @@
 import AVKit
 import MeshUpCore
-import Photos
 import SwiftUI
 
 /// Videostatus abspielen (StoryViewerScreen der App): spielt gleich beim Öffnen, auch während die Datei noch lädt (kleine laden schon
@@ -13,7 +12,8 @@ struct StoryVideoView: View {
     let ended: () -> Void
     @State private var fileProgress: FileProgress?
     @State private var player: FilePlayer?
-    @AppStorage("status.videoMuted") private var muted = false
+    /// Ton aus/an schaltet der Kopf des Betrachters ([StorySoundButton]) – gilt für alle folgenden.
+    @AppStorage(StorySoundButton.key) private var muted = false
 
     /// Bis zum ersten Bild bleibt das Vorschaubild darunter zu sehen.
     private var started: Bool { (player?.duration ?? 0) > 0 }
@@ -39,16 +39,9 @@ struct StoryVideoView: View {
                 .accessibilityIdentifier("story.video.loading")
             }
         }
-        .overlay(alignment: .topTrailing) {
-            Button { muted.toggle(); player?.player.isMuted = muted } label: {
-                Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.title3).foregroundStyle(.white).padding(10)
-            }
-            .padding(.top, 70)
-            .accessibilityLabel(muted ? "Ton an" : "Ton aus")
-            .accessibilityIdentifier("story.sound")
-        }
         .accessibilityIdentifier("story.video")
         .task(id: story.id) { await load() }
+        .onChange(of: muted) { _, m in player?.player.isMuted = m }
         .onChange(of: paused) { _, p in if p { player?.pause() } else { player?.play() } }
         .onChange(of: player?.position) { _, at in
             guard let at, let player else { return }
@@ -94,14 +87,18 @@ struct StoryVideoView: View {
         player?.close()
         player = nil
     }
+}
 
-    /// Video in der Mediathek sichern.
-    static func save(_ story: Story) async -> Bool {
-        guard let url = await AppModel.shared.messenger?.storyVideoURL(story.id) else { return false }
-        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard status == .authorized || status == .limited else { return false }
-        return (try? await PHPhotoLibrary.shared().performChanges {
-            PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: url, options: nil)
-        }) != nil
+/// Ton der Videostatus aus bzw. an.
+struct StorySoundButton: View {
+    static let key = "status.videoMuted"
+    @AppStorage(StorySoundButton.key) private var muted = false
+
+    var body: some View {
+        Button { muted.toggle() } label: {
+            Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill").contentTransition(.symbolEffect(.replace))
+        }
+        .accessibilityLabel(muted ? "Ton an" : "Ton aus")
+        .accessibilityIdentifier("story.sound")
     }
 }

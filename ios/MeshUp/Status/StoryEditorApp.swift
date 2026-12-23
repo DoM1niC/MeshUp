@@ -31,13 +31,7 @@ extension StoryEditorContext {
             privacySheet: { AnyView(StoryPrivacyView()) },
             trimSheet: { url, range, done in AnyView(VideoTrimView(url: url, range: range, done: done)) },
             avatar: { key, name in AnyView(AvatarView(key: key, name: name, size: 36)) },
-            post: { out in
-                guard let m = AppModel.shared.messenger else { return }
-                let id = try await StoryEditorPost.post(out, with: m)
-                // „Auch als WhatsApp-Status“ (Networks/): danach, ohne darauf zu warten.
-                if out.alsoNet { Task { await NetworksModel.shared.postStory(id) } }
-                await StatusModel.shared.refresh()
-            }
+            post: { try await StatusModel.shared.post($0) }
         )
     }
 }

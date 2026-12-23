@@ -473,9 +473,7 @@ extension Messenger {
         let name = b.network(network)?.displayName.nilIfEmpty ?? network.capitalized
         let own = store.netLogins(b.key).filter { $0.network == network }
         var target = name
-        if own.count > 1, let login, let l = own.first(where: { $0.login == login }) {
-            target += " (\(l.phone?.nilIfEmpty.map { "…" + $0.suffix(4) } ?? l.remoteName?.nilIfEmpty ?? "…" + login.suffix(4)))"
-        }
+        if let label = NetLoginLabel.label(login, network: network, logins: own) { target += " (\(label))" }
         net.statusProblems.append(NetStatusProblem(id: UUID().uuidString, target: target, delete: delete, error: error))
         if net.statusProblems.count > 8 { net.statusProblems.removeFirst(net.statusProblems.count - 8) }
         emit(.changed(chat: nil))

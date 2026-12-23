@@ -340,3 +340,31 @@ public enum NetGroupInvites {
         return nil
     }
 }
+
+/// Kurzname eines Logins (NetChatState.loginLabel der App), wenn es im selben Netz derselben Bridge mehrere gibt, etwa für „In
+/// WhatsApp gepostet · …2414“: die letzten Ziffern der Nummer (Kennung, sonst Login-ID wie bei WhatsApp), ohne Ziffern der Name.
+public enum NetLoginLabel {
+    /// So viele Ziffern – genug, um zwei eigene Nummern auseinanderzuhalten.
+    static let digits = 4
+    /// Auslassung und Wortverbinder (U+2060), damit „…2414“ nicht nach dem „…“ umbricht.
+    static let prefix = "…\u{2060}"
+
+    /// nil, wenn es nur einen Login gibt (dann braucht es keine Unterscheidung) bzw. der Login unbekannt ist.
+    public static func label(_ login: String?, network: String?, logins: [NetLogin]) -> String? {
+        guard let login, !login.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        let same = logins.filter { network == nil || $0.network == network }
+        guard same.count >= 2 else { return nil }
+        let l = same.first { $0.login == login }
+        let number = [l?.phone, login, l?.remoteName].compactMap { $0?.filter { ("0"..."9").contains($0) } }.first { $0.count >= digits }
+        if let number { return prefix + number.suffix(digits) }
+        return l?.remoteName.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? login
+    }
+}
+
+extension Messenger {
+    /// Eigener, im Netz geposteter Status: über welche eigene Nummer – nur bei mehreren Logins des Netzes, sonst nil.
+    public func netStoryAccount(_ id: String) -> String? {
+        guard let link = store.netStory(id), let chat = store.netChat(link.chat) else { return nil }
+        return NetLoginLabel.label(chat.login, network: link.network, logins: store.netLogins(link.bridge))
+    }
+}

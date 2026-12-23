@@ -11,7 +11,14 @@ extension Color {
     }
 }
 
-/// Textstatus wie TextStoryLayout der App: weißer Text mittig auf dem Hintergrund, Größe nach Länge (bis 40 Zeichen 38 pt, bis 120
+extension Color {
+    /// Schrift und Symbole auf einem Textstatus (StoryContrast.textColor): weiß, auf hellem Grund (etwa Gelb aus WhatsApp) dunkel.
+    static func storyInk(on background: Int) -> Color {
+        StoryContrast.isLight(background) ? Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1C / 255) : .white
+    }
+}
+
+/// Textstatus wie TextStoryLayout der App: Text (weiß, auf Hellem dunkel) mittig auf dem Hintergrund, Größe nach Länge (bis 40 Zeichen 38 pt, bis 120
 /// 30, bis 300 24, sonst 19) mal der gewählten Größe, dann kleiner, bis er passt. [compact] = kleine Vorschau.
 struct TextStoryView: View {
     let text: String
@@ -30,8 +37,8 @@ struct TextStoryView: View {
             }
                 .font(TextStoryView.font(font, size: size))
                 .lineSpacing(size * 0.2)
-                .foregroundStyle(.white)
-                .tint(.white)
+                .foregroundStyle(Color.storyInk(on: background))
+                .tint(Color.storyInk(on: background))
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.2)
                 .padding(.horizontal, compact ? 6 : 32)

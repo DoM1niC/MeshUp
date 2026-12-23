@@ -85,13 +85,16 @@ struct PickedMovie: Transferable {
 /// Videonotiz: quadratisch 480 × 480, höchstens 60 s.
 enum VideoEncoder {
     /// Umwandeln läuft weiter, wenn man die App kurz verlässt (iOS gibt dafür begrenzt Zeit, meist etwa 30 s).
-    static func prepare(_ source: URL, level: PhotoQuality.Level, caption: String = "", videoNote: Bool = false) async throws -> FileDraft {
+    /// [progress]: 0…1, solange umgewandelt wird.
+    static func prepare(_ source: URL, level: PhotoQuality.Level, caption: String = "", videoNote: Bool = false,
+                        progress: (@Sendable (Double) -> Void)? = nil) async throws -> FileDraft {
         try await BackgroundTime.run("Video umwandeln") {
-            try await prepareNow(source, level: level, caption: caption, videoNote: videoNote)
+            try await prepareNow(source, level: level, caption: caption, videoNote: videoNote, progress: progress)
         }
     }
 
-    private static func prepareNow(_ source: URL, level: PhotoQuality.Level, caption: String, videoNote: Bool) async throws -> FileDraft {
+    private static func prepareNow(_ source: URL, level: PhotoQuality.Level, caption: String, videoNote: Bool,
+                                   progress: (@Sendable (Double) -> Void)?) async throws -> FileDraft {
         let asset = AVURLAsset(url: source)
         let duration = try await asset.load(.duration)
         let durationMs = Int(duration.seconds * 1000)
@@ -105,7 +108,7 @@ enum VideoEncoder {
         let base = (source.deletingPathExtension().lastPathComponent.hasPrefix("pick-") ? "video" : source.deletingPathExtension().lastPathComponent)
         if videoNote {
             guard durationMs <= 60_000 else { throw MediaError(String(localized: "Videonotizen sind höchstens eine Minute lang")) }
-            let out = try await export(asset, preset: AVAssetExportPreset960x540, square: (track, natural, transform))
+            let out = try await export(asset, preset: AVAssetExportPreset960x540, square: (track, natural, transform), progress: progress)
             return FileDraft(url: out, name: "videonotiz.mp4", mime: "video/mp4", caption: "", thumbnail: thumb, width: 480, height: 480,
                              durationMs: durationMs, videoNote: true)
         }
@@ -122,7 +125,7 @@ enum VideoEncoder {
         case .high: (preset, shortSide) = (AVAssetExportPreset1920x1080, 1080)
         default: (preset, shortSide) = (AVAssetExportPreset1280x720, 720)
         }
-        let out = try await export(asset, preset: preset, square: nil)
+        let out = try await export(asset, preset: preset, square: nil, progress: progress)
         let short = CGFloat(min(width, height))
         if short > shortSide {
             let scale = shortSide / short
@@ -141,7 +144,31 @@ enum VideoEncoder {
         return PhotoQuality.thumbnail(UIImage(cgImage: image))
     }
 
-    private static func export(_ asset: AVAsset, preset: String, square: (AVAssetTrack, CGSize, CGAffineTransform)?) async throws -> URL {
+    /// Umwandeln nach [out] (MP4) und den Fortschritt melden.
+    static func run(_ session: AVAssetExportSession, to out: URL, progress: (@Sendable (Double) -> Void)?) async throws {
+        if #available(iOS 18, *) {
+            let watch = progress.map { report in
+                let states = session.states(updateInterval: 0.25)
+                return Task { for await s in states { if case .exporting(let p) = s { report(p.fractionCompleted) } } }
+            }
+            defer { watch?.cancel() }
+            try await session.export(to: out, as: .mp4)
+        } else {
+            session.outputURL = out
+            session.outputFileType = .mp4
+            // Bis iOS 17 nur abfragbar; die Sitzung ist dafür gedacht, während sie läuft gelesen zu werden.
+            nonisolated(unsafe) let running = session
+            let watch = progress.map { report in
+                Task { while !Task.isCancelled { report(Double(running.progress)); try? await Task.sleep(for: .milliseconds(250)) } }
+            }
+            defer { watch?.cancel() }
+            await session.export()
+            guard session.status == .completed else { throw session.error ?? MediaError(String(localized: "Video lässt sich nicht umwandeln")) }
+        }
+    }
+
+    private static func export(_ asset: AVAsset, preset: String, square: (AVAssetTrack, CGSize, CGAffineTransform)?,
+                               progress: (@Sendable (Double) -> Void)?) async throws -> URL {
         guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { throw MediaError(String(localized: "Video lässt sich nicht umwandeln")) }
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("video-\(UUID().uuidString).mp4")
         session.shouldOptimizeForNetworkUse = true
@@ -164,14 +191,7 @@ enum VideoEncoder {
             composition.instructions = [instruction]
             session.videoComposition = composition
         }
-        if #available(iOS 18, *) {
-            try await session.export(to: out, as: .mp4)
-        } else {
-            session.outputURL = out
-            session.outputFileType = .mp4
-            await session.export()
-            guard session.status == .completed else { throw session.error ?? MediaError(String(localized: "Video lässt sich nicht umwandeln")) }
-        }
+        try await run(session, to: out, progress: progress)
         return out
     }
 }
