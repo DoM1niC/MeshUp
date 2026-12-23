@@ -270,7 +270,8 @@ extension Store {
             try db.execute("DELETE FROM net_members WHERE chat = ?", [.text(id)])
             try db.execute("DELETE FROM net_read_marks WHERE chat = ?", [.text(id)])
         }
-        let ids = messages(chat: id).map(\.id)
+        // Der ganze Verlauf, auch Abgelaufenes – nicht nur, was der Chat gerade geladen hätte.
+        let ids = ((try? db.query("SELECT id FROM messages WHERE chat = ?", [.text(id)])) ?? []).compactMap { $0.text("id") }
         if !ids.isEmpty { removeMessages(chat: id, ids: ids) }
     }
 
@@ -363,7 +364,8 @@ extension Store {
 
     /// Neueste fremde Nachricht im Chat (für NetRead).
     func newestIncoming(chat: String) -> ChatMessage? {
-        messages(chat: chat).last { !$0.outgoing && $0.kind != .system }
+        (try? db.query("SELECT id FROM messages WHERE chat = ? AND outgoing = 0 AND kind != 1 ORDER BY received_at DESC, rowid DESC LIMIT 1", [.text(chat)]))?
+            .first.flatMap { message($0.text("id") ?? "", chat: chat) }
     }
 
     /// Zusammenfassungen der Netz-Chats für die Chatliste (wie groupSummaries): Attrappe als Kontakt mit x:-ID und Titel.

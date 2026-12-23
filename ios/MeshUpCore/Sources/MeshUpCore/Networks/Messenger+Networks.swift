@@ -114,7 +114,7 @@ extension Messenger {
         guard let c = store.netChat(chat) else { return [:] }
         var out = [String: String]()
         for m in c.members where !m.name.isEmpty { out[m.key] = m.name }
-        for key in Set(store.messages(chat: chat).compactMap(\.sender)) where out[key] == nil {
+        for key in store.senders(chat: chat) where out[key] == nil {
             if let name = store.netGhost(key)?.name, !name.isEmpty { out[key] = name }
         }
         return out

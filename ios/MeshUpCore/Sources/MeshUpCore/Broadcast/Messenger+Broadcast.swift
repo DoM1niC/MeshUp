@@ -75,10 +75,10 @@ extension Messenger {
 
     /// Verlauf einer Liste: die Originale mit dem Sammelstatus ihrer Kopien; abgespielt bzw. geöffnet, wenn es alle Kopien sind
     /// (refreshBroadcastOpened der App).
-    func broadcastMessages(_ list: String) -> [ChatMessage] {
+    func broadcastMessages(_ list: String, limit: Int = 500) -> [ChatMessage] {
         let statuses = store.broadcastStatuses(list: list)
         let opened = store.broadcastOpened(list: list)
-        return store.messages(chat: list).map { m in
+        return store.messages(chat: list, limit: limit).map { m in
             var m = m
             if m.outgoing, m.kind == .text, let s = statuses[m.id] { m.status = s }
             if opened.contains(m.id) { m.media?.opened = true }

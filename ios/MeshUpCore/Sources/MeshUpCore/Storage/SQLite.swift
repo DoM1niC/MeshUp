@@ -2,7 +2,7 @@ import Foundation
 import SQLite3
 
 /// Schlanker Zugriff auf SQLite (im System enthalten) – genug für Kontakte, Nachrichten und Umschläge. Thread-sicher über eine
-/// Sperre; Anweisungen werden je Aufruf vorbereitet (die Mengen im MVP sind klein).
+/// Sperre; vorbereitete Anweisungen bleiben für den nächsten Aufruf liegen (statements).
 final class SQLiteDatabase: @unchecked Sendable {
     enum Value: Equatable {
         case int(Int64)
@@ -11,26 +11,28 @@ final class SQLiteDatabase: @unchecked Sendable {
         case null
     }
 
+    /// Eine Zeile; die Spaltennamen teilen sich alle Zeilen einer Abfrage (ein Verlauf hat Hunderte Zeilen mit Dutzenden Spalten).
     struct Row {
-        fileprivate let values: [String: Value]
+        fileprivate let columns: [String: Int]
+        fileprivate let values: [Value]
+
+        /// Der Wert selbst – unterscheidet NULL von 0; nil = keine solche Spalte.
+        func value(_ name: String) -> Value? { columns[name].map { values[$0] } }
 
         func int(_ name: String) -> Int64 {
-            if case .int(let v) = values[name] { return v }
+            if case .int(let v) = value(name) { return v }
             return 0
         }
 
         func bool(_ name: String) -> Bool { int(name) != 0 }
 
-        /// Der Wert selbst – unterscheidet NULL von 0.
-        func value(_ name: String) -> Value? { values[name] }
-
         func text(_ name: String) -> String? {
-            if case .text(let v) = values[name] { return v }
+            if case .text(let v) = value(name) { return v }
             return nil
         }
 
         func blob(_ name: String) -> Data? {
-            switch values[name] {
+            switch value(name) {
             case .blob(let v): return v
             case .text(let v): return Data(v.utf8)
             default: return nil
@@ -59,6 +61,9 @@ final class SQLiteDatabase: @unchecked Sendable {
     private var firstFault: SQLiteError?
     private var faultCount = 0
     private let lock = NSRecursiveLock()
+    /// Vorbereitete Anweisungen je Text, zurückgesetzt und ohne Werte – das Vorbereiten kostet bei kleinen Abfragen am meisten.
+    private var statements = [String: OpaquePointer]()
+    private static let maxStatements = 200
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     /// [path] = nil: nur im Speicher (Tests).
@@ -76,7 +81,24 @@ final class SQLiteDatabase: @unchecked Sendable {
     }
 
     deinit {
+        dropStatements()
         sqlite3_close(db)
+    }
+
+    private func dropStatements() {
+        for s in statements.values { sqlite3_finalize(s) }
+        statements = [:]
+    }
+
+    /// Anweisung zu [sql], frisch oder von einem früheren Aufruf. Nur unter der Sperre.
+    private func statement(_ sql: String) throws -> OpaquePointer? {
+        if let known = statements[sql] { return known }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v3(db, sql, -1, UInt32(SQLITE_PREPARE_PERSISTENT), &stmt, nil) == SQLITE_OK else { throw error(sql) }
+        // Abfragen mit wechselnder Zahl von Platzhaltern sammeln sich an: dann von vorn.
+        if statements.count >= SQLiteDatabase.maxStatements { dropStatements() }
+        if let stmt { statements[sql] = stmt }
+        return stmt
     }
 
     func execute(_ sql: String, _ params: [Value] = []) throws {
@@ -125,9 +147,12 @@ final class SQLiteDatabase: @unchecked Sendable {
 
     private func run(_ sql: String, _ params: [Value]) throws -> [Row] {
         try lock.withLock {
-            var stmt: OpaquePointer?
-            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw error(sql) }
-            defer { sqlite3_finalize(stmt) }
+            let stmt = try statement(sql)
+            // Gleich zurücksetzen: Eine offene Abfrage hielte die Datenbank fest, gebundene Bilder den Speicher.
+            defer {
+                sqlite3_reset(stmt)
+                sqlite3_clear_bindings(stmt)
+            }
             for (i, p) in params.enumerated() {
                 let index = Int32(i + 1)
                 switch p {
@@ -139,23 +164,27 @@ final class SQLiteDatabase: @unchecked Sendable {
                 }
             }
             var rows = [Row]()
+            var columns = [String: Int]()
             while true {
                 let rc = sqlite3_step(stmt)
                 if rc == SQLITE_DONE { break }
                 guard rc == SQLITE_ROW else { throw error(sql) }
-                var values = [String: Value]()
-                for c in 0..<sqlite3_column_count(stmt) {
-                    let name = String(cString: sqlite3_column_name(stmt, c))
+                let count = sqlite3_column_count(stmt)
+                // Erst nach dem ersten Schritt: Hat sich eine Tabelle geändert, bereitet SQLite die Anweisung dabei neu vor.
+                if rows.isEmpty { for c in 0..<count { columns[String(cString: sqlite3_column_name(stmt, c))] = Int(c) } }
+                var values = [Value]()
+                values.reserveCapacity(Int(count))
+                for c in 0..<count {
                     switch sqlite3_column_type(stmt, c) {
-                    case SQLITE_INTEGER: values[name] = .int(sqlite3_column_int64(stmt, c))
-                    case SQLITE_TEXT: values[name] = .text(String(cString: sqlite3_column_text(stmt, c)))
+                    case SQLITE_INTEGER: values.append(.int(sqlite3_column_int64(stmt, c)))
+                    case SQLITE_TEXT: values.append(.text(String(cString: sqlite3_column_text(stmt, c))))
                     case SQLITE_BLOB:
                         let n = Int(sqlite3_column_bytes(stmt, c))
-                        values[name] = .blob(n == 0 ? Data() : Data(bytes: sqlite3_column_blob(stmt, c), count: n))
-                    default: values[name] = .null
+                        values.append(.blob(n == 0 ? Data() : Data(bytes: sqlite3_column_blob(stmt, c), count: n)))
+                    default: values.append(.null)
                     }
                 }
-                rows.append(Row(values: values))
+                rows.append(Row(columns: columns, values: values))
             }
             return rows
         }

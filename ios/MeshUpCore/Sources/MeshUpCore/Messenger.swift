@@ -120,7 +120,7 @@ public actor Messenger: MeshEngineDelegate {
         self.configuration = configuration
         myKey = account ?? identity.publicKey.hex
         store = try Store(path: configuration.databasePath)
-        (events, eventSink) = AsyncStream.makeStream(of: MessengerEvent.self, bufferingPolicy: .bufferingNewest(256))
+        (events, eventSink) = AsyncStream.makeStream(of: MessengerEvent.self, bufferingPolicy: .unbounded)
         engine = MeshEngine(identity: identity, store: store)
         relay = RelayTransport(identity: identity, engine: engine, allowLocalNodes: configuration.allowLocalNodes, aliases: configuration.nodeAliases)
         mailbox = Mailbox(master: mailboxSecret, relay: relay, engine: engine, store: store, policy: configuration.mailbox,
@@ -389,8 +389,9 @@ public actor Messenger: MeshEngineDelegate {
 
     public func chats() -> [ChatSummary] { mergeNetChats(mergeBroadcastChats(mergeGroupChats(store.chatSummaries()))) }
 
-    public func messages(chat: String) -> [ChatMessage] {
-        BroadcastRules.isListId(chat) ? broadcastMessages(chat) : store.messages(chat: chat)
+    /// Die neuesten [limit] Nachrichten eines Chats, älteste zuerst.
+    public func messages(chat: String, limit: Int = 500) -> [ChatMessage] {
+        BroadcastRules.isListId(chat) ? broadcastMessages(chat, limit: limit) : store.messages(chat: chat, limit: limit)
     }
 
     public func connectionStatus() async -> ConnectionStatus {

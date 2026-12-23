@@ -380,23 +380,16 @@ public final class Store: @unchecked Sendable {
 
     /// Nur auf diesem Gerät löschen.
     public func removeMessages(chat: String, ids: [String]) {
-        for id in ids { try? db.execute("DELETE FROM messages WHERE chat = ? AND id = ?", [.text(chat), .text(id)]) }
+        for part in ids.chunks(of: 500) {
+            let marks = part.map { _ in "?" }.joined(separator: ",")
+            try? db.execute("DELETE FROM messages WHERE chat = ? AND id IN (\(marks))", [.text(chat)] + part.map { .text($0) })
+        }
     }
 
-    /// Volltextsuche (Groß-/Kleinschreibung egal) in allen Chats bzw. einem; neueste zuerst.
+    /// Volltextsuche (Groß-/Kleinschreibung und Formatierung egal, Chats/Store+History.swift) in allen Chats bzw. einem; neueste zuerst.
     public func search(_ query: String, chat: String? = nil, limit: Int = 100) -> [ChatMessage] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return [] }
-        let pattern = "%" + q.replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_") + "%"
-        var sql = "SELECT rowid AS seq, * FROM messages WHERE deleted = 0 AND kind != 1 AND text LIKE ? ESCAPE '\\'"
-        var params: [V] = [.text(pattern)]
-        if let chat {
-            sql += " AND chat = ?"
-            params.append(.text(chat))
-        }
-        sql += " ORDER BY received_at DESC LIMIT ?"
-        params.append(.int(Int64(limit)))
-        return ((try? db.query(sql, params)) ?? []).map(Store.message)
+        (chat.map { textHits(query, where: "chat = ?", [.text($0)], limit: limit) } ?? textHits(query, where: "1", [], limit: limit))
+            .compactMap { message($0.id, chat: $0.chat) }
     }
 
     // ---------------------------------------------------------------- Chat-Einstellungen
