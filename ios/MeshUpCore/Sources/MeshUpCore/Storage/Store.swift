@@ -216,7 +216,8 @@ public final class Store: @unchecked Sendable {
         }
         let settings = allChatSettings()
         return contacts()
-            .filter { !$0.blocked && (last[$0.key] != nil || $0.saved) }
+            // Blockierte bleiben mit ihrem Verlauf in der Liste (LISTED_CHAT der App); als Ziel zum Senden taugen sie nicht (sendable).
+            .filter { last[$0.key] != nil || ($0.saved && !$0.blocked) }
             .map { ChatSummary(contact: $0, last: last[$0.key], unread: unread[$0.key] ?? 0, settings: settings[$0.key] ?? ChatSettings()) }
             .sorted {
                 if $0.settings.pinned != $1.settings.pinned { return $0.settings.pinned }

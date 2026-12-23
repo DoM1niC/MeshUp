@@ -197,7 +197,7 @@ extension Messenger {
     }
 
     /// [payload] an alle Mitglieder (bzw. nur [only]); liefert die Umschläge.
-    func sealToGroup(_ payload: Payload, groupId: String, only: [String]? = nil, messageId: String? = nil) -> [String] {
+    func sealToGroup(_ payload: Payload, groupId: String, only: [String]? = nil, messageId: String? = nil, ttlMs: Int64 = Envelope.ttlMs) -> [String] {
         guard let g = store.group(groupId), let keys = senderKeys(of: g) else { return [] }
         let me = selfKey(of: g)
         // Anonyme Gruppe: an die anderen eigenen Geräte mit dem Pseudonym (nur, was sie übernehmen – PseudonymRules.mirrorable).
@@ -207,7 +207,7 @@ extension Messenger {
         let targets = recipients.filter { $0 != me && $0 != myKey && seen.insert($0).inserted }
         // Derselbe Inhalt an mehrere: für die Sammel-Ablage merken (Fan/).
         let fan = targets.count >= FanPlan.minItems
-        return targets.compactMap { try? seal(payload, to: $0, messageId: messageId, from: keys, fan: fan) }
+        return targets.compactMap { try? seal(payload, to: $0, messageId: messageId, ttlMs: ttlMs, from: keys, fan: fan) }
     }
 
     /// ID wie beim Absender: „id~absender“ ist nur die hiesige Ablage einer doppelt vergebenen ID.

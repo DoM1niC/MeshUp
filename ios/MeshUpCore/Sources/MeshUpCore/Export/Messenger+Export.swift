@@ -136,7 +136,11 @@ extension Messenger {
     static func systemText(_ m: ChatMessage, contact: String) -> String {
         if m.text.hasPrefix("timer:") { return ChatExportFormat.timerText(who: m.outgoing ? nil : contact, ms: Int64(m.text.dropFirst(6)) ?? 0) }
         if let origin = ContactRequests.origin(m.text) { return ContactRequests.sentence(origin, name: contact) }
-        return AndroidNote.text(m.text) ?? m.text
+        switch GroupNote.decode(m.text)?.kind {
+        case .pinned: return ChatExportFormat.pinnedText(who: contact)
+        case .pinnedYou: return ChatExportFormat.pinnedText(who: nil)
+        default: return AndroidNote.text(m.text) ?? m.text
+        }
     }
 
     private func exportExtras(_ m: ChatMessage, kind: ExportKind, withMedia: Bool, clock: ExportClock, now: Int64, names: ExportNames, number: Int,

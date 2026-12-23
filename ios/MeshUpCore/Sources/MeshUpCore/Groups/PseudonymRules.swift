@@ -85,12 +85,11 @@ public enum PseudonymRules {
 
     /// Reicht dieses Gerät einen Inhalt weiter, den es als P von einem Mitglied bekommen hat? Was die Gruppe betrifft – nicht
     /// Beitrittsanfragen (die entscheidet das Gerät, das sie geöffnet hat) und nichts, was Pseudonyme ohnehin nicht annehmen.
-    /// Den Live-Standort („loc“) kennt iOS nicht, reicht ihn aber weiter.
     public static func forwardable(_ content: Payload) -> Bool {
         switch content {
         case .message(let m): return m.groupId != nil
         case .readReceipt, .group(.update), .group(.leave), .delete, .edit, .addLinkPreview, .timer, .reaction, .vote, .pollClose, .pin,
-             .media(.opened):
+             .media(.opened), .media(.locationUpdate):
             return true
         case .unknown(let type): return type == locationType
         default: return false
@@ -101,7 +100,8 @@ public enum PseudonymRules {
     public static func mirrorable(_ content: Payload) -> Bool {
         switch content {
         case .message(let m): return m.groupId != nil
-        case .edit, .delete, .reaction, .vote, .pollClose, .addLinkPreview, .pin, .timer, .group(.update), .group(.leave), .readReceipt:
+        case .edit, .delete, .reaction, .vote, .pollClose, .addLinkPreview, .pin, .timer, .group(.update), .group(.leave), .readReceipt,
+             .media(.locationUpdate):
             return true
         case .unknown(let type): return type == locationType
         default: return false

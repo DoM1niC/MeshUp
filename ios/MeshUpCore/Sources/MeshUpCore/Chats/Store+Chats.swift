@@ -269,4 +269,35 @@ extension Store {
             ORDER BY received_at DESC LIMIT ?
             """, [.text(chat), .int(now), .int(Int64(limit))])) ?? []).compactMap { message($0.text("id") ?? "", chat: chat) }
     }
+
+    /// Fotos, Videos, Dateien und Links ohne Einmal-Ansicht, Sticker und Sprachnachrichten (Messages.observeGalleryTotal der App).
+    private static let galleryRow = """
+        chat = ? AND deleted = 0 AND (expires_at = 0 OR expires_at > ?)
+          AND (media IS NULL OR (json_extract(media, '$.viewOnce') IS NULL AND json_extract(media, '$.sticker') IS NULL
+                                 AND json_extract(media, '$.voice') IS NULL))
+        """
+
+    /// Zahl neben „Medien, Links und Doks“ – gezählt, ohne die Nachrichten zu laden.
+    public func mediaCount(chat: String, now: Int64 = Store.now()) -> Int {
+        Int((try? db.query("""
+            SELECT COUNT(*) AS n FROM messages WHERE \(Self.galleryRow)
+              AND (has_image = 1 OR link IS NOT NULL OR json_extract(media, '$.file') IS NOT NULL)
+            """, [.text(chat), .int(now)]))?.first?.int("n") ?? 0)
+    }
+
+    /// Vorschauleiste daneben: die neuesten Fotos und Videos.
+    public func mediaStrip(chat: String, limit: Int = 20, now: Int64 = Store.now()) -> [ChatMessage] {
+        ((try? db.query("""
+            SELECT id FROM messages WHERE \(Self.galleryRow)
+              AND (has_image = 1 OR ((json_extract(media, '$.file.mime') LIKE 'image/%' OR json_extract(media, '$.file.mime') LIKE 'video/%')
+                                     AND COALESCE(json_extract(media, '$.file.videoNote'), 0) = 0))
+            ORDER BY received_at DESC, rowid DESC LIMIT ?
+            """, [.text(chat), .int(now), .int(Int64(limit))])) ?? []).compactMap { message($0.text("id") ?? "", chat: chat) }
+    }
+
+    /// Wie viele Nachrichten des Chats markiert sind.
+    public func starredCount(chat: String) -> Int {
+        Int((try? db.query("SELECT COUNT(*) AS n FROM starred s JOIN messages m ON m.chat = s.chat AND m.id = s.id WHERE s.chat = ? AND m.deleted = 0",
+                           [.text(chat)]))?.first?.int("n") ?? 0)
+    }
 }

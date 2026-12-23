@@ -75,7 +75,7 @@ extension Messenger {
         }
         if chat.isNetChat {
             return try await sendNetMedia(id: id, to: chat, text: text, replyTo: replyTo, sentAt: sentAt, media: media, image: image,
-                                          attachments: attachments, build: build)
+                                          attachments: attachments, mentions: mentions, build: build)
         }
         if BroadcastRules.isListId(chat) {
             return try await sendBroadcastMedia(id: id, list: chat, text: text, replyTo: replyTo, sentAt: sentAt, media: media, image: image,
@@ -116,11 +116,11 @@ extension Messenger {
         guard recording.durationMs >= VoiceAudio.minDurationMs else { throw MediaError("Zu kurz – halte länger gedrückt") }
         let duration = min(recording.durationMs, VoiceAudio.maxDurationMs)
         let wave = Data(recording.waveform.prefix(VoiceWaveform.bars))
-        if viewOnce {
-            guard recording.ogg.count <= VoiceAudio.maxInlineBytes else { throw MediaError("Für „Einmal anhören“ zu lang") }
-            var media = MessageMedia()
-            media.viewOnce = .init(kind: .voice, durationMs: duration)
-            return try await sendMediaMessage(to: chat, text: "", media: media, attachments: [.init(kind: "once", data: recording.ogg)]) { p in
+        var onceMedia = MessageMedia()
+        onceMedia.viewOnce = .init(kind: .voice, durationMs: duration)
+        // Zu lang für den Umschlag geht „Einmal anhören“ wie jede lange Sprachnachricht als Datei – ohne Wellenform, die verriete schon etwas.
+        if viewOnce && (recording.ogg.count <= VoiceAudio.maxOnceInlineBytes || store.group(chat)?.anonymous == true) {
+            return try await sendMediaMessage(to: chat, text: "", replyTo: replyTo, media: onceMedia, attachments: [.init(kind: "once", data: recording.ogg)]) { p in
                 p.text = Messenger.viewOnceFallback(.voice)
                 p.viewOnce = ViewOnceMedia(audio: recording.ogg, audioDurationMs: duration)
             }
@@ -150,10 +150,17 @@ extension Messenger {
         let prepared = try await Task.detached { try files.prepareOutgoing(source: tmp, name: name, mime: VoiceAudio.mime) }.value
         var offer = prepared.offer
         offer.durationMs = duration
-        var withFile = media
+        var withFile = viewOnce ? onceMedia : media
         withFile.file = MessageMedia.FileRef(offer, thumbnail: false)
         let id = UUID().uuidString.lowercased()
         await files.registerOwn(prepared.row, chat: chat, messageId: id)
+        if viewOnce {
+            return try await sendMediaMessage(id: id, to: chat, text: "", replyTo: replyTo, media: withFile) { p in
+                p.text = Messenger.viewOnceFallback(.voice)
+                p.audioDurationMs = duration
+                p.viewOnce = ViewOnceMedia(audioDurationMs: duration, file: offer)
+            }
+        }
         return try await sendMediaMessage(id: id, to: chat, text: "", replyTo: replyTo, media: withFile) { p in
             p.file = offer
             p.audioDurationMs = duration
@@ -164,27 +171,17 @@ extension Messenger {
     /// Ton einer Sprachnachricht (Ogg Opus): im Umschlag gekommen, als Datei geladen bzw. als Einmal-Medium.
     public func voiceAudio(of message: ChatMessage) async -> Data? {
         if let data = store.attachment(chat: message.chat, id: message.id, kind: "audio") { return data }
-        if message.media?.viewOnce?.kind == .voice { return store.attachment(chat: message.chat, id: message.id, kind: "once") }
+        if message.media?.viewOnce?.kind == .voice, let data = store.attachment(chat: message.chat, id: message.id, kind: "once") { return data }
         if let file = message.media?.file, let url = await self.files.localURL(file.fileId) { return try? Data(contentsOf: url) }
         return nil
     }
 
-    /// Erstes Abspielen einer empfangenen Sprachnachricht: als abgespielt merken und dem Absender melden (Payload „opened“).
-    /// Annahme wie bei Lesebestätigungen: Der iOS-Client sendet sie immer.
+    /// Erstes Abspielen einer empfangenen Sprachnachricht: als abgespielt merken und dem Absender melden (Chats/Messenger+Opened.swift).
     public func markPlayed(_ message: ChatMessage) async {
         guard !message.outgoing, message.media?.voice != nil, message.media?.opened == false else { return }
         store.updateMedia(chat: message.chat, id: message.id) { $0.opened = true }
         emit(.changed(chat: message.chat))
-        await sendOpened([message.id], to: message.chat)
-    }
-
-    func sendOpened(_ ids: [String], to chat: String) async {
-        syncOpened(ids, chat: chat) // Abgleich eigener Geräte (Devices/Messenger+OwnSyncSend.swift)
-        guard let c = store.contact(chat), !c.blocked else { return }
-        if let id = try? seal(.media(.opened(ids: ids, at: Store.now())), to: chat, messageId: receiptTag) {
-            await engine.announce([id])
-            await refreshWanted()
-        }
+        await sendOpened(message)
     }
 
     // ---------------------------------------------------------------- Dateien, Videos, Musik
@@ -369,10 +366,10 @@ extension Messenger {
 
     /// Foto zum einmaligen Ansehen (ViewOnce.wrap): JPEG im Umschlag, ohne Bildunterschrift; der Text ist der Hinweis für Ältere.
     @discardableResult
-    public func sendViewOncePhoto(jpeg: Data, width: Int, height: Int, to chat: String) async throws -> String {
+    public func sendViewOncePhoto(jpeg: Data, width: Int, height: Int, to chat: String, replyTo: String? = nil) async throws -> String {
         var media = MessageMedia()
         media.viewOnce = .init(kind: .photo, width: width, height: height)
-        return try await sendMediaMessage(to: chat, text: "", media: media, attachments: [.init(kind: "once", data: jpeg)]) { p in
+        return try await sendMediaMessage(to: chat, text: "", replyTo: replyTo, media: media, attachments: [.init(kind: "once", data: jpeg)]) { p in
             p.text = Messenger.viewOnceFallback(.photo)
             p.viewOnce = ViewOnceMedia(image: jpeg, width: width, height: height)
         }
@@ -390,7 +387,7 @@ extension Messenger {
         if let f = m.file { await self.files.delete(f.fileId) }
         store.updateMedia(chat: message.chat, id: message.id) { $0.opened = true }
         emit(.changed(chat: message.chat))
-        await sendOpened([message.id], to: message.chat)
+        await sendOpened(message)
     }
 
     // ---------------------------------------------------------------- Karten
@@ -474,10 +471,8 @@ extension Messenger {
 
     /// Eigene laufende Live-Standorte (Chat, Nachricht, bis wann) – für die Standortermittlung der App.
     public func activeLiveLocations(now: Int64 = Store.now()) -> [(chat: String, messageId: String, until: Int64)] {
-        store.contacts().flatMap { c in
-            store.messagesWithMedia(chat: c.key, outgoing: true, limit: 50, where: { $0.location?.isActive(now: now) == true })
-                .map { (c.key, $0.id, $0.media.location?.liveUntil ?? 0) }
-        }
+        // Auch die in Gruppen.
+        liveLocations(now: now).filter(\.outgoing).map { ($0.chat, $0.messageId, $0.location.liveUntil) }
     }
 
     /// Neue Position eines eigenen Live-Standorts (sendLocationUpdate): Umschlag „<id>#loc“, ersetzt den älteren, 1 h gültig.
@@ -507,8 +502,11 @@ extension Messenger {
     private func sendLocationUpdate(_ u: LocationUpdate, to chat: String) async {
         let tag = u.messageId + "#loc"
         for old in store.envelopeIds(messageId: tag) { store.deleteEnvelope(old) }
-        guard let id = try? seal(.media(.locationUpdate(u)), to: chat, messageId: tag, ttlMs: Messenger.liveUpdateTtlMs) else { return }
-        await engine.announce([id])
+        let update = Payload.media(.locationUpdate(u))
+        let ids = isGroupChat(chat) ? sealToGroup(update, groupId: chat, messageId: tag, ttlMs: Messenger.liveUpdateTtlMs)
+            : [try? seal(update, to: chat, messageId: tag, ttlMs: Messenger.liveUpdateTtlMs)].compactMap { $0 }
+        guard !ids.isEmpty else { return }
+        await engine.announce(ids)
         await refreshWanted()
     }
 

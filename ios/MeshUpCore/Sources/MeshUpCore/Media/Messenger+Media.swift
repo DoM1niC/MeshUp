@@ -3,7 +3,6 @@ import Foundation
 /// Laufzeit der Medien im Messenger (eine Eigenschaft in Messenger.swift): Dateiübertragungen und wer gerade aufnimmt.
 final class MediaRuntime {
     let files: FileTransfers
-    var recordingUntil = [String: Date]()
 
     init(files: FileTransfers) {
         self.files = files
@@ -79,7 +78,6 @@ extension Messenger {
     /// Regelmäßig: Anhänge und Dateien gelöschter Nachrichten entfernen.
     func cleanupMedia() async {
         for id in store.sweepOrphanedMedia() { await self.files.delete(id) }
-        media.recordingUntil = media.recordingUntil.filter { $0.value > Date() }
     }
 
     /// Kontakte, von denen wir gerade eine Datei laden – zu ihnen fragt der Node einen Tunnel an (wie für Wartendes).
@@ -93,39 +91,37 @@ extension Messenger {
 
     /// Eingang der Inhalte des Bereichs Medien (opened, loc, loc-answer). Wirft EnvelopeRefused, wenn der Umschlag nicht quittiert werden soll.
     func onMediaPayload(_ sender: String, _ payload: MediaPayload, arrival: EnvelopeArrival) async throws {
-        let now = Store.now()
         switch payload {
         case .opened(let ids, _):
             // Gegenüber hat eigene Sprachnachrichten abgespielt bzw. Einmal-Medien geöffnet – sichtbar nur mit eigenen
             // Lesebestätigungen (Privacy/, wie IncomingHandler.onOpened).
-            guard acceptsReceipts else { return }
-            noteOpened(sender, ids: ids)
-            var changed = false
-            for id in ids.prefix(500) {
-                guard let m = store.message(id, chat: sender), m.outgoing, m.media?.voice != nil || m.media?.viewOnce != nil else { continue }
-                changed = store.updateMedia(chat: sender, id: id) { $0.opened = true } || changed
-            }
-            if changed { emit(.changed(chat: sender)) }
+            onOpened(sender, ids: ids)
         case .locationUpdate(let u):
-            guard LocationInfo.valid(lat: u.lat, lon: u.lon),
-                  let m = store.message(u.messageId, chat: sender), !m.outgoing, let loc = m.media?.location, loc.isLive else { return }
-            store.updateMedia(chat: sender, id: u.messageId) { media in
-                guard var l = media.location, u.at >= l.senderAt else { return }
-                l.lat = u.lat
-                l.lon = u.lon
-                l.accuracy = min(max(0, u.accuracy), 100_000)
-                l.senderAt = u.at
-                l.updatedAt = now
-                // Ende: liveUntil ≤ at. Sonst Restlaufzeit statt Absenderuhr.
-                l.liveUntil = u.liveUntil <= u.at ? min(l.liveUntil, now) : now + min(max(0, Messenger.difference(u.liveUntil, u.at)), Messenger.maxLiveMs)
-                media.location = l
-            }
-            emit(.changed(chat: sender))
+            applyLocationUpdate(u, chat: sender)
         case .locationAnswer(let requestId, let answer, _):
             guard answer == MediaPayload.declined, let m = store.message(requestId, chat: sender), m.outgoing, m.media?.locationRequest != nil else { return }
             store.updateMedia(chat: sender, id: requestId) { $0.locationRequest?.answer = MessageMedia.LocationRequest.declined }
             emit(.changed(chat: sender))
         }
+    }
+
+    /// Neue Position bzw. Ende eines fremden Live-Standorts in [chat] – nie verlängert, ältere überholen neuere nicht.
+    func applyLocationUpdate(_ u: LocationUpdate, chat: String) {
+        let now = Store.now()
+        guard LocationInfo.valid(lat: u.lat, lon: u.lon),
+              let m = store.message(u.messageId, chat: chat), !m.outgoing, !m.deleted, let loc = m.media?.location, loc.isLive else { return }
+        store.updateMedia(chat: chat, id: u.messageId) { media in
+            guard var l = media.location, u.at >= l.senderAt else { return }
+            l.lat = u.lat
+            l.lon = u.lon
+            l.accuracy = min(max(0, u.accuracy), 100_000)
+            l.senderAt = u.at
+            l.updatedAt = now
+            // Ende: liveUntil ≤ at. Sonst Restlaufzeit statt Absenderuhr.
+            l.liveUntil = u.liveUntil <= u.at ? min(l.liveUntil, now) : now + min(max(0, Messenger.difference(u.liveUntil, u.at)), Messenger.maxLiveMs)
+            media.location = l
+        }
+        emit(.changed(chat: chat))
     }
 
     // ---------------------------------------------------------------- Empfang einer Nachricht
@@ -147,6 +143,11 @@ extension Messenger {
             m.audio = nil
             m.waveform = nil
             m.file = vo.file.map { var f = $0; f.thumbnail = nil; return f }
+            // Lange Sprachnachricht: als Datei, die Dauer steht am Einmal-Medium.
+            if let f = vo.file, VoiceAudio.isVoiceFile(mime: f.mime, size: f.size, audioDurationMs: max(vo.audioDurationMs, raw.audioDurationMs), inlineAudio: false) {
+                viewOnce = .voice
+                media.viewOnce = .init(kind: .voice, durationMs: min(max(vo.audioDurationMs, raw.audioDurationMs), VoiceAudio.maxReceivedMs))
+            }
             m.location = nil
             m.album = nil
             m.vcard = nil
@@ -173,7 +174,7 @@ extension Messenger {
             fileId = id
         }
         let voice = m.audio.map { $0.count <= VoiceAudio.maxInlineBytes } ?? false
-        let voiceFile = fileId != nil && VoiceAudio.isVoiceFile(mime: m.file!.mime, size: m.file!.size, audioDurationMs: m.audioDurationMs, inlineAudio: m.audio != nil)
+        let voiceFile = fileId != nil && viewOnce == nil && VoiceAudio.isVoiceFile(mime: m.file!.mime, size: m.file!.size, audioDurationMs: m.audioDurationMs, inlineAudio: m.audio != nil)
         if let offer = m.file, let fileId {
             let thumb = offer.thumbnail.flatMap { $0.count <= Messenger.maxThumbnail && !voiceFile ? $0 : nil }
             if let thumb { result.attachments.append(.init(kind: "thumb", data: thumb)) }
@@ -332,18 +333,11 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Aufnahme-Signal
 
-    func peerRecording(_ key: String, _ signal: TypingSignal) {
-        media.recordingUntil[key] = signal.typing && signal.recording ? Date().addingTimeInterval(6) : nil
-    }
-
-    /// Nimmt [key] gerade eine Sprachnachricht auf?
-    public func isRecording(_ key: String) -> Bool { (media.recordingUntil[key] ?? .distantPast) > Date() }
-
     /// „Nimmt Sprachnachricht auf …“ an [chat] (TypingSignal mit recording) bzw. beendet.
     public func sendRecording(to chat: String, recording: Bool) async {
         // Tipp-Anzeige abgeschaltet (Privacy/): auch kein „nimmt auf …“.
-        guard sendsTyping, !BroadcastRules.isListId(chat) else { return }
-        await engine.sendFrame(to: chat, FrameType.typing, TypingSignal(typing: recording, recording: recording).encode())
+        guard sendsTyping else { return }
+        await sendTypingSignal(to: chat, typing: recording, recording: recording)
     }
 }
 

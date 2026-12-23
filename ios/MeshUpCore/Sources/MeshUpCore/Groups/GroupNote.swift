@@ -15,6 +15,8 @@ public struct GroupNote: Codable, Equatable, Sendable {
         case createdYou, addedYou, joinedYou
         case renamed, renamedYou
         case iconChanged, iconRemoved, iconChangedYou, iconRemovedYou
+        /// Nachricht angepinnt – auch in Einzelchats; [ChatMessage.replyTo] nennt sie, Antippen springt hin.
+        case pinned, pinnedYou
         case pinAdmins, pinAll, pinAdminsYou, pinAllYou
         case description, descriptionRemoved, descriptionYou, descriptionRemovedYou
         case announceOn, announceOff, announceOnYou, announceOffYou

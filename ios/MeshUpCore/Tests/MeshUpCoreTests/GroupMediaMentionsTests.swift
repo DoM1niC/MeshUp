@@ -134,12 +134,22 @@ final class GroupMediaMentionsTests: XCTestCase {
         XCTAssertNotNil(card.media?.card?.vcard)
         XCTAssertEqual(card.text, try message(alice, id, cid).text)
 
+        // Live-Standort: läuft bei den Mitgliedern mit, bis ihn beendet, wer ihn teilt.
+        let live = try await alice.core.sendLocation(lat: 52.5, lon: 13.4, accuracy: 10, to: id, liveForMs: 15 * 60_000)
+        try await deliver(alice, bob)
+        XCTAssertEqual(try message(bob, id, live).media?.location?.isLive, true)
+        let running = await alice.core.activeLiveLocations()
+        XCTAssertEqual(running.map(\.messageId), [live])
+        await alice.core.updateLiveLocation(live, in: id, lat: 52.6, lon: 13.5, accuracy: 8)
+        try await deliver(alice, bob)
+        XCTAssertEqual(try message(bob, id, live).media?.location?.lat, 52.6)
+        await alice.core.stopLiveLocation(live, in: id)
+        try await deliver(alice, bob)
+        XCTAssertEqual(try message(bob, id, live).media?.location?.isActive(now: Store.now()), false)
         do {
-            _ = try await alice.core.sendLocation(lat: 52.5, lon: 13.4, accuracy: 10, to: id, liveForMs: 15 * 60_000)
-            XCTFail("Live-Standort in Gruppen")
-        } catch let e as MediaError {
-            XCTAssertEqual(e.message, "Live-Standort geht nur im Einzelchat")
-        }
+            _ = try await alice.core.requestLiveLocation(in: id)
+            XCTFail("Bitte um den Live-Standort in Gruppen")
+        } catch is MediaError {}
         let loc = try await alice.core.sendLocation(lat: 52.5, lon: 13.4, accuracy: 10, to: id)
         try await deliver(alice, bob)
         XCTAssertEqual(try message(bob, id, loc).media?.location?.lat, 52.5)

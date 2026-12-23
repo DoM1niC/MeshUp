@@ -584,7 +584,8 @@ extension Messenger {
             guard let g = store.group(groupId), ours(g, me), let member = store.groupMembers(groupId).first(where: { $0.key == sender }) else { return true }
             if g.pinAdminsOnly && !member.admin { return true }
             if let local = store.message(messageId, chat: groupId), local.deleted || local.kind == .system { return true }
-            if applyPin(chat: groupId, id: messageId, durationMs: durationMs, at: at) { emit(.changed(chat: groupId)) }
+            let who = member.anonymous ? GroupNote.anonymous(member.name.nilIfEmpty) : displayName(sender, fallback: member.name)
+            if applyPin(chat: groupId, id: messageId, durationMs: durationMs, at: at, by: who) { emit(.changed(chat: groupId)) }
             return true
         case .delete(let ids):
             try onGroupDelete(sender, ids: Array(ids.prefix(200)), me: me)
@@ -597,6 +598,15 @@ extension Messenger {
         case .readReceipt(let ids, let at):
             onGroupReadReceipt(sender, ids: Array(ids.prefix(500)), at: at, me: me)
             return false
+        case .media(.opened(let ids, _)) where me != myKey:
+            // An ein Pseudonym: nur die eigenen Nachrichten der anonymen Gruppe (sonst onMediaPayload).
+            onOpened(sender, ids: ids, me: me)
+            return true
+        case .media(.locationUpdate(let u)):
+            // Live-Standort eines Mitglieds: nur vom ursprünglichen Absender, in der Gruppe seiner Nachricht.
+            guard let chat = store.chatOfMessage(u.messageId), let g = store.group(chat), ours(g, me) else { return false }
+            if store.message(u.messageId, chat: chat)?.sender == sender { applyLocationUpdate(u, chat: chat) }
+            return true
         default:
             return false
         }
@@ -729,7 +739,7 @@ extension Messenger {
         if ahead.drop { return false }
         // Thread geprüft und nie verschachtelt, Rückfall-Antwort auf die Wurzel (Chats/ThreadRules.swift).
         let (thread, replyTo) = incomingThread(m, chat: groupId, id: m.id)
-        let read = (openChat == groupId && foreground && thread == nil) || heardLive || ahead.read
+        let read = (reads(groupId) && thread == nil) || heardLive || ahead.read
         var message = ChatMessage(
             id: m.id, chat: groupId, outgoing: false, kind: m.unsupported.isEmpty ? .text : .unsupported, text: text, sentAt: m.sentAt,
             receivedAt: store.arrivalTime(chat: groupId, now: now), status: .delivered, read: read, replyTo: replyTo,
@@ -764,11 +774,11 @@ extension Messenger {
         let edited = try await applyEarly(sender, id: m.id, stored: message.id, chat: groupId, me: me)
         emit(.changed(chat: groupId))
         let notifies = !read && !quiet
-        if notifies && notify && !store.chatSettings(groupId).muted {
+        if notifies && notify && mayNotify(groupId, message: message.id) {
             let name = member.map { $0.anonymous ? GroupNote.anonymous($0.name.nilIfEmpty) : displayName(sender, fallback: $0.name) } ?? displayName(sender)
             let shown = edited ?? text
             let body = m.poll != nil ? "📊 " + shown : (edited == nil ? mediaPreview : nil) ?? (m.image != nil ? "📷 " + shown : voice ?? shown)
-            emit(.incoming(chat: groupId, messageId: message.id, sender: g.name, preview: "\(Messenger.plainLabel(name)): \(body)"))
+            emit(.incoming(chat: groupId, messageId: message.id, sender: g.name, preview: "\(Messenger.plainLabel(name)): \(ThreadRules.preview(body, thread: thread))"))
         }
         if read { await sendGroupReadReceipts(groupId, ids: [message.id]) }
         return notifies
@@ -887,11 +897,12 @@ extension Messenger {
         return s
     }
 
-    func addGroupNote(_ groupId: String, _ note: GroupNote, sender: String? = nil) {
+    /// [refersTo] = Nachricht, zu der Antippen springt.
+    func addGroupNote(_ groupId: String, _ note: GroupNote, sender: String? = nil, refersTo: String? = nil) {
         let now = Store.now()
         let id = "g\(now)-\(UInt32.random(in: 0...UInt32.max))"
         store.insert(ChatMessage(id: id, chat: groupId, outgoing: sender == nil, kind: .system, text: note.encoded(), sentAt: now, receivedAt: now,
-                                 status: .read, read: true, replyTo: nil, expiresAt: 0, edited: false, deleted: false))
+                                 status: .read, read: true, replyTo: refersTo, expiresAt: 0, edited: false, deleted: false))
         if let sender { store.setGroupMessageInfo(chat: groupId, id: id, sender: sender, mentions: []) }
     }
 
@@ -910,14 +921,15 @@ extension Messenger {
         }
     }
 
-    /// Benachrichtigung für die Gruppe (nicht, wenn sie offen oder stumm ist): [text] = Hinweis, sonst die neueste Nachricht.
+    /// Benachrichtigung für die Gruppe (nicht, wenn sie offen ist; stumm nur, wenn ich gemeint bin): [text] = Hinweis, sonst die neueste Nachricht.
     func notifyGroup(_ groupId: String, text: String?) {
-        guard let g = store.group(groupId), !(openChat == groupId && foreground), !store.chatSettings(groupId).muted else { return }
+        guard let g = store.group(groupId), !(openChat == groupId && foreground) else { return }
         if let text, !text.isEmpty {
+            guard !store.chatSettings(groupId).muted else { return }
             emit(.incoming(chat: groupId, messageId: "note-\(Store.now())", sender: g.name, preview: text))
             return
         }
-        guard let last = store.messages(chat: groupId, limit: 1).last, !last.outgoing, !last.read, last.kind != .system else { return }
+        guard let last = store.messages(chat: groupId, limit: 1).last, !last.outgoing, !last.read, last.kind != .system, mayNotify(groupId, message: last.id) else { return }
         let name = last.sender.map { key in
             store.groupMembers(groupId).first { $0.key == key }.map { $0.anonymous ? Messenger.plainLabel(GroupNote.anonymous($0.name.nilIfEmpty)) : displayName(key, fallback: $0.name) }
                 ?? displayName(key)

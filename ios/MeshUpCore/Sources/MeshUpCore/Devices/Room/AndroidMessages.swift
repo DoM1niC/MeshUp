@@ -415,7 +415,9 @@ extension Messenger {
         if item.kind == GapRules.Kind.call, !chat.isNet, item.id.hasPrefix("call-"), let call = store.call(String(item.id.dropFirst(5))) { note = call.chatText }
         let time = min(max(item.timestamp, 1), now)
         return try store.insertNew(ChatMessage(id: item.id, chat: chat.id, outgoing: item.outgoing, kind: .system, text: note, sentAt: max(item.sentAt, 1),
-                                               receivedAt: time, status: .read, read: item.read || item.outgoing, replyTo: nil,
+                                               receivedAt: time, status: .read, read: item.read || item.outgoing,
+                                               // Woran der Hinweis hängt (angepinnte Nachricht): Antippen springt hin.
+                                               replyTo: item.replyTo.flatMap { chat.validMessageId($0) ? $0 : nil },
                                                expiresAt: max(0, item.expiresAt), edited: false, deleted: false))
     }
 

@@ -774,9 +774,10 @@ actor MeshEngine {
         return .accepted
     }
 
-    func sendTyping(to key: String, typing: Bool) {
-        let body = TypingSignal(typing: typing).encode()
-        for s in sessions.values where s.key == key && !s.closed { send(s, FrameType.typing, body) }
+    /// An alle direkt verbundenen Geräte von [keys] (auch deren Zweitgeräte).
+    func sendTyping(to keys: Set<String>, _ signal: TypingSignal) {
+        let body = signal.encode()
+        for s in sessions.values where !s.closed && keys.contains(store.accountOf(s.key)) { send(s, FrameType.typing, body) }
     }
 
     /// Profiländerung an alle direkt verbundenen Geräte (broadcastProfile) – je Gegenstelle nach Datenschutz gefiltert.

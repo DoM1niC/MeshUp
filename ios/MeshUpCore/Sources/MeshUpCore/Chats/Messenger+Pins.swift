@@ -48,9 +48,9 @@ public struct PinnedMessage: Sendable, Equatable, Identifiable {
 
 extension Messenger {
     /// Pin anwenden – eigener, empfangener oder vom eigenen Gerät: Dauer geprüft, ältere Änderungen überholen nicht, eine vierte
-    /// löst die älteste ab. false = nicht übernommen.
+    /// löst die älteste ab. Beim Anpinnen steht ein Hinweis im Verlauf ([by] = wer, nil = man selbst). false = nicht übernommen.
     @discardableResult
-    func applyPin(chat: String, id: String, durationMs: Int64, at: Int64) -> Bool {
+    func applyPin(chat: String, id: String, durationMs: Int64, at: Int64, by: String? = nil) -> Bool {
         let now = Store.now()
         guard let until = PinRules.untilFor(durationMs, now: now) else { return false }
         let entry = store.pinEntry(chat: chat, id: id)
@@ -67,6 +67,7 @@ extension Messenger {
             store.setPinEntry(chat: chat, id: id, pinnedAt: entry?.pinnedAt ?? 0, changedAt: at)
         }
         store.setPinned(chat: chat, id: id, until: until)
+        if until > 0 { addGroupNote(chat, by.map { GroupNote(.pinned, by: $0) } ?? GroupNote(.pinnedYou), refersTo: id) }
         return true
     }
 

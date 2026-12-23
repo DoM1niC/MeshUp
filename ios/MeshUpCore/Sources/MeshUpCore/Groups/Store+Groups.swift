@@ -270,6 +270,13 @@ extension Store {
                         [.optionalText(sender), mentionsText, .text(chat), .text(id)])
     }
 
+    /// Erwähnungen einer Nachricht setzen, der Absender bleibt (Gruppen in Netzen, Networks/).
+    func setMentions(chat: String, id: String, _ mentions: [Mention]) {
+        var text = SQLiteDatabase.Value.null
+        if !mentions.isEmpty, let data = try? JSONEncoder().encode(mentions) { text = .text(String(decoding: data, as: UTF8.self)) }
+        try? db.execute("UPDATE messages SET mentions = ? WHERE chat = ? AND id = ?", [text, .text(chat), .text(id)])
+    }
+
     /// Absender (nil = eigene) einer Nachricht.
     func messageSender(chat: String, id: String) -> String? {
         (try? db.query("SELECT sender FROM messages WHERE chat = ? AND id = ?", [.text(chat), .text(id)]))?.first?.text("sender")

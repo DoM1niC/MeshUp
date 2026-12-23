@@ -51,6 +51,28 @@ public enum MentionPeople {
         return out
     }
 
+    /// Mitglieder [members] einer Gruppe in einem Netz mit ihren Kontakten dort [ghosts]; im Zusatz die Nummer bzw. Kennung.
+    public static func of(net members: [NetMemberInfo], ghosts: [String: NetGhostInfo], isMine: (String) -> Bool) -> [String: MentionPerson] {
+        var out = [String: MentionPerson]()
+        for m in members {
+            let me = isMine(m.key), g = ghosts[m.key]
+            let own = g?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            var label = m.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if label.isEmpty { label = own }
+            if label.isEmpty { label = g.map { ghostLabel($0.remoteId) } ?? "" }
+            let detail = g?.identifiers.first.map { $0.hasPrefix("tel:") ? String($0.dropFirst(4)) : $0 }
+            out[m.key] = MentionPerson(id: m.key, label: MentionEditing.label(label), known: own.isEmpty || own == label ? nil : own, detail: detail,
+                                       me: me, openable: !me)
+        }
+        return out
+    }
+
+    /// Lesbarer Teil einer Ghost-ID („@whatsapp_4915…:bridge…“ → „4915…“), wenn sonst kein Name da ist.
+    static func ghostLabel(_ ghostId: String) -> String {
+        let local = (ghostId.hasPrefix("@") ? ghostId.dropFirst() : ghostId[...]).prefix { $0 != ":" }
+        return local.firstIndex(of: "_").map { String(local[local.index(after: $0)...]) } ?? String(local)
+    }
+
     /// Ein Eintrag der Vorschläge: [person] nil = „alle“.
     public struct Suggestion: Equatable, Sendable, Identifiable {
         public var person: MentionPerson?

@@ -3,6 +3,9 @@ import Foundation
 /// Threads wie Matrix m.thread (data/Threads.kt der App): Rückfall-Antwort, Wurzel ohne Verschachtelung, wo es Threads gibt,
 /// Prüfung eingehender Thread-Angaben.
 public enum ThreadRules {
+    /// Vorschau einer Nachricht in der Benachrichtigung: im Thread mit „🧵“ davor (notif_in_thread der App).
+    static func preview(_ text: String, thread: String?) -> String { thread == nil ? text : "🧵 " + text }
+
     /// Längste angenommene ID einer Wurzel (Nachrichten-IDs, Ereignis-IDs der Netze); längere gelten als keine.
     public static let maxId = 255
 

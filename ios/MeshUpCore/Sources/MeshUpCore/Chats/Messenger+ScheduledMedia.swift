@@ -51,7 +51,7 @@ extension Messenger {
     @discardableResult
     public func scheduleText(_ text: String, mentions: [Mention] = [], to chat: String, at: Int64, replyTo: String? = nil,
                              thread: String? = nil) -> String? {
-        let typed = OutgoingMessage.typed(text, mentions: isGroupChat(chat) ? mentions : [])
+        let typed = OutgoingMessage.typed(text, mentions: allowsMentions(chat) ? mentions : [])
         guard !typed.text.isEmpty, Scheduling.isValid(at, now: Store.now()) else { return nil }
         var s = ScheduledMessage(id: UUID().uuidString.lowercased(), chat: chat, text: typed.text, sendAt: at)
         s.replyTo = replyTo
@@ -76,7 +76,7 @@ extension Messenger {
         let id = UUID().uuidString.lowercased()
         let dir = scheduledDir(id)
         let fm = FileManager.default
-        let group = isGroupChat(chat)
+        let group = allowsMentions(chat)
         do {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             var parts = [ScheduledMedia.Part]()
@@ -217,7 +217,7 @@ extension Messenger {
         switch step.way {
         case .image:
             let jpeg = try Data(contentsOf: url)
-            if viewOnce { return try await sendViewOncePhoto(jpeg: jpeg, width: part.width, height: part.height, to: chat) }
+            if viewOnce { return try await sendViewOncePhoto(jpeg: jpeg, width: part.width, height: part.height, to: chat, replyTo: step.replyTo) }
             var media = MessageMedia()
             if let album = step.album { media.album = .init(id: album.id, index: album.index, count: album.count) }
             return try await sendMediaMessage(to: chat, text: step.caption ?? "", replyTo: step.replyTo, sentAt: step.timestamp, media: media,

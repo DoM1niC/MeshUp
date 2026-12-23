@@ -13,7 +13,6 @@ final class NetRuntime {
     var pendingOps = [String: (kind: String, chat: String)]()
     var watchTask: Task<Void, Never>?
     var watched: String?
-    var typingUntil = [String: Date]()
     /// Medien, die die Bridge nicht holen konnte (Datei-ID → Fehler; NetResult „file:<id>“).
     var mediaProblems = [String: NetError]()
     /// Datei-ID → wann zuletzt geprüft wurde, ob das Gateway ihr Medium wiederherstellen muss (nur im Speicher).
@@ -617,12 +616,15 @@ extension Messenger {
         switch inner {
         case .message(let m):
             try await onNetMessage(b, chat, e, m, innerData: innerData, sender: sender, quiet: quiet, backfill: backfill)
-        case .edit(let id, let text, _, _):
+        case .edit(let id, let text, _, let mentions):
             guard let mid = store.netMessageId(chat: chat.id, eventOrTxn: id), let m = store.message(mid, chat: chat.id), !m.deleted else { return }
             let body = String(text.prefix(Messenger.maxText))
             // Eigene Emoji des Netzes ersetzt die Bearbeitung (Chats/CustomEmojis.swift).
             if m.outgoing { if sender == myKey { store.editOwn(chat: chat.id, id: mid, text: body); applyNetEditEmojis(chat: chat.id, m, inner: innerData, text: body) } }
             else if (m.sender ?? peerOf(chat)) == sender { store.editMessage(chat: chat.id, id: mid, text: body); applyNetEditEmojis(chat: chat.id, m, inner: innerData, text: body) }
+            if !chat.isDirect, m.outgoing ? sender == myKey : m.sender == sender {
+                store.setMentions(chat: chat.id, id: mid, Mention.clean(mentionsFromNet(mentions, bridge: b, network: chat.network), text: body))
+            }
             emit(.changed(chat: chat.id))
         case .delete(let ids):
             let local = ids.prefix(100).compactMap { store.netMessageId(chat: chat.id, eventOrTxn: $0) }
@@ -695,12 +697,12 @@ extension Messenger {
         if let poll = m.poll, (m.text ?? "").isEmpty { text = poll.options.joined(separator: " / ") }
         guard !text.isEmpty || m.image != nil || incoming.media != nil else { return }
         let at = min(max(e.at, 1), now)
-        let read = outgoing || backfill || (openChat == chat.id && foreground)
         // Thread geprüft und nie verschachtelt, Rückfall-Antwort auf die Wurzel (Chats/ThreadRules.swift).
         let thread = ThreadRules.incoming(m.thread, messageId: e.eventId, story: m.storyId != nil).map { t in
             let local = store.netMessageId(chat: chat.id, eventOrTxn: t) ?? t
             return ThreadRules.normalize(local, known: store.message(local, chat: chat.id))
         }
+        let read = outgoing || backfill || (reads(chat.id) && thread == nil)
         let quoted = m.replyTo.flatMap { store.netMessageId(chat: chat.id, eventOrTxn: $0) ?? $0 }
         let reply = ThreadRules.fallback(m.replyFallback, replyTo: quoted, thread: thread) ? thread : quoted
         var message = ChatMessage(id: e.eventId, chat: chat.id, outgoing: outgoing, kind: .text, text: String(text.prefix(Messenger.maxText)), sentAt: e.at,
@@ -718,14 +720,18 @@ extension Messenger {
         if let image = m.image, image.count <= Envelope.maxSize {
             store.setImage(chat: chat.id, id: e.eventId, data: image, width: m.imageWidth, height: m.imageHeight)
         }
+        // Erwähnungen (Bridge-Link 1.13): nur in Gruppen, nicht an Karten, Umfragen, Standorten und Stickern.
+        if !chat.isDirect, !m.mentions.isEmpty, m.poll == nil, incoming.media?.card == nil, incoming.media?.location == nil, incoming.media?.sticker == nil {
+            store.setMentions(chat: chat.id, id: e.eventId, Mention.clean(mentionsFromNet(m.mentions, bridge: b, network: chat.network), text: message.text))
+        }
         await applyIncomingMedia(chat.id, e.eventId, incoming, now: now)
         // Eigene Emoji des Netzes am Text bzw. an der Bildunterschrift (Chats/CustomEmojis.swift).
         if !m.emojis.isEmpty, m.poll == nil, incoming.media?.card == nil, incoming.media?.location == nil, incoming.media?.sticker == nil {
             applyNetCustomEmojis(chat: chat.id, id: e.eventId, m.emojis, text: message.text)
         }
         emit(.changed(chat: chat.id))
-        guard !read, !quiet, !store.chatSettings(chat.id).muted else { return }
-        let body = m.poll != nil ? "📊 " + text : (incoming.preview ?? text)
+        guard !read, !quiet, mayNotify(chat.id, message: e.eventId) else { return }
+        let body = ThreadRules.preview(m.poll != nil ? "📊 " + text : (incoming.preview ?? text), thread: thread)
         let preview = chat.isDirect ? body : "\(Messenger.plainLabel(netNames(chat.id)[sender] ?? store.netGhost(sender)?.name ?? "?")): \(body)"
         emit(.incoming(chat: chat.id, messageId: e.eventId, sender: chat.title, preview: preview))
     }
@@ -748,12 +754,14 @@ extension Messenger {
         }
         guard let chat = store.netChat(chatId), !chat.hidden, let mid = store.netMessageId(chat: chatId, eventOrTxn: r.upTo),
               let m = store.message(mid, chat: chatId) else { return }
-        if r.played || r.opened, !r.delivered { return }
+        if r.played || r.opened, !r.delivered { return onNetOpened(b, chat, r, m) }
         if NetIds.isOwner(r.reader, owner: b.owner) || r.reader == "self" {
             store.markNetRead(chat: chatId, upTo: m.receivedAt)
         } else if r.delivered {
             store.raiseStatus(chat: chatId, ids: [mid], to: .delivered)
+            recordNetReceipt(b, chat, r, upTo: m, delivered: true)
         } else if acceptsReceipts {
+            recordNetReceipt(b, chat, r, upTo: m, delivered: false)
             // Wie bei MeshUp: Wer selbst keine Lesebestätigungen sendet, sieht auch keine. Einzelchat: blau, sobald das Gegenüber
             // gelesen hat; Gruppe: erst, wenn alle gelesen haben (Messenger+NetExtras).
             if chat.isDirect {
@@ -778,6 +786,7 @@ extension Messenger {
                 ref.error = nil
                 store.setNetRef(ref)
                 store.raiseStatus(chat: ref.chat, ids: [ref.id], to: a.deliveredTo.isEmpty ? .sent : .delivered)
+                confirmNetAck(b, chat: ref.chat, id: ref.id, a)
             } else {
                 ref.error = a.error?.code ?? "unknown"
                 store.setNetRef(ref)
@@ -808,14 +817,8 @@ extension Messenger {
             let chat = NetIds.chat(b.key, s.chatId)
             guard store.netChat(chat) != nil else { return }
             let ttl = (1...30_000).contains(s.timeoutMs) ? s.timeoutMs : Messenger.netTypingMs
-            net.typingUntil[chat] = s.typing ? Date().addingTimeInterval(TimeInterval(ttl) / 1000) : nil
-            emit(.typing(chat: chat, typing: s.typing))
-            if s.typing {
-                Task { [weak self] in
-                    try? await Task.sleep(nanoseconds: UInt64(ttl) * 1_000_000)
-                    await self?.expireNetTyping(chat)
-                }
-            }
+            let user = s.user.map { NetIds.ghost(b.key, NetIds.networkOf($0) ?? "net", $0) } ?? ""
+            setTyping(chat, user: user, typing: s.typing, recording: s.recording, ttl: TimeInterval(ttl) / 1000)
         case NetFrame.presence:
             guard netPresenceAllowed, let p = try? NetPresence.decode(body) else { return }
             let network = store.netChats(bridge: b.key).first?.network ?? "net"
@@ -826,12 +829,6 @@ extension Messenger {
         default:
             break
         }
-    }
-
-    private func expireNetTyping(_ chat: String) {
-        guard let until = net.typingUntil[chat], until <= Date() else { return }
-        net.typingUntil[chat] = nil
-        emit(.typing(chat: chat, typing: false))
     }
 
     /// Chat geöffnet bzw. geschlossen: der Bridge sagen, dass er offen ist (NET_WATCH alle 30 s), für Online-Status und Tippen.
@@ -888,6 +885,8 @@ extension Messenger {
         store.insert(ChatMessage(id: id, chat: chat, outgoing: true, kind: .text, text: body, sentAt: now, receivedAt: now, status: .pending,
                                  read: true, replyTo: draft.replyTo, expiresAt: ttl > 0 ? now + ttl : 0, edited: false, deleted: false))
         store.setExtras(chat: chat, id: id, poll: draft.poll, link: draft.link, thread: draft.thread, forwarded: draft.forwarded)
+        let spans = c.isDirect || draft.storyId != nil ? [] : Mention.clean(draft.mentions, text: body)
+        if !spans.isEmpty { store.setMentions(chat: chat, id: id, spans) }
         store.updateChatSettings(chat) { $0.draft = "" }
         if let image = draft.image { store.setImage(chat: chat, id: id, data: image, width: draft.imageWidth, height: draft.imageHeight) }
         store.setNetRef(NetMessageRef(chat: chat, id: id, eventId: nil, txn: id))
@@ -901,6 +900,7 @@ extension Messenger {
         payload.imageWidth = draft.imageWidth
         payload.imageHeight = draft.imageHeight
         payload.forwarded = draft.forwarded
+        payload.mentions = mentionsToNet(spans, bridge: b)
         if b.has("preview.v1") { payload.link = draft.link }
         payload.poll = draft.poll
         payload.thread = draft.thread.map { store.netEventId(chat: chat, id: $0) ?? $0 }
@@ -911,7 +911,7 @@ extension Messenger {
 
     /// Medien-Nachricht in einen Netz-Chat (aus Messenger.sendMediaMessage).
     func sendNetMedia(id: String, to chat: String, text: String, replyTo: String?, sentAt: Int64?, media: MessageMedia,
-                      image: (data: Data, width: Int, height: Int)?, attachments: [IncomingMedia.Attachment],
+                      image: (data: Data, width: Int, height: Int)?, attachments: [IncomingMedia.Attachment], mentions: [Mention] = [],
                       build: (inout MessagePayload) -> Void) async throws -> String {
         guard let c = store.netChat(chat), let b = store.netBridge(c.bridge), b.paired else { throw MediaError("Netz-Chat ohne Bridge") }
         guard netMayWrite(chat) else { throw MediaError("Kein Recht, hier zu schreiben") }
@@ -921,6 +921,8 @@ extension Messenger {
         var payload = MessagePayload(id: id, sentAt: now, text: body.isEmpty ? nil : body, replyTo: replyTo.map { store.netEventId(chat: chat, id: $0) ?? $0 },
                                      expiresInMs: ttl)
         build(&payload)
+        let spans = c.isDirect ? [] : Mention.clean(mentions, text: body)
+        payload.mentions = mentionsToNet(spans, bridge: b)
         // Im Thread gesendet (Chats/ThreadRules.swift): Wurzel als Ereignis-ID.
         let root = mediaThread(chat)
         let reply = applyMediaThread(root, replyTo: replyTo, chat: chat, id: id, payload: &payload)
@@ -931,6 +933,7 @@ extension Messenger {
         if let image { store.setImage(chat: chat, id: id, data: image.data, width: image.width, height: image.height) }
         for a in attachments { store.setAttachment(chat: chat, id: id, kind: a.kind, a.data) }
         store.setMedia(chat: chat, id: id, media)
+        if !spans.isEmpty { store.setMentions(chat: chat, id: id, spans) }
         if let root { store.setThread(chat: chat, id: id, root) }
         store.setNetRef(NetMessageRef(chat: chat, id: id, eventId: nil, txn: id))
         emit(.changed(chat: chat))
@@ -958,7 +961,7 @@ extension Messenger {
             kind = "react"
         case .edit(let id, let text, let editedAt, let mentions):
             guard let target = ev(id) else { return }
-            inner = .edit(id: target, text: text, editedAt: editedAt, mentions: mentions)
+            inner = .edit(id: target, text: text, editedAt: editedAt, mentions: mentionsToNet(mentions, bridge: b))
             kind = "edit"
         case .delete(let ids):
             let targets = ids.compactMap(ev)
@@ -979,16 +982,10 @@ extension Messenger {
         try await sendNetPayload(b, c, txn: txn, inner, messageId: nil)
     }
 
-    /// Gelesen (aus Messenger.markRead): die neueste fremde Nachricht an die Bridge.
-    func sendNetRead(_ chat: String) async {
-        guard let c = store.netChat(chat), let b = store.netBridge(c.bridge), b.paired, let newest = store.newestIncoming(chat: chat) else { return }
-        await sendToBridge(b.key, .read(NetRead(chatId: c.remoteId, eventId: newest.id, at: Store.now())))
-    }
-
     /// „tippt …“ (aus Messenger.sendTyping) – nur über eine bestehende Verbindung zur Bridge.
-    func sendNetTyping(_ chat: String, typing: Bool) async {
+    func sendNetTyping(_ chat: String, typing: Bool, recording: Bool = false) async {
         guard let c = store.netChat(chat) else { return }
-        _ = await engine.sendFrame(to: c.bridge, NetFrame.signal, NetSignal(chatId: c.remoteId, typing: typing).encode())
+        _ = await engine.sendFrame(to: c.bridge, NetFrame.signal, NetSignal(chatId: c.remoteId, typing: typing, recording: recording).encode())
     }
 
     /// Stumm, angeheftet, archiviert hier geändert (aus Messenger.updateChat): auch im Netz.

@@ -175,7 +175,7 @@ extension Messenger {
         switch content {
         case .group(let p):
             try await onGroupPayload(sender, p, arrival: arrival, me: recipient)
-        case .message, .reaction, .vote, .pollClose, .timer, .pin, .delete, .edit, .readReceipt:
+        case .message, .reaction, .vote, .pollClose, .timer, .pin, .delete, .edit, .readReceipt, .media(.locationUpdate), .media(.opened):
             _ = try await groupContent(sender, content, me: recipient)
         default:
             log.debug("Inhalt an Pseudonym \(String(recipient.prefix(8)), privacy: .public) verworfen (keine Gruppe)")

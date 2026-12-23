@@ -20,6 +20,9 @@ extension Messenger {
     /// Fähigkeiten von [key] laut letztem Hello (0 = unbekannt).
     func peerFeatures(_ key: String) -> Int { store.peerFeatures(key) }
 
+    /// Signiert [key] Gruppenstände (FEATURE_GROUP_SIGNATURES)? Sonst nehmen die anderen seine Änderungen als Admin nicht an.
+    public func signsGroups(_ key: String) -> Bool { peerFeatures(key) & 256 != 0 }
+
     /// Aus dem Hello einer Verbindung merken (peerConnected).
     func notePeerFeatures(_ key: String, _ features: Int) {
         guard key.isMeshKey, features >= 0 else { return }

@@ -250,6 +250,11 @@ public enum ChatExportFormat {
         }
     }
 
+    /// Hinweis auf eine angepinnte Nachricht (Pins.pinnedText); [who] = nil heißt: man selbst.
+    public static func pinnedText(who: String?) -> String {
+        who.map { "\($0) hat eine Nachricht angepinnt." } ?? "Du hast eine Nachricht angepinnt."
+    }
+
     /// Systemnachricht zu einer geänderten Nachrichtendauer (ChatRepository.timerText); [who] = nil heißt: man selbst.
     public static func timerText(who: String?, ms: Int64) -> String {
         if ms <= 0 { return who.map { "\($0) hat selbstlöschende Nachrichten deaktiviert." } ?? "Du hast selbstlöschende Nachrichten deaktiviert." }

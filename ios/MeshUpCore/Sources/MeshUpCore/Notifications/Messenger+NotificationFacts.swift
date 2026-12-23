@@ -32,8 +32,7 @@ extension Messenger {
                 let key = NotificationFacts.key(chat: chat, id: id)
                 guard facts.messages[key] == nil, let m = store.message(id, chat: chat) else { continue }
                 let expired = m.expiresAt > 0 && m.expiresAt <= now
-                let mentionsMe = !m.outgoing && m.mentions.contains { $0.id == myKey || $0.id == Mention.all }
-                facts.messages[key] = NotificationFacts.Message(read: m.read, gone: m.deleted || expired, mentionsMe: mentionsMe)
+                facts.messages[key] = NotificationFacts.Message(read: m.read, gone: m.deleted || expired, mentionsMe: mentionsMe(m))
                 if m.expiresAt > 0 { later(m.expiresAt) }
             case .reaction(let chat, let id, let reactor):
                 // Steht noch, auf einer Nachricht, die es noch gibt (Notifications/ReactionNotice.swift).

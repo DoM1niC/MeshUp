@@ -197,6 +197,63 @@ final class NetworksMessengerTests: XCTestCase {
         return bf
     }
 
+    /// Gruppe im Netz: Erwähnungen kommen mit den IDs der Bridge und gehen mit ihnen hinaus; stumm meldet sie sich nur, wenn ich
+    /// gemeint bin.
+    func testMentionsInANetGroup() async throws {
+        let phone = try await peer("Dominic"), bridge = try await peer("Bridge")
+        _ = await phone.core.pairBridge(link(bridge, secret: Crypto.randomBytes(16)))
+        try await deliver(phone, bridge, open: false)
+        let anna = "@whatsapp_4917012345:bridge.meshup.invalid", remote = "!team:bridge.meshup.invalid"
+        var hello = NetHello()
+        hello.owner = Self.owner
+        hello.networks = [NetNetwork(id: "whatsapp", displayName: "WhatsApp")]
+        var group = NetChat(chatId: remote, network: "whatsapp", kind: "group")
+        group.name = "Team"
+        group.members = [NetMember(id: Self.owner, name: "Dominic"), NetMember(id: anna, name: "Anna")]
+        func event(_ id: String, _ text: String, _ mentions: [Mention]) throws -> NetEvent {
+            var e = NetEvent(chatId: remote, eventId: "$\(id):bridge.meshup.invalid", sender: anna, at: Store.now())
+            var m = MessagePayload(id: e.eventId, sentAt: e.at, text: text)
+            m.mentions = mentions
+            e.inner = try Payload.message(m).encode()
+            return e
+        }
+        try await bridgeSends(bridge, phone, [.hello(hello), .chat(group)])
+        let chat = NetIds.chat(bridge.key, remote), annaHere = NetIds.ghost(bridge.key, "whatsapp", anna)
+        await phone.core.updateChat(chat) { $0.mutedUntil = Int64.max / 2 }
+        let log = EventLog(), events = phone.core.events
+        let listener = Task { for await e in events { await log.add(e) } }
+        defer { listener.cancel() }
+
+        let me = try event("m1", "Hallo @Dominic", [Mention(id: Self.owner, start: 6, length: 8)])
+        let her = try event("m2", "Ich bin @Anna", [Mention(id: anna, start: 8, length: 5), Mention(id: "@quatsch", start: 0, length: 3)])
+        try await bridgeSends(bridge, phone, [.event(me), .event(her)])
+        XCTAssertEqual(phone.core.store.message(me.eventId, chat: chat)?.mentions, [Mention(id: phone.key, start: 6, length: 8)])
+        XCTAssertEqual(phone.core.store.message(her.eventId, chat: chat)?.mentions, [Mention(id: annaHere, start: 8, length: 5)])
+        XCTAssertEqual(phone.core.store.message(her.eventId, chat: chat)?.sender, annaHere)
+        try await eventually("Hinweis", timeout: 3) { await log.events.contains { if case .incoming = $0 { return true } else { return false } } }
+        let notified = await log.events.compactMap { if case .incoming(_, let id, _, _) = $0 { return id } else { return nil } }
+        XCTAssertEqual(notified, [me.eventId], "stumm: nur, wo ich gemeint bin")
+
+        // Vorschläge und Senden: im Text der Name aus der Gruppe, hinaus die ID der Bridge.
+        let people = await phone.core.mentionPeople(chat)
+        XCTAssertEqual(people[annaHere]?.label, "Anna")
+        XCTAssertEqual(people[phone.key]?.me, true)
+        let id = try await phone.core.send(.typed("@Anna danke", mentions: [Mention(id: annaHere, start: 0, length: 5)]), to: chat)
+        XCTAssertEqual(phone.core.store.message(id, chat: chat)?.mentions.map(\.id), [annaHere])
+        let delivered = try await deliver(phone, bridge, open: false)
+        let out = try XCTUnwrap(sends(delivered).first)
+        guard case .message(let sent) = try Payload.decode(out.inner) else { return XCTFail("NetSend.inner") }
+        XCTAssertEqual(sent.mentions, [Mention(id: anna, start: 0, length: 5)])
+    }
+
+    func testGhostIdRoundTrip() {
+        let ghost = "@whatsapp_4917012345:bridge.meshup.invalid"
+        XCTAssertEqual(NetIds.ghostId(of: NetIds.ghost("12345678ab", "whatsapp", ghost)), ghost)
+        XCTAssertNil(NetIds.ghostId(of: "x:12345678:whatsapp:" + String(repeating: "a", count: 32)), "Prüfsumme lässt sich nicht umkehren")
+        XCTAssertNil(NetIds.ghostId(of: "x:12345678:chat"))
+        XCTAssertNil(NetIds.ghostId(of: String(repeating: "a", count: 64)))
+    }
+
     func testBridgeLinkParsing() {
         let k = Data(repeating: 0xab, count: 32), s = Data(repeating: 0x01, count: 16)
         func b64(_ d: Data) -> String { d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }

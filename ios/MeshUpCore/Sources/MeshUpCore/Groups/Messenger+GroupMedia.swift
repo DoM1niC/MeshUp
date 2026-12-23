@@ -5,17 +5,15 @@ import Foundation
 /// (sendGroupMessage) – mit Bildunterschrift samt Erwähnungen. Dateien lädt jedes Mitglied direkt vom Absender (FileTransfers,
 /// [groupFileSources]).
 ///
-/// Wie die App: In anonymen Gruppen keine Datei-Angebote (sie liefen über die echte Kennung). Annahme (iOS): Live-Standort und die
-/// Bitte darum gehen nicht in Gruppen – ihre Aktualisierungen laufen hier nur im Einzelchat.
+/// Wie die App: In anonymen Gruppen keine Datei-Angebote (sie liefen über die echte Kennung); die Bitte um den Live-Standort geht nur
+/// im Einzelchat. Ein Live-Standort geht auch in Gruppen, seine Aktualisierungen an alle Mitglieder.
 extension Messenger {
     func sendGroupMedia(id: String, group chat: String, text: String, replyTo: String?, sentAt: Int64?, media: MessageMedia,
                         image: (data: Data, width: Int, height: Int)?, attachments: [IncomingMedia.Attachment], mentions: [Mention],
                         build: (inout MessagePayload) -> Void) async throws -> String {
         guard let g = store.group(chat), mayPostInGroup(chat) else { throw MediaError("Du kannst in dieser Gruppe nichts senden") }
         if g.anonymous && media.file != nil { throw MediaError("In anonymen Gruppen sind große Dateien nicht möglich") }
-        if (media.location?.liveUntil ?? 0) > 0 || media.locationRequest != nil {
-            throw MediaError("Live-Standort geht nur im Einzelchat")
-        }
+        if media.locationRequest != nil { throw MediaError("Um den Live-Standort lässt sich nur im Einzelchat bitten") }
         let body = String(text.prefix(Messenger.maxText))
         let now = sentAt ?? Store.now()
         let ttl = store.chatSettings(chat).disappearingMs
@@ -45,14 +43,13 @@ extension Messenger {
 
     /// Medien einer empfangenen Gruppennachricht (nach dem Speichern unter [id]): dieselbe Prüfung wie im Einzelchat
     /// (incomingMedia), Chat ist die Gruppe. Fotos im Umschlag und Sprachnachrichten legt onGroupMessage selbst ab; in anonymen
-    /// Gruppen keine Datei-Angebote, Live-Standort und Bitten darum nicht in Gruppen. Liefert die Vorschau für die Mitteilung.
+    /// Gruppen keine Datei-Angebote, Bitten um den Live-Standort nicht in Gruppen. Liefert die Vorschau für die Mitteilung.
     func applyGroupMedia(_ groupId: String, _ id: String, _ m: MessagePayload, anonymous: Bool, now: Int64) async -> String? {
         var copy = m
         copy.id = id
         copy.audio = nil
         copy.waveform = nil
         copy.locationRequest = nil
-        if copy.location?.liveUntil ?? 0 > 0 { copy.location?.liveUntil = 0 }
         if anonymous {
             copy.file = nil
             copy.stickerPack?.file = nil

@@ -98,7 +98,7 @@ extension Messenger {
         p.id = txn
         p.groupId = nil
         p.tally = false
-        p.mentions = []
+        p.mentions = mentionsToNet(p.mentions, bridge: b)
         p.replyTo = m.replyTo.map { store.netEventId(chat: chat, id: $0) ?? $0 } ?? m.storyId.flatMap { store.netStory($0)?.eventId }
         p.thread = m.thread.map { store.netEventId(chat: chat, id: $0) ?? $0 }
         if !b.has("preview.v1") { p.link = nil }

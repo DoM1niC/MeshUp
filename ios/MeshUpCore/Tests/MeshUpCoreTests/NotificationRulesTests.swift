@@ -216,13 +216,12 @@ final class NotificationRulesTests: XCTestCase {
         XCTAssertEqual(shown.map { NotificationRules.action($0, facts: f, prefs: NotificationPrefs()) },
                        [.keep, .keep, .remove, .remove, .remove, .keep, .remove, .conceal, .keep, .remove, .remove, .conceal])
 
-        // Blockiert: alles von ihm weg; die Liste kennt ihn nicht mehr.
+        // Blockiert: alles von ihm weg; der Chat selbst bleibt in der Liste.
         var blocked = try XCTUnwrap(store.contact(anna))
         blocked.blocked = true
         store.upsert(blocked)
         f = await m.notificationFacts(for: shown, now: now)
         XCTAssertEqual(f.blocked, [anna])
-        XCTAssertNil(f.chats[anna])
         XCTAssertTrue(f.settledStories.contains("s1"), "Status vom Blockierten")
         XCTAssertEqual(NotificationRules.action(shown[0], facts: f, prefs: NotificationPrefs()), .remove)
         // Ohne Benachrichtigungen zu Chats wird die Liste gar nicht erst gelesen.

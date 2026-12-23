@@ -47,12 +47,16 @@ public enum MessengerEvent: Sendable, Equatable {
 
 public struct ConnectionStatus: Sendable, Equatable {
     public var nodes: [String] = []
+    /// Direkt verbunden – unabhängig vom Online-Status.
     public var linked: Set<String> = []
+    /// Davon gerade in der App und für mich sichtbar („online“; wer den eigenen Status verbirgt, sieht auch den der anderen nicht).
+    public var online: Set<String> = []
     public var mailboxNodes: [String] = []
 
-    public init(nodes: [String] = [], linked: Set<String> = [], mailboxNodes: [String] = []) {
+    public init(nodes: [String] = [], linked: Set<String> = [], online: Set<String> = [], mailboxNodes: [String] = []) {
         self.nodes = nodes
         self.linked = linked
+        self.online = online
         self.mailboxNodes = mailboxNodes
     }
 }
@@ -98,10 +102,13 @@ public actor Messenger: MeshEngineDelegate {
     private(set) var running = false
     var foreground = true
     var openChat: String?
+    /// Im offenen Chat steht man unten ([setReading]).
+    var reading = true
     private var presence = [String: PresenceSignal]()
     private var pendingRoutes = [String: [RouteInfo]]()
     private var housekeeping: Task<Void, Never>?
-    private var typingUntil = [String: Date]()
+    /// Wer in welchem Chat gerade tippt bzw. aufnimmt ([typists]).
+    private var typing = [String: [String: Typist]]()
 
     /// Länger nimmt der MVP Namen und Texte nicht an (wie ChatRepository.MAX_NAME/MAX_TEXT).
     static let maxName = 64
@@ -207,19 +214,30 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Die App geht in den Hintergrund: alles Wartende ins Postfach, dann ruhen (iOS hält Verbindungen nicht offen).
     public func willSleep() async -> Int {
-        noteActive()
+        // Nach einem Abruf im Hintergrund war niemand in der App: „zuletzt online“ bleibt, wie es war.
+        if foreground { noteActive() }
         foreground = false
         await engine.broadcastPresence()
         return await mailbox.deposit(beforeSleep: true)
     }
 
+    /// Die App ist vorn und zu sehen (nicht unter der App-Sperre): online, Neues im offenen Chat gilt als gelesen.
     public func didWake() async {
         foreground = true
+        await reconnect()
+        if let openChat, reading { await markRead(chat: openChat) }
+    }
+
+    /// Nur die Verbindungen aufwecken (Abruf im Hintergrund, Anruf-Push): niemand sieht hin – nichts gilt als gelesen, ich bin nicht online.
+    public func reconnect() async {
         // Nach dem Ruhen sind Verbindungen oft tot, ohne dass es jemand merkte: still gewordene gleich neu aufbauen.
         await relay.reconnectQuiet()
         await engine.broadcastPresence()
         await refreshWanted()
     }
+
+    /// Vor dem Start bekannt: im Hintergrund gestartet bzw. unter der App-Sperre.
+    public func startUnseen() { foreground = false }
 
     /// Eigene Push-Adresse aus dem APNs-Geräte-Token: https://<APNs-Name des eigenen Nodes>/apns/<Token>. Ohne Node mit APNs
     /// keine. Neue Adresse: ins Postfach (der Node weckt) und ins Profil (Kontakte wecken selbst) – neue Profilversion.
@@ -398,20 +416,34 @@ public actor Messenger: MeshEngineDelegate {
         let nodes = await relay.connectedNodes
         // Postfach ausgeschaltet (Transport/Messenger+Connections.swift): keins eingerichtet.
         let boxes = await mailbox.isEnabled ? nodes.filter { $0.value.hasMailbox }.keys.sorted() : []
-        return ConnectionStatus(nodes: nodes.keys.sorted(), linked: await engine.linkedKeys, mailboxNodes: boxes)
+        let linked = await engine.linkedKeys
+        let online = Set(privacy.canSeeOnline ? linked.filter { presence[$0]?.active ?? true } : [])
+        return ConnectionStatus(nodes: nodes.keys.sorted(), linked: linked, online: online, mailboxNodes: boxes)
     }
 
     public func isOnline(_ key: String) async -> Bool {
-        guard await engine.hasLink(key) else { return false }
+        guard privacy.canSeeOnline, await engine.hasLink(key) else { return false }
         return presence[key]?.active ?? true
     }
 
-    /// Chat [chat] ist offen (bzw. keiner): Eingehendes darin gilt sofort als gelesen.
+    /// Steht man im offenen Chat unten? Liest man weiter oben im Verlauf, bleibt Neues ungelesen, bis man wieder unten ist (LiveRead der
+    /// App): Eine Lesebestätigung soll heißen, dass die Nachricht auf dem Bildschirm war.
+    public func setReading(_ on: Bool, chat: String) async {
+        guard openChat == chat, reading != on else { return }
+        reading = on
+        if on && foreground { await markRead(chat: chat) }
+    }
+
+    /// Hat man die Haupt-Timeline von [chat] gerade vor sich? Dann gilt Neues darin sofort als gelesen.
+    func reads(_ chat: String) -> Bool { openChat == chat && foreground && reading }
+
+    /// Chat [chat] ist offen (bzw. keiner): Eingehendes darin gilt sofort als gelesen, solange man unten steht ([setReading]).
     public func setOpenChat(_ chat: String?) async {
         openChat = chat
+        reading = true
         await netOpenChatChanged(chat)
         await guestsMayChange()
-        if let chat { await markRead(chat: chat) }
+        if let chat, foreground { await markRead(chat: chat) }
     }
 
     /// Textnachricht senden; liefert die Nachrichten-ID.
@@ -424,6 +456,9 @@ public actor Messenger: MeshEngineDelegate {
     /// Timer des Chats. Liefert die ID.
     @discardableResult
     public func send(_ draft: OutgoingMessage, to chat: String) async throws -> String {
+        var draft = draft
+        // Im Thread geht das Antwortziel immer mit: echt oder als Rückfall auf die Wurzel für Geräte ohne Threads (replyFallback).
+        if draft.replyTo == nil { draft.replyTo = draft.thread }
         if chat.isNetChat { return try await sendNet(draft, to: chat) }
         if BroadcastRules.isListId(chat) { return try await sendBroadcast(draft, list: chat) }
         let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -472,15 +507,17 @@ public actor Messenger: MeshEngineDelegate {
         try await sendControl(.reaction(messageId: messageId, emoji: emoji, at: now), to: chat)
     }
 
-    /// Eigene Textnachricht bearbeiten; [mentions] = Erwähnungen im neuen Text (nur in Gruppen, Groups/MentionPeople.swift).
+    /// Eigene Textnachricht bearbeiten; [mentions] = Erwähnungen im neuen Text (nur in Gruppen, Groups/Messenger+Mentions.swift).
     public func edit(_ messageId: String, in chat: String, text: String, mentions: [Mention] = []) async throws {
         if BroadcastRules.isListId(chat) { return try await editBroadcast(messageId, list: chat, text: text) }
         guard let m = store.message(messageId, chat: chat), m.outgoing, !m.deleted, m.poll == nil else { return }
+        // Nach der Frist verwerfen die Empfänger die Änderung – dann stünde bei mir etwas anderes als bei ihnen.
+        guard abilities(chat).canEdit(m) else { throw EditTooLate() }
         let body = String(text.prefix(Messenger.maxText))
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, body != m.text || mentions != m.mentions else { return }
-        let spans = isGroupChat(chat) ? Mention.clean(mentions, text: body) : []
+        let spans = allowsMentions(chat) ? Mention.clean(mentions, text: body) : []
         store.editOwn(chat: chat, id: messageId, text: body)
-        if isGroupChat(chat) { store.setGroupMessageInfo(chat: chat, id: messageId, sender: nil, mentions: spans) }
+        if allowsMentions(chat) { store.setMentions(chat: chat, id: messageId, spans) }
         emit(.changed(chat: chat))
         try await sendControl(.edit(id: messageId, text: body, editedAt: Store.now(), mentions: spans), to: chat)
     }
@@ -488,7 +525,8 @@ public actor Messenger: MeshEngineDelegate {
     /// Eigene Nachrichten für alle löschen.
     public func deleteForAll(_ ids: [String], in chat: String) async throws {
         if BroadcastRules.isListId(chat) { return try await deleteBroadcast(ids, list: chat) }
-        let own = ids.filter { store.message($0, chat: chat)?.outgoing == true }
+        let can = abilities(chat)
+        let own = ids.filter { store.message($0, chat: chat).map { $0.outgoing && (can.net == nil || can.canDeleteForAll($0)) } == true }
         guard !own.isEmpty else { return }
         store.deleteOwn(chat: chat, ids: own)
         emit(.changed(chat: chat))
@@ -534,9 +572,10 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Nachricht für beide anpinnen ([durationMs] > 0) bzw. lösen (0).
     public func pin(_ messageId: String, in chat: String, durationMs: Int64) async throws {
-        // Höchstens drei, ältere Änderungen überholen nicht (Chats/Messenger+Pins.swift).
-        let at = Store.now()
-        applyPin(chat: chat, id: messageId, durationMs: durationMs, at: at)
+        // Höchstens drei, ältere Änderungen überholen nicht (Chats/Messenger+Pins.swift) – die eigene gilt immer, auch wenn die Uhr
+        // eines anderen vorging.
+        let at = max(Store.now(), (store.pinEntry(chat: chat, id: messageId)?.changedAt ?? 0) + 1)
+        guard applyPin(chat: chat, id: messageId, durationMs: durationMs, at: at) else { return }
         emit(.changed(chat: chat))
         try await sendControl(.pin(messageId: messageId, durationMs: durationMs, at: at), to: chat)
     }
@@ -597,11 +636,21 @@ public actor Messenger: MeshEngineDelegate {
         emit(.changed(chat: chat))
     }
 
-    public func saveDraft(_ text: String, chat: String) {
+    /// Entwurf im Eingabefeld, samt Erwähnungen („@Name“ in Gruppen).
+    public func saveDraft(_ text: String, mentions: [Mention] = [], chat: String) {
+        store.setSetting(Messenger.draftMentions + chat, mentions.isEmpty || text.isEmpty ? nil : (try? JSONEncoder().encode(mentions)).map { String(decoding: $0, as: UTF8.self) })
         guard store.chatSettings(chat).draft != text else { return }
         store.updateChatSettings(chat) { $0.draft = text }
         emit(.changed(chat: nil))
     }
+
+    public func draft(_ chat: String) -> (text: String, mentions: [Mention]) {
+        let text = store.chatSettings(chat).draft
+        let mentions = store.setting(Messenger.draftMentions + chat).flatMap { try? JSONDecoder().decode([Mention].self, from: Data($0.utf8)) } ?? []
+        return (text, Mention.clean(mentions, text: text))
+    }
+
+    static let draftMentions = "draft.mentions."
 
     public func search(_ query: String, chat: String? = nil) -> [ChatMessage] { store.search(query, chat: chat) }
 
@@ -653,8 +702,18 @@ public actor Messenger: MeshEngineDelegate {
     public func sendTyping(to chat: String, typing: Bool) async {
         // Tipp-Anzeige abgeschaltet (Privacy/Messenger+Privacy.swift): nichts senden.
         guard sendsTyping else { return }
-        if chat.isNetChat { return await sendNetTyping(chat, typing: typing) }
-        await engine.sendTyping(to: chat, typing: typing)
+        await sendTypingSignal(to: chat, typing: typing, recording: false)
+    }
+
+    /// „Tippt …“ bzw. „nimmt auf …“: im Einzelchat ans Gegenüber, in der Gruppe an alle Mitglieder, im Netz-Chat an die Bridge. Läuft über
+    /// direkte Verbindungen mit der eigenen Identität – als Pseudonym deshalb nie.
+    func sendTypingSignal(to chat: String, typing: Bool, recording: Bool) async {
+        if chat.isNetChat { return await sendNetTyping(chat, typing: typing, recording: recording) }
+        guard !BroadcastRules.isListId(chat) else { return }
+        guard isGroupChat(chat) else { return await engine.sendTyping(to: [chat], TypingSignal(typing: typing, recording: recording)) }
+        guard let g = store.group(chat), g.active, !g.anonymous else { return }
+        let members = Set(store.groupMembers(chat).map(\.key)).subtracting([myKey])
+        await engine.sendTyping(to: members, TypingSignal(typing: typing, groupId: chat, recording: recording))
     }
 
     // ---------------------------------------------------------------- Versiegeln
@@ -810,16 +869,58 @@ public actor Messenger: MeshEngineDelegate {
             store.upsert(c)
         }
         emit(.changed(chat: key))
+        emit(.connectivity(await connectionStatus()))
     }
 
     func peerTyping(_ key: String, _ signal: TypingSignal) async {
-        guard signal.groupId == nil else { return }
-        typingUntil[key] = signal.typing ? Date().addingTimeInterval(6) : nil
-        peerRecording(key, signal)
-        emit(.typing(chat: key, typing: signal.typing))
+        let account = store.accountOf(key)
+        if let group = signal.groupId {
+            // Nur von Mitgliedern – sonst könnte jeder Kontakt in jeder Gruppe „tippen“.
+            guard store.group(group)?.active == true, store.groupMembers(group).contains(where: { $0.key == account }) else { return }
+            setTyping(group, user: account, typing: signal.typing, recording: signal.recording)
+        } else {
+            setTyping(account, user: account, typing: signal.typing, recording: signal.recording)
+        }
     }
 
-    public func isTyping(_ key: String) -> Bool { (typingUntil[key] ?? .distantPast) > Date() }
+    /// Wer in einem Chat gerade tippt bzw. eine Sprachnachricht aufnimmt.
+    public struct Typist: Equatable, Sendable {
+        /// Schlüssel des Mitglieds bzw. Kontakts; in Netz-Gruppen dessen Kennung im Netz, leer = unbekannt.
+        public var key: String
+        public var recording: Bool
+        var until: Date
+    }
+
+    public func typists(_ chat: String) -> [Typist] {
+        (typing[chat] ?? [:]).values.filter { $0.until > Date() }.sorted { $0.key < $1.key }
+    }
+
+    public func isTyping(_ chat: String) -> Bool { !typists(chat).isEmpty }
+
+    /// Nimmt in [chat] gerade jemand eine Sprachnachricht auf?
+    public func isRecording(_ chat: String) -> Bool { typists(chat).contains(where: \.recording) }
+
+    /// Bleibt das nächste Lebenszeichen aus, endet die Anzeige nach [ttl] von selbst.
+    func setTyping(_ chat: String, user: String, typing on: Bool, recording: Bool, ttl: TimeInterval = 6) {
+        // Ohne Namen beendet (Netz): dann tippt dort niemand mehr.
+        if !on && user.isEmpty { typing[chat] = nil } else {
+            typing[chat, default: [:]][user] = on ? Typist(key: user, recording: recording, until: Date().addingTimeInterval(ttl)) : nil
+        }
+        emit(.typing(chat: chat, typing: isTyping(chat)))
+        guard on else { return }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(ttl * 1_000_000_000) + 20_000_000)
+            await self?.expireTyping(chat)
+        }
+    }
+
+    private func expireTyping(_ chat: String) {
+        guard let users = typing[chat] else { return }
+        let left = users.filter { $0.value.until > Date() }
+        guard left.count != users.count else { return }
+        typing[chat] = left.isEmpty ? nil : left
+        emit(.typing(chat: chat, typing: !left.isEmpty))
+    }
 
     func peerProfile(_ key: String, _ profile: LinkProfile) async {
         guard var c = store.contact(key) else { return }
@@ -899,7 +1000,7 @@ public actor Messenger: MeshEngineDelegate {
             applyTimer(chat: sender, ms: disappearingMs, at: at, byMe: false)
         case .pin(let messageId, let durationMs, let groupId, let at):
             guard groupId == nil else { return }
-            if applyPin(chat: sender, id: messageId, durationMs: durationMs, at: at) { emit(.changed(chat: sender)) }
+            if applyPin(chat: sender, id: messageId, durationMs: durationMs, at: at, by: displayName(sender)) { emit(.changed(chat: sender)) }
         case .addLinkPreview(let id, let link):
             guard link.url.hasPrefix("https://") || link.url.hasPrefix("http://") else { return }
             store.addLinkPreview(chat: sender, id: id, link: link)
@@ -969,7 +1070,7 @@ public actor Messenger: MeshEngineDelegate {
         // Thread geprüft und nie verschachtelt, Rückfall-Antwort auf die Wurzel (Chats/ThreadRules.swift).
         let (thread, replyTo) = incomingThread(m, chat: sender, id: m.id)
         // Thread-Antworten liest erst der offene Thread (Chats/Messenger+Chats.swift), nicht die Haupt-Timeline.
-        let read = (openChat == sender && foreground && thread == nil) || heardLive || ahead.read
+        let read = (reads(sender) && thread == nil) || heardLive || ahead.read
         let inserted = try store.insertNew(ChatMessage(
             id: m.id, chat: sender, outgoing: false, kind: kind, text: text, sentAt: m.sentAt,
             receivedAt: store.arrivalTime(chat: sender, now: now), status: .delivered,
@@ -995,7 +1096,7 @@ public actor Messenger: MeshEngineDelegate {
         emit(.changed(chat: sender))
         if !read && !store.chatSettings(sender).muted && !DeviceBridge.quiet {
             let preview = m.poll != nil ? "📊 " + (edited ?? text) : (edited ?? incoming.preview ?? text)
-            emit(.incoming(chat: sender, messageId: m.id, sender: contact.displayName, preview: preview))
+            emit(.incoming(chat: sender, messageId: m.id, sender: contact.displayName, preview: ThreadRules.preview(preview, thread: thread)))
         }
         // Weitergereicht bzw. aus dem Postfach angekommen: dem Absender den Weg melden (mit Quittung, wenn aus dem Postfach).
         if contact.saved && (!arrival.fromSender || arrival.mailbox) { reportRoute(sender, arrival) }
@@ -1162,7 +1263,7 @@ public actor Messenger: MeshEngineDelegate {
         }
         await groupHousekeeping()
         store.deleteExpiredMessages(now: now)
-        typingUntil = typingUntil.filter { $0.value > Date() }
+        sweepOwnViewOnce(now: now)
         await cleanupMedia()
     }
 

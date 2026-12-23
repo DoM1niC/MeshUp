@@ -23,6 +23,15 @@ public enum NetIds {
         return "\(prefix)\(bridgeTag(bridgeKey)):\(net):\(part(user))"
     }
 
+    /// Ghost-ID der Bridge zu einer Kontakt-ID (x:<b8>:<netz>:<id>), soweit sie sich umkehren lässt; nil bei einer Prüfsumme.
+    public static func ghostId(of id: String) -> String? {
+        guard isExternal(id) else { return nil }
+        let parts = id.dropFirst(prefix.count).split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 3, !parts[2].isEmpty, cleanNetwork(String(parts[1])) == parts[1],
+              parts[2].range(of: "^[0-9a-f]{32}$", options: .regularExpression) == nil else { return nil }
+        return "@\(parts[1])_\(parts[2]):\(server)"
+    }
+
     /// Bridge-Kürzel einer x:-ID.
     public static func tagOf(_ id: String) -> String? {
         guard isExternal(id) else { return nil }

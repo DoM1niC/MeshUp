@@ -184,6 +184,7 @@ extension Messenger {
             "id": .text(m.id), "conversationId": .text(conv.id), "senderKey": .text(sender), "outgoing": .bool(m.outgoing),
             "kind": .int(m.id.hasPrefix("call-") ? GapRules.Kind.call : GapRules.Kind.system), "text": .text(text), "timestamp": .int(timestamp), "sentAt": .int(max(1, m.sentAt)),
             "status": .int(GapRules.Status.read), "read": .bool(m.read || m.outgoing), "expiresAt": .int(max(0, m.expiresAt)),
+            "replyToId": .text(m.replyTo.map { conv.ids[$0] ?? $0 }),
         ]) else { return nil }
         return (timestamp, !m.read && !m.outgoing)
     }

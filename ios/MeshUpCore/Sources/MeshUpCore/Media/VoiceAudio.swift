@@ -16,6 +16,10 @@ public enum VoiceAudio {
     public static let maxFileBytes = 6 * 1024 * 1024
     /// Im Umschlag höchstens (MediaFiles.MAX_VOICE_BYTES) – darüber als Datei; beim Empfänger zugleich die Grenze für „Sprachnachricht im Umschlag“.
     public static let maxInlineBytes = 680 * 1024
+    /// „Einmal anhören“ im Umschlag: darüber als Datei (samt Hülle muss es in einen Umschlag passen).
+    public static let maxOnceInlineBytes = 560 * 1024
+    /// Ohne Dateien (anonyme Gruppen): so lange passt eine Aufnahme sicher in einen Umschlag (VoiceLimits.INLINE_MS).
+    public static let inlineDurationMs = 3 * 60_000
     /// Empfangene Sprachnachricht als Datei: höchstens so groß und so lang (VoiceLimits).
     public static let maxReceivedFileBytes: Int64 = 16 * 1024 * 1024
     public static let maxReceivedMs = 3 * 3600_000

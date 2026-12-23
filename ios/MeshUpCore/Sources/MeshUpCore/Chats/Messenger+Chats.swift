@@ -109,21 +109,6 @@ extension Messenger {
         }
     }
 
-    /// Hook: Sprachnachricht abgespielt bzw. Einmal-Medium geöffnet.
-    func noteOpened(_ peer: String, ids: [String]) {
-        let now = Store.now()
-        for id in ids.prefix(500) {
-            var chat = peer
-            if store.message(id, chat: peer)?.outgoing != true {
-                guard let g = store.ownGroupMessages(ids: [id]).first else { continue }
-                chat = g.chat
-            }
-            store.updateReceipt(chat: chat, messageId: id, peer: peer) { r in
-                if r.openedAt == 0 { r.openedAt = now }
-            }
-        }
-    }
-
     /// Hook: Zustellweg vom Empfänger (weitergereicht bzw. aus dem Postfach).
     func noteRoute(_ peer: String, _ entries: [RouteInfo]) {
         for e in entries.prefix(200) where e.envelope.count == 16 {
@@ -142,6 +127,7 @@ extension Messenger {
     public func setFavorite(_ chat: String, _ on: Bool) {
         store.updateChatFlags(chat) { $0.favorite = on }
         syncChatFlags(chat, favorite: on) // Abgleich eigener Geräte (Devices/Messenger+OwnSyncSend.swift)
+        if chat.isNetChat { sendNetFavorite(chat, on) }
         emit(.changed(chat: nil))
     }
 

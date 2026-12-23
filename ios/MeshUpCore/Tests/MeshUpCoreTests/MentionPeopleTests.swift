@@ -3,8 +3,27 @@ import XCTest
 @testable import MeshUpCore
 
 /// Wen man in einer Gruppe erwähnen kann – mit welchem Namen im Text, wie in den Vorschlägen, ohne Pseudonyme aufzudecken
-/// (MentionPeopleTest.kt der App; der Fall der Netz-Gruppen fehlt, iOS erwähnt dort noch nicht).
+/// (MentionPeopleTest.kt der App).
 final class MentionPeopleTests: XCTestCase {
+    func testNetGroupShowsTheNumberAndUsesTheNetId() throws {
+        let x = "x:12345678:whatsapp:lid-111", nameless = "x:12345678:whatsapp:4917"
+        let members = [NetMemberInfo(key: me, name: "", role: nil), NetMemberInfo(key: x, name: "Anna", role: nil), NetMemberInfo(key: nameless, name: "", role: nil)]
+        var ghost = NetGhostInfo(id: x, bridge: "12345678ab", network: "whatsapp", remoteId: "@whatsapp_lid-111:bridge.meshup.invalid")
+        ghost.name = "Anna B."
+        ghost.identifiers = ["tel:+4915123"]
+        let other = NetGhostInfo(id: nameless, bridge: "12345678ab", network: "whatsapp", remoteId: "@whatsapp_4917:bridge.meshup.invalid")
+        let people = MentionPeople.of(net: members, ghosts: [x: ghost, nameless: other], isMine: { $0 == self.me })
+        let a = try XCTUnwrap(people[x])
+        XCTAssertEqual(a.label, "Anna")
+        XCTAssertEqual(a.shown, "Anna B.")
+        XCTAssertEqual(a.detail, "+4915123")
+        XCTAssertTrue(a.openable)
+        XCTAssertEqual(people[nameless]?.label, "4917")
+        XCTAssertEqual(people[me]?.me, true)
+        // Die Nummer findet sie auch.
+        XCTAssertEqual(MentionPeople.suggestions(people.values, query: "15123", allLabel: "alle").compactMap { $0.person?.id }, [x])
+    }
+
     private let me = String(repeating: "a", count: 64)
     private let anna = String(repeating: "b", count: 64)
     private let pseudonym = String(repeating: "c", count: 64)
