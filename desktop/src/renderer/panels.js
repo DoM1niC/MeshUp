@@ -141,6 +141,13 @@ function closePanel() {
   renderPanel();
 }
 
+/** Liegt die Leiste rechts über dem Gespräch (schmales Fenster), schließen – sonst sähe man das Ziel des Sprungs nicht. */
+function uncoverConversation() {
+  const panel = document.getElementById('panel')?.getBoundingClientRect();
+  const conversation = document.querySelector('.conversation')?.getBoundingClientRect();
+  if (panel?.width && conversation?.width && panel.left < conversation.right - 2) closePanel();
+}
+
 /**
  * Info bzw. Suche neben dem Gespräch (wie WhatsApp am Computer). Die Leiste gleitet von rechts herein und beim Schließen
  * wieder hinaus (motion.js); ihre Spalte bleibt so lange stehen.
@@ -1487,6 +1494,7 @@ function searchHitsEl() {
  * diese; findet sie sich dort nicht, wird in den Threads gesucht (time = Zeit der Nachricht, falls bekannt).
  */
 async function jumpTo(chat, messageId, thread = null, time = 0) {
+  uncoverConversation();
   if (thread && canUse('threads')) {
     await openThread(chat, thread, { jump: messageId });
     return;

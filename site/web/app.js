@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+b5f73c4f – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+1e1d4aaf – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -6420,7 +6420,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+b5f73c4f" : "dev";
+  var VERSION = true ? "0.1.0+1e1d4aaf" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -19832,7 +19832,7 @@ function votesCard(o, most) {
       "div",
       { class: "votes-head" },
       h("b", {}, o.text),
-      most > 0 && count === most ? h("span", { class: "votes-star", title: t("poll_leading") }, icon("star")) : null,
+      most > 0 && count === most ? h("span", { class: "votes-star", title: t("poll_leading") }, icon("trophy")) : null,
       h("span", { class: "votes-count" }, t("votes_n", { count }))
     ),
     o.voters.map(
@@ -20180,6 +20180,11 @@ function openPanel(kind) {
 function closePanel() {
   S.panel = null;
   renderPanel();
+}
+function uncoverConversation() {
+  const panel = document.getElementById("panel")?.getBoundingClientRect();
+  const conversation = document.querySelector(".conversation")?.getBoundingClientRect();
+  if (panel?.width && conversation?.width && panel.left < conversation.right - 2) closePanel();
 }
 async function renderPanel() {
   const app = document.querySelector(".app");
@@ -21321,6 +21326,7 @@ function searchHitsEl() {
   );
 }
 async function jumpTo(chat, messageId, thread = null, time = 0) {
+  uncoverConversation();
   if (thread && canUse("threads")) {
     await openThread(chat, thread, { jump: messageId });
     return;
@@ -26696,6 +26702,7 @@ function threadActionFor(m) {
 }
 async function openThread(chat, root, { jump = null, compose = false, rootMessage = null } = {}) {
   if (!chat || !root || !threadsSupported()) return;
+  uncoverConversation();
   closeFloating();
   if (S.open !== chat) {
     await openChat(chat);
@@ -31564,6 +31571,9 @@ function toast(text, { action = null } = {}) {
   } else {
     el.textContent = text;
   }
+  const composer2 = document.getElementById("composer")?.getBoundingClientRect();
+  if (composer2?.height) el.style.setProperty("--toast-bottom", `${Math.round(window.innerHeight - composer2.top + 8)}px`);
+  else el.style.removeProperty("--toast-bottom");
   MeshMotion.show(el);
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => MeshMotion.hide(el), action ? 6e3 : 3500);
@@ -34587,6 +34597,7 @@ function renderComposer() {
     updateEmojiSuggest(input);
   }
   requestAnimationFrame(() => autosize(input));
+  watchInputWidth(input);
 }
 const FORMATS = [
   { marker: "*", key: "b", shift: false, label: "B", title: "format_bold" },
@@ -34729,6 +34740,19 @@ function replyText(m) {
 function autosize(el) {
   el.style.height = "auto";
   el.style.height = `${Math.min(140, el.scrollHeight)}px`;
+}
+const inputWidth = new ResizeObserver((entries) => {
+  for (const { target, contentRect } of entries) {
+    const width = Math.round(contentRect.width);
+    if (!width || width === inputWidth.last) continue;
+    inputWidth.last = width;
+    autosize(target);
+  }
+});
+function watchInputWidth(input) {
+  inputWidth.disconnect();
+  inputWidth.last = 0;
+  inputWidth.observe(input);
 }
 async function send() {
   const input = document.getElementById("input");

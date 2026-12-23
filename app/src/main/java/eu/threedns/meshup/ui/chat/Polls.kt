@@ -43,7 +43,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Poll
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.foundation.layout.heightIn
@@ -571,7 +570,7 @@ private fun OptionVotes(option: String, votes: List<PollVoteEntity>, leading: Bo
             Text(option, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             if (leading) {
                 Icon(
-                    Icons.Filled.Star,
+                    Icons.Filled.EmojiEvents,
                     stringResource(R.string.poll_leading),
                     tint = MeshTheme.chat.tickRead,
                     modifier = Modifier.padding(start = 8.dp, end = 4.dp).size(18.dp),

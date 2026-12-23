@@ -359,7 +359,7 @@ private fun AspectChip(label: String, selected: Boolean, onClick: () -> Unit) {
                 this.selected = selected
             }
             .padding(horizontal = 14.dp, vertical = 8.dp),
-    ) { Text(label, color = Color.White, fontSize = 14.sp, maxLines = 1) }
+    ) { Text(label, color = if (selected) MeshTheme.accent.onA500 else Color.White, fontSize = 14.sp, maxLines = 1) }
 }
 
 @Composable

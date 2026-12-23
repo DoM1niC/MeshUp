@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,9 +43,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +59,7 @@ import eu.threedns.meshup.ui.components.chatWallpaper
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.theme.ACCENT_PRESETS
+import eu.threedns.meshup.ui.theme.onAccent
 import eu.threedns.meshup.ui.theme.Azure
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.CoroutineScope
@@ -122,17 +124,23 @@ fun ThemeColorSection(settings: AppSettings, scope: CoroutineScope) {
 
 @Composable
 private fun Swatch(color: Color, selected: Boolean, enabled: Boolean, label: String, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 52.dp)) {
+    // Kreis und Name zusammen: Auch ein Tipp auf den Namen wählt, und TalkBack liest Farbe und Auswahl vor.
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .widthIn(min = 52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+    ) {
         Box(
             Modifier
                 .size(44.dp)
                 .clip(CircleShape)
                 .background(if (enabled) color else color.copy(alpha = 0.35f))
-                .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                .clickable(enabled = enabled, onClick = onClick),
+                .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            if (selected) Icon(Icons.Filled.Check, null, tint = if (color.luminance() > 0.5f) Color.Black else Color.White)
+            if (selected) Icon(Icons.Filled.Check, null, tint = onAccent(color))
         }
         Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp), maxLines = 1)
     }
@@ -160,7 +168,7 @@ private fun CustomColorDialog(initial: Color, onDismiss: () -> Unit, onPick: (Co
                         .clip(RoundedCornerShape(16.dp))
                         .background(color),
                     contentAlignment = Alignment.Center,
-                ) { Text(stringResource(R.string.settings_color_preview), color = if (color.luminance() > 0.5f) Color.Black else Color.White, fontWeight = FontWeight.SemiBold) }
+                ) { Text(stringResource(R.string.settings_color_preview), color = onAccent(color), fontWeight = FontWeight.SemiBold) }
                 Spacer(Modifier.height(16.dp))
                 Text(stringResource(R.string.settings_color_hue), style = MaterialTheme.typography.labelLarge)
                 Box(

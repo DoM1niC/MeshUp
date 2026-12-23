@@ -237,7 +237,7 @@ fun MediaReplyBar(viewer: ViewerMessage, onReplied: () -> Unit, modifier: Modifi
                         .background(MeshTheme.accent.a500)
                         .clickable { send() },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = Color.White, modifier = Modifier.size(20.dp)) }
+                ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = MeshTheme.accent.onA500, modifier = Modifier.size(20.dp)) }
             }
         }
     }
