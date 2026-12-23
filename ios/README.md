@@ -633,13 +633,14 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
 - Anonyme Mitgliedschaft (Migration `groups-2-pseudonyms`): je Gruppe ein eigenes Schlüsselpaar, der private Schlüssel mit
   einem aus der Identität abgeleiteten Schlüssel versiegelt. Umschläge vom Pseudonym gehen nie ins Postfach; die Verbindung
   läuft immer mit der Hauptidentität, Umschläge an Pseudonyme werden im Inventar angeboten und zur Tarnung mit fremden
-  angefordert (über den Mesh-Node mit den Grenzen der App), quittiert mit Verzögerung. iOS leitet nicht weiter und bietet
-  deshalb nur Umschläge an Pseudonyme an. In anonymen Gruppen legt iOS – strenger als die App – keine Kontakte für die
-  anderen Mitglieder an; Pseudonym-Chats erscheinen nicht in Widgets, Kurzbefehlen und beim Teilen eines Status.
+  angefordert (über den Mesh-Node mit den Grenzen der App), quittiert mit Verzögerung. Über den
+  Mesh-Node bietet iOS nur Umschläge an Pseudonyme an, in der Nähe auch die fremden aus der Weiterleitung. In anonymen
+  Gruppen legt iOS – strenger als die App – keine Kontakte für die anderen Mitglieder an; Pseudonym-Chats erscheinen nicht
+  in Widgets, Kurzbefehlen und beim Teilen eines Status.
 - Pseudonyme auf allen eigenen Geräten (Migration `groups-3-pseudonym-devices`: `pseudonym_devices`, `pseudonym_fanout`): Den
   privaten Zustellschlüssel versiegelt iOS wie das Pseudonym selbst (statt mit dem Keystore); was zum Weiterreichen wartet,
   liegt in der Datenbank (die App: Dateien). Umschläge des Abgleichs stehen mit dem Zielgerät als Empfänger in der Ablage und
-  gehen nur an dieses Gerät (direkt oder über den Tunnel des Nodes – iOS reicht nicht weiter); von eigenen Geräten holt das
+  gehen direkt, über den Tunnel des Nodes oder über Geräte in der Nähe dorthin; von eigenen Geräten holt das
   Inventar über den Mesh-Node alles an eigene Identitäten ohne Tarnabruf (wie `ownDevice` der App). Der übernommene
   Gruppenstand nimmt auch Moderatoren, Beschreibung, Ankündigung und Anrufe mit (die App Mitglieder, Admins, Sperren und
   Bilder), Kontakte legt iOS unter dem Pseudonym keine an. Einen Gruppenstand, den ein anderes eigenes Gerät als P geschickt

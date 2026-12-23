@@ -6,52 +6,36 @@ import SwiftUI
 /// per Bluetooth verbunden ist; ohne Fehlendes erscheint der Abschnitt nicht. Was das Hauptgerät selbst nicht hat, zählt eine
 /// Weile nicht mit (der Kern merkt es sich). Das Ergebnis einer Runde steht darunter.
 struct FetchMediaSection: View {
-    @Environment(AppModel.self) private var model
+    let state: FetchMediaState
     @State private var pair = PairModel.shared
-    @State private var missing = 0
-    @State private var direct = false
-    @State private var result: String?
 
     private var running: Bool { pair.fetching?.running == true }
+    private var missing: Int { state.missing }
+    private var direct: Bool { state.direct }
 
     var body: some View {
-        Group {
-            if missing > 0 || running || result != nil {
-                Section {
-                    if running {
-                        HStack(spacing: 12) {
-                            row
-                            Button("Abbrechen") { pair.cancelFetch() }
-                                .buttonStyle(.borderless)
-                                .accessibilityIdentifier("devices.fetch.cancel")
-                        }
-                    } else if missing > 0 {
-                        Button {
-                            result = nil
-                            pair.startFetch()
-                        } label: {
-                            row
-                        }
-                        .disabled(!direct)
-                        .accessibilityIdentifier("devices.fetch")
+        if missing > 0 || running || state.result != nil {
+            Section {
+                if running {
+                    HStack(spacing: 12) {
+                        row
+                        Button("Abbrechen") { pair.cancelFetch() }
+                            .buttonStyle(.borderless)
+                            .accessibilityIdentifier("devices.fetch.cancel")
                     }
-                } footer: {
-                    if let result, !running { Text(result) }
+                } else if missing > 0 {
+                    Button {
+                        state.result = nil
+                        pair.startFetch()
+                    } label: {
+                        row
+                    }
+                    .disabled(!direct)
+                    .accessibilityIdentifier("devices.fetch")
                 }
+            } footer: {
+                if let result = state.result, !running { Text(result) }
             }
-        }
-        // Zählen beim Öffnen und wenn eine Runde beginnt oder endet; die Verbindung zum Hauptgerät, solange die Seite offen ist.
-        .task(id: running) {
-            guard let m = model.messenger else { return }
-            missing = await m.missingFullMedia()
-            while !Task.isCancelled {
-                direct = await m.primaryDirectlyLinked()
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-            }
-        }
-        .onChange(of: pair.fetching) { old, new in
-            guard old?.running == true, let s = new, !s.running else { return }
-            result = text(s)
         }
     }
 
@@ -81,6 +65,44 @@ struct FetchMediaSection: View {
         return missing == 1
             ? String(localized: "1 Foto oder Sprachnachricht fehlt in voller Größe – vom Hauptgerät laden")
             : String(localized: "\(missing) Fotos und Sprachnachrichten fehlen in voller Größe – vom Hauptgerät laden")
+    }
+}
+
+/// Was dem Abschnitt „Fotos in voller Größe laden“ zugrunde liegt; gefüllt von [FetchMediaWatch].
+@MainActor
+@Observable
+final class FetchMediaState {
+    var missing = 0
+    /// Das Hauptgerät ist im selben WLAN oder per Bluetooth verbunden.
+    var direct = false
+    var result: String?
+}
+
+/// An der ganzen Liste, nicht am Abschnitt: Der ist erst da, wenn schon gezählt wurde.
+struct FetchMediaWatch: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let state: FetchMediaState
+    /// Nur auf einem Zweitgerät.
+    let active: Bool
+    @State private var pair = PairModel.shared
+
+    private struct Round: Equatable { let active, running: Bool }
+
+    func body(content: Content) -> some View {
+        content
+            // Zählen beim Öffnen und wenn eine Runde beginnt oder endet; die Verbindung zum Hauptgerät, solange die Seite offen ist.
+            .task(id: Round(active: active, running: pair.fetching?.running == true)) {
+                guard active, let m = model.messenger else { return }
+                state.missing = await m.missingFullMedia()
+                while !Task.isCancelled {
+                    state.direct = await m.primaryDirectlyLinked()
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                }
+            }
+            .onChange(of: pair.fetching) { old, new in
+                guard old?.running == true, let s = new, !s.running else { return }
+                state.result = text(s)
+            }
     }
 
     /// Ergebnis einer Runde (Snackbar der App).

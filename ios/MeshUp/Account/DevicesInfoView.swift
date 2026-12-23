@@ -19,6 +19,8 @@ struct DevicesInfoView: View {
     @State private var leaveAsked = false
     @State private var leaveUnconfirmed = false
     @State private var pair = PairModel.shared
+    /// Fehlende Fotos und Sprachnachrichten in voller Größe (Account/FetchMediaSection.swift).
+    @State private var fetchMedia = FetchMediaState()
 
     var body: some View {
         Form {
@@ -52,7 +54,7 @@ struct DevicesInfoView: View {
                 }
             } else {
                 // Fotos und Sprachnachrichten in voller Größe vom Hauptgerät laden (Account/FetchMediaSection.swift).
-                FetchMediaSection()
+                FetchMediaSection(state: fetchMedia)
                 Section {
                     Button(role: .destructive) {
                         leaveAsked = true
@@ -92,6 +94,7 @@ struct DevicesInfoView: View {
                 Text("Nachrichten an sie gehen an jedes ihrer Geräte einzeln; ihre Zweitgeräte schreiben dir direkt. Die Gerätelisten sind vom Konto signiert und hier geprüft – ein entferntes Gerät schreibt nicht mehr in ihrem Namen.")
             }
         }
+        .modifier(FetchMediaWatch(state: fetchMedia, active: !primary))
         .navigationTitle("Verknüpfte Geräte")
         .sheet(item: $shown) { device in details(device) }
         .task { await reload() }

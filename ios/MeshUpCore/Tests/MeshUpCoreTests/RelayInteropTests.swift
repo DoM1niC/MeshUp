@@ -30,7 +30,8 @@ final class RelayInteropTests: XCTestCase {
         _ = try await peer.command(["cmd": "connect", "watch": [me.myKey]])
         let link = try await peer.waitFor("Tunnel") { $0.event == "link" }
         XCTAssertEqual(link.str("remoteName"), "iPhone (Swift)")
-        XCTAssertEqual(link["remoteRelay"] as? Bool, false)
+        // Weiterreichen ist ab Werk an (Speicher → Mesh-Weiterleitung), wie in der App.
+        XCTAssertEqual(link["remoteRelay"] as? Bool, true)
         let intro = try await peer.waitFor("Vorstellung") { $0.event == "payload" && $0.str("type") == "profile" }
         let profile = intro.dict("fields")
         XCTAssertEqual(profile.str("name"), "iPhone (Swift)")

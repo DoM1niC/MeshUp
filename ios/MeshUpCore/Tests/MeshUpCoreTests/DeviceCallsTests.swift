@@ -241,7 +241,8 @@ final class DeviceCallsTests: XCTestCase {
     private func world(anna annaKeys: KeyPair = KeyPair.generate(), more: [KeyPair] = []) async throws -> World {
         let tabletKeys = KeyPair.generate()
         let anna = try await core("Anna", keys: annaKeys)
-        let tablet = try await core("Anna Tablet", keys: tabletKeys)
+        // Derselbe Name wie das Konto: Das Profil eines Zweitgeräts gilt bei anderen für das ganze Konto (wie in der App).
+        let tablet = try await core("Anna", keys: tabletKeys)
         let carl = try await core("Carl")
         // Das Tablet spielt Zweitgerät: ohne eigene Liste (sonst gälte es bei anderen als eigenes Konto).
         tablet.store.dropDeviceList(tablet.myKey)
