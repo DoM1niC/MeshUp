@@ -214,7 +214,7 @@ struct MoveOutView: View {
                             HStack {
                                 Image(systemName: n.kind == MoveCode.tablet ? "ipad" : "iphone").foregroundStyle(.tint)
                                 VStack(alignment: .leading) {
-                                    Text(n.name).foregroundStyle(.primary)
+                                    Text(n.name).foregroundStyle(Color.primary)
                                     if let t = n.transport {
                                         Text("über \(moveTransportLabel(t))").font(.footnote).foregroundStyle(.secondary)
                                     }

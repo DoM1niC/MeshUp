@@ -34,7 +34,11 @@ final class StickerUITests: XCTestCase {
         }
         let chat = app.staticTexts["Ada"].firstMatch
         XCTAssertTrue(chat.waitForExistence(timeout: 60), "Ada hat geschickt")
-        chat.tap()
+        // Die Zeile rückt, wenn währenddessen der Hinweis „Kein Mesh-Node verbunden“ erscheint: notfalls noch einmal.
+        for _ in 0..<3 where !app.textViews["chat.input"].exists {
+            chat.tap()
+            _ = app.textViews["chat.input"].waitForExistence(timeout: 4)
+        }
         return app
     }
 
@@ -172,7 +176,9 @@ final class StickerUITests: XCTestCase {
         let app = launch()
         let photo = app.descendants(matching: .any)["Foto"].firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 30))
-        openMenu(on: photo, until: app.buttons["Motiv ausschneiden"])
+        openMenu(on: photo, until: app.buttons["Teilen und mehr"])
+        app.buttons["Teilen und mehr"].tap()
+        XCTAssertTrue(app.buttons["Motiv ausschneiden"].waitForExistence(timeout: 5))
         app.buttons["Motiv ausschneiden"].tap()
 
         let canvas = any(app, "sticker.canvas").firstMatch

@@ -102,6 +102,8 @@ final class CommunityUITests: XCTestCase {
 
         // Zurück in den Reiter: die Community steht als Karte in der Liste – Kopf mit „Community · 2 Gruppen“ (Ankündigungen und
         // Samstagstour), die Ankündigungen, die Gruppe und „Alle ansehen“.
+        // Im Chat ist die Tableiste ausgeblendet: erst zurück.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         app.tabBars.buttons["Communitys"].tap()
         XCTAssertTrue(app.navigationBars["Wanderfreunde"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()

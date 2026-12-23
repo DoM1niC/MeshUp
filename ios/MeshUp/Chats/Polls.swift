@@ -259,7 +259,7 @@ struct PollVotesSheet: View {
                         if net == nil { voters(m, option: i) }
                     } header: {
                         HStack(spacing: 6) {
-                            Text(option).textCase(nil).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                            Text(option).textCase(nil).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
                             if n > 0, n == counts.max() { Image(systemName: "trophy.fill").foregroundStyle(MeshTheme.accent).accessibilityLabel("Meiste Stimmen") }
                             Spacer()
                             Text(PollStatus.votes(n)).textCase(nil)

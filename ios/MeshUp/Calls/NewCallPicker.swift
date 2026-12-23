@@ -76,7 +76,7 @@ struct NewCallPicker: View {
             HStack(spacing: 12) {
                 AvatarView(key: key, name: name, size: 44, online: online)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
+                    Text(name).font(.body.weight(.medium)).foregroundStyle(Color.primary).lineLimit(1)
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()

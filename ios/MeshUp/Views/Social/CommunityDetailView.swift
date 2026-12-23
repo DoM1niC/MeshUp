@@ -181,7 +181,7 @@ struct CommunityDetailView: View {
                             .frame(width: 44, height: 44)
                             .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(.tint))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Ankündigungen").font(.headline).foregroundStyle(.primary)
+                            Text("Ankündigungen").font(.headline).foregroundStyle(Color.primary)
                             Text(joined ? lastLine(a) : statusLine(local)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                         }
                         Spacer()
@@ -234,7 +234,7 @@ struct CommunityDetailView: View {
                 CommunityImageView(source: .groupThumb(d.info.id, row.entry.groupId), seed: row.entry.groupId, hash: row.entry.thumbHash, size: 44)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(groupTitle(row)).font(.headline).foregroundStyle(.primary).lineLimit(1)
+                Text(groupTitle(row)).font(.headline).foregroundStyle(Color.primary).lineLimit(1)
                 Text(groupLine(row)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
@@ -772,7 +772,7 @@ struct CommunityAddGroupView: View {
                         Button { target = g } label: {
                             HStack(spacing: 12) {
                                 GroupAvatarView(id: g.id, name: g.name, hash: g.avatarHash, size: 40)
-                                Text(g.name).foregroundStyle(.primary)
+                                Text(g.name).foregroundStyle(Color.primary)
                             }
                         }
                     }

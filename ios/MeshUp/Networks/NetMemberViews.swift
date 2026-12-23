@@ -37,7 +37,7 @@ struct NetMemberRow: View {
             HStack(spacing: 12) {
                 AvatarView(key: key, name: name, size: 36)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(name).foregroundStyle(.primary).lineLimit(1)
+                    Text(name).foregroundStyle(Color.primary).lineLimit(1)
                     if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer(minLength: 8)
@@ -259,7 +259,7 @@ struct NetPeoplePicker: View {
                     HStack(spacing: 12) {
                         AvatarView(key: p.id, name: p.name, size: 40)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(p.name).foregroundStyle(.primary).lineLimit(1)
+                            Text(p.name).foregroundStyle(Color.primary).lineLimit(1)
                             Text(p.line ?? NetText.via(network)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer()

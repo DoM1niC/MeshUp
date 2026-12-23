@@ -271,7 +271,7 @@ struct GroupCallStartSheet: View {
                         } label: {
                             HStack(spacing: 12) {
                                 AvatarView(key: m.key, name: m.name, size: 36)
-                                Text(m.name).foregroundStyle(.primary)
+                                Text(m.name).foregroundStyle(Color.primary)
                                 Spacer()
                                 Image(systemName: selected.contains(m.key) ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(selected.contains(m.key) ? MeshTheme.accent : .secondary)

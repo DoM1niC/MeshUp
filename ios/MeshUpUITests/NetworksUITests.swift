@@ -77,8 +77,12 @@ final class NetworksUITests: XCTestCase {
         row.tap()
         let info = app.buttons["chat.info"]
         XCTAssertTrue(info.waitForExistence(timeout: 10))
-        info.tap()
-        XCTAssertTrue(app.navigationBars["Gruppeninfo"].waitForExistence(timeout: 5))
+        // Das Banner der eben gekommenen Nachricht kann den Kopf kurz verdecken.
+        for _ in 0..<3 where !app.navigationBars["Gruppeninfo"].exists {
+            info.tap()
+            _ = app.navigationBars["Gruppeninfo"].waitForExistence(timeout: 4)
+        }
+        XCTAssertTrue(app.navigationBars["Gruppeninfo"].exists)
         XCTAssertTrue(text(app, "3 Teilnehmer").waitForExistence(timeout: 5))
         for id in ["info.media", "info.starred"] { XCTAssertTrue(app.buttons[id].exists) }
         screenshot("netz-chatinfo")

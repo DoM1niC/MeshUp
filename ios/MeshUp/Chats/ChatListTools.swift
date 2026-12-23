@@ -241,7 +241,7 @@ struct AddToChatListSheet: View {
                             } else {
                                 Text(l.emoji)
                             }
-                            Text(l.name).foregroundStyle(.primary)
+                            Text(l.name).foregroundStyle(Color.primary)
                             Spacer()
                             Image(systemName: count == chats.count ? "checkmark.square.fill" : count > 0 ? "minus.square.fill" : "square")
                                 .foregroundStyle(count > 0 ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))

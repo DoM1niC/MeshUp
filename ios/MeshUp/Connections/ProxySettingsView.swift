@@ -82,7 +82,7 @@ struct ProxySettingsView: View {
 
     private func row(_ title: LocalizedStringKey, _ subtitle: String, bad: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).foregroundStyle(.primary)
+            Text(title).foregroundStyle(Color.primary)
             Text(subtitle).font(.caption).foregroundStyle(bad ? .red : .secondary)
         }
     }

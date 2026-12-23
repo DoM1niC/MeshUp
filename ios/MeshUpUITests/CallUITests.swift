@@ -57,8 +57,8 @@ final class CallUITests: XCTestCase {
         XCUIDevice.shared.system.open(URL(string: "meshup://new-chat")!)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for label in ["Öffnen", "Open"] where springboard.buttons[label].waitForExistence(timeout: 3) { springboard.buttons[label].tap() }
-        XCTAssertTrue(app.navigationBars["Kontakt hinzufügen"].waitForExistence(timeout: 5))
-        app.navigationBars["Kontakt hinzufügen"].buttons["Schließen"].tap()
+        XCTAssertTrue(app.navigationBars["Neuer Chat"].waitForExistence(timeout: 5))
+        app.navigationBars["Neuer Chat"].buttons["Abbrechen"].tap()
         XCTAssertTrue(app.buttons["chats.settings"].waitForExistence(timeout: 5))
 
         app.buttons["chats.settings"].tap()

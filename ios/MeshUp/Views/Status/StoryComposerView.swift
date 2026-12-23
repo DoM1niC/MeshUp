@@ -133,7 +133,7 @@ struct StoryPrivacyView: View {
                             } label: {
                                 HStack(spacing: 10) {
                                     AvatarView(key: c.key, name: c.displayName, size: 32)
-                                    Text(c.displayName).foregroundStyle(.primary)
+                                    Text(c.displayName).foregroundStyle(Color.primary)
                                     Spacer()
                                     Image(systemName: list.contains(c.key) ? "checkmark.circle.fill" : "circle").foregroundStyle(.tint)
                                 }

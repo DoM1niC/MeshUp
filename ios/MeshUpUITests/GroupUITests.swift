@@ -70,24 +70,25 @@ final class GroupUITests: XCTestCase {
         input.typeText("Samstag um 9 am Parkplatz?")
         app.buttons["chat.send"].tap()
         XCTAssertTrue(app.staticTexts["Samstag um 9 am Parkplatz?"].waitForExistence(timeout: 10))
+        // Unten im Verlauf: kein Pfeil über der letzten Nachricht.
+        XCTAssertTrue(app.buttons["chat.scrollDown"].waitForNonExistence(timeout: 3))
         screenshot("gruppe-chat")
 
         // Gruppeninfo: Einstellungen, Mitglieder, Gruppenlink.
         header.tap()
         XCTAssertTrue(app.navigationBars["Gruppeninfo"].waitForExistence(timeout: 5))
-        let announce = app.switches["group.announce"]
-        XCTAssertTrue(announce.waitForExistence(timeout: 5))
         screenshot("gruppe-info")
         // Admins ändern Bild und Banner (mit Zuschneiden).
-        XCTAssertTrue(app.buttons["group.bannerChange"].exists)
+        XCTAssertTrue(app.buttons["group.bannerChange"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Bild ändern"].exists)
+        let announce = app.switches["group.announce"]
+        app.reveal(announce)
         announce.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: announce)
         waitForExpectations(timeout: 5)
-        app.swipeUp()
-        XCTAssertTrue(app.staticTexts["Admin"].waitForExistence(timeout: 5))
         let link = app.buttons["group.link"]
-        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        app.reveal(link)
+        XCTAssertTrue(app.staticTexts["Admin"].waitForExistence(timeout: 5))
         screenshot("gruppe-mitglieder")
         link.tap()
         XCTAssertTrue(app.images["QR-Code des Gruppenlinks"].waitForExistence(timeout: 5))

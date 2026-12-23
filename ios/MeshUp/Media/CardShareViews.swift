@@ -226,7 +226,7 @@ struct ContactShareSheet: View {
             HStack(spacing: 16) {
                 Image(systemName: icon).foregroundStyle(.secondary).frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(value).lineLimit(3).foregroundStyle(.primary)
+                    Text(value).lineLimit(3).foregroundStyle(Color.primary)
                     if let label { Text(label).font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()
@@ -460,7 +460,7 @@ private struct EventRow: View {
         HStack(spacing: 14) {
             RoundedRectangle(cornerRadius: 2).fill(Color(cgColor: event.calendar?.cgColor ?? UIColor.tintColor.cgColor)).frame(width: 4, height: 40)
             VStack(alignment: .leading, spacing: 2) {
-                Text(EventTexts.title(event.title)).font(.headline).foregroundStyle(.primary).lineLimit(1)
+                Text(EventTexts.title(event.title)).font(.headline).foregroundStyle(Color.primary).lineLimit(1)
                 Text([time, event.location?.orNil].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()

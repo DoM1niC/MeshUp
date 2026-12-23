@@ -181,7 +181,7 @@ struct BroadcastChatView: View {
                     HStack(spacing: 8) {
                         BroadcastAvatar(size: 32)
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(title).font(.headline).lineLimit(1).foregroundStyle(.primary)
+                            Text(title).font(.headline).lineLimit(1).foregroundStyle(Color.primary)
                             Text(BroadcastRules.recipientLine((info?.recipients ?? []).map(model.name(of:))))
                                 .font(.caption).lineLimit(1).foregroundStyle(.secondary)
                         }

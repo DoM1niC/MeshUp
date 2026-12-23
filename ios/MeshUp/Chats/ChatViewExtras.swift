@@ -67,9 +67,10 @@ final class ChatExtras {
         }
     }
 
-    func reachedBottom() {
-        atBottom = true
-        if newBelow != 0 { newBelow = 0 }
+    /// Der Verlauf steht ganz unten bzw. nicht mehr.
+    func bottom(_ now: Bool) {
+        if atBottom != now { atBottom = now }
+        if now, newBelow != 0 { newBelow = 0 }
     }
 
     func flash(_ row: String) {

@@ -44,8 +44,7 @@ struct NewChatView: View {
                 switch step {
                 case .group:
                     NewGroupView { chat in
-                        self.step = nil
-                        if let chat { finish(chat) }
+                        if let chat { finish(chat) } else { self.step = nil }
                     } join: { invite in
                         self.step = nil
                         dismiss()
@@ -53,8 +52,7 @@ struct NewChatView: View {
                     }
                 case .broadcast:
                     BroadcastEditView(list: nil) { id in
-                        self.step = nil
-                        if let id { finish(id) }
+                        if let id { finish(id) } else { self.step = nil }
                     }
                 case .add: AddContactView(scan: true, onLeave: leave) { finish($0) }
                 case .code: AddContactView(onLeave: leave) { finish($0) }
@@ -70,7 +68,6 @@ struct NewChatView: View {
     }
 
     private func leave() {
-        step = nil
         dismiss()
     }
 
@@ -166,7 +163,7 @@ struct NewChatView: View {
                     .frame(width: 40, height: 40)
                     .background(MeshTheme.accent.opacity(0.14), in: Circle())
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).foregroundStyle(.primary)
+                    Text(title).foregroundStyle(Color.primary)
                     if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: 0)
@@ -183,7 +180,7 @@ struct NewChatView: View {
                 AvatarView(key: c.key, name: c.displayName, size: 40, online: online)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
-                        Text(c.displayName).foregroundStyle(.primary).lineLimit(1)
+                        Text(c.displayName).foregroundStyle(Color.primary).lineLimit(1)
                         if c.verified { Image(systemName: "checkmark.seal.fill").font(.caption).foregroundStyle(MeshTheme.accent).accessibilityLabel("Verifiziert") }
                     }
                     Text(!about.isEmpty ? about : online ? String(localized: "In der Nähe") : String(localized: "Hey, ich nutze MeshUp!"))
@@ -228,8 +225,8 @@ struct NewChatView: View {
         matches = await m.directoryMatches()
     }
 
+    /// Schließt alle Blätter in einem Zug – ohne „Neuer Chat“ dazwischen noch einmal zu zeigen.
     private func finish(_ chat: String) {
-        step = nil
         dismiss()
         open(chat)
     }

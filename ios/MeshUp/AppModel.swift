@@ -42,6 +42,8 @@ final class AppModel {
     private(set) var messages: [ChatMessage] = []
     /// Es gibt noch ältere, die nicht geladen sind.
     private(set) var hasOlder = false
+    /// Der Verlauf des offenen Chats ist gelesen – auch ein leerer zeigt dann oben den Hinweis zur Verschlüsselung.
+    private(set) var historyLoaded = false
     /// Zitierte Nachrichten, die älter sind als das Geladene, je ID.
     private(set) var quoted: [String: ChatMessage] = [:]
     /// Beim Öffnen Ungelesenes der Haupt-Timeline (Trenner).
@@ -351,9 +353,10 @@ final class AppModel {
         // Inzwischen anderer Chat bzw. mehr geladen: Dann ist das hier veraltet, der andere Aufruf bringt den richtigen Stand.
         guard chat == openChat, limit == window else { return }
         let quotes = Dictionary(older.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        if list != messages || quotes != quoted {
+        if list != messages || quotes != quoted || !historyLoaded {
             messages = list
             quoted = quotes
+            historyLoaded = true
             historyVersion += 1
         }
         if hasOlder != (list.count >= limit) { hasOlder = list.count >= limit }
@@ -624,6 +627,7 @@ final class AppModel {
         openScheduled = []
         openAbilities = ChatAbilities()
         hasOlder = false
+        historyLoaded = false
         window = Self.page
         historyVersion += 1
         groups.reset()

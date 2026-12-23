@@ -36,7 +36,7 @@ struct SettingsView: View {
                     } label: {
                         SettingsLabel("App-Sprache", language, symbol: "globe", color: .green)
                     }
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.primary)
                     row("Erweitert", "Verbundene Netze", "slider.horizontal.3", .purple, id: "settings.advanced") { AdvancedSettingsView() }
                     row("Hilfe", "Über MeshUp, Version, Quelltext", "questionmark", .pink, id: "settings.help") { HelpView() }
                 }
@@ -140,7 +140,7 @@ struct AccountSettingsView: View {
                     Button { copy(id, "id") } label: {
                         SettingsLabel("Deine Kurz-ID", copied == "id" ? "Kurz-ID kopiert" : "\(id)", symbol: copied == "id" ? "checkmark" : "key.fill", color: .yellow)
                     }
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.primary)
                     .accessibilityIdentifier("settings.shortId")
                 }
                 NavigationLink { MyCodeView() } label: {
@@ -165,7 +165,7 @@ struct AccountSettingsView: View {
                         .multilineTextAlignment(.leading)
                         .accessibilityIdentifier("settings.key")
                 }
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.primary)
             } header: {
                 Text(copied == "key" ? "Schlüssel kopiert" : "Öffentlicher Schlüssel")
             } footer: {
@@ -260,7 +260,7 @@ struct HelpView: View {
         if let url = URL(string: url) {
             Link(destination: url) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(.primary)
+                    Text(title).foregroundStyle(Color.primary)
                     Text(verbatim: text).font(.footnote).foregroundStyle(.secondary)
                 }
             }

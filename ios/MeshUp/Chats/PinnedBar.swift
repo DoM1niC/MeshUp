@@ -31,7 +31,8 @@ struct PinnedBar: View {
 
     var body: some View {
         let rows = rows.filter { $0.until > Store.now() }
-        Group {
+        // Kein Group: An einem leeren Group läuft .task nie an, die Leiste erschiene nie.
+        VStack(spacing: 0) {
             if !rows.isEmpty {
                 let shown = min(index, rows.count - 1)
                 bar(rows[shown].message, until: rows[shown].until, shown: shown, count: rows.count)

@@ -4809,16 +4809,6 @@
         }
       }
     },
-    "Auf dem iPhone bewahrt MeshUp keine Nachrichten anderer auf: iOS lässt die App im Hintergrund nicht laufen, Weitergereichtes käme kaum an. Deine eigenen Nachrichten reisen trotzdem über andere Geräte und das Postfach." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On the iPhone, MeshUp doesn't hold other people's messages: iOS doesn't let the app run in the background, so relayed messages would hardly arrive. Your own messages still travel via other devices and the mailbox."
-          }
-        }
-      }
-    },
     "Auf dem neuen Handy muss „Vom alten Handy übertragen“ offen sein. Gefunden wird es über WLAN oder Bluetooth." : {
       "localizations" : {
         "en" : {
@@ -5145,16 +5135,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "From clipboard"
-          }
-        }
-      }
-    },
-    "Aus · %lld eigene unterwegs" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Off · %lld of yours on the way"
           }
         }
       }
@@ -11265,6 +11245,16 @@
         }
       }
     },
+    "Endet: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ends: %1$@"
+          }
+        }
+      }
+    },
     "Entbannen" : {
       "localizations" : {
         "en" : {
@@ -16315,16 +16305,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ringtone"
-          }
-        }
-      }
-    },
-    "Klingelton: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ringtone: %1$@"
           }
         }
       }
@@ -22676,16 +22656,6 @@
         }
       }
     },
-    "Standard für alle Chats; einzelne Chats bekommen im ⋮-Menü unter „Hintergrund“ einen eigenen." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Default for all chats; individual chats get their own under “Wallpaper” in the ⋮ menu."
-          }
-        }
-      }
-    },
     "Standard in Einstellungen → Darstellung" : {
       "localizations" : {
         "en" : {
@@ -23844,16 +23814,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Audio via your bridge"
-          }
-        }
-      }
-    },
-    "Ton: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tone: %1$@"
           }
         }
       }
@@ -28162,16 +28122,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "· %@"
-          }
-        }
-      }
-    },
-    "· Endet: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "· Ends: %@"
           }
         }
       }

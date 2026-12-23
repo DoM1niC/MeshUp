@@ -119,7 +119,7 @@ struct ContactPickRow: View {
         Button(action: toggle) {
             HStack(spacing: 12) {
                 AvatarView(key: contact.key, name: contact.displayName, size: 36)
-                Text(contact.displayName).foregroundStyle(.primary)
+                Text(contact.displayName).foregroundStyle(Color.primary)
                 Spacer()
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))

@@ -96,7 +96,7 @@ struct FeedContactRow: View {
         HStack(spacing: 12) {
             Button { open = true } label: {
                 HStack(spacing: 0) {
-                    NetCaptionLabel("Feed", subtitle(person, following: following), icon: "newspaper").foregroundStyle(.primary)
+                    NetCaptionLabel("Feed", subtitle(person, following: following), icon: "newspaper").foregroundStyle(Color.primary)
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())

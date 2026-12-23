@@ -62,7 +62,7 @@ struct FetchMediaSection: View {
                 .foregroundStyle(direct || running ? MeshTheme.accent : .secondary)
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Fotos in voller Größe laden").foregroundStyle(.primary)
+                Text("Fotos in voller Größe laden").foregroundStyle(Color.primary)
                 if running, let s = pair.fetching, s.total > 0 {
                     ProgressView(value: Double(min(s.received, s.total)), total: Double(s.total))
                 }

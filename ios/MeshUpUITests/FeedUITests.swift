@@ -74,6 +74,8 @@ final class FeedUITests: XCTestCase {
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.tap()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        app.navigationBars["Neuer Chat"].buttons["Abbrechen"].tap()
+        XCTAssertTrue(app.navigationBars["Neuer Chat"].waitForNonExistence(timeout: 5))
 
         // Feed öffnen.
         app.tabBars.buttons["Aktuelles"].tap()

@@ -162,7 +162,7 @@ struct DevicesInfoView: View {
             }
             .contentShape(Rectangle())
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(Color.primary)
         .accessibilityIdentifier("devices.row")
         .contextMenu {
             if !device.isThis { actions(device) }

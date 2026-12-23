@@ -137,7 +137,7 @@ struct ChatView: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.primary)
+                    Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(Color.primary)
                     subtitle.font(.caption).lineLimit(1).foregroundStyle(.secondary)
                 }
             }

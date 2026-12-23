@@ -236,7 +236,7 @@ struct FeedCard: View {
                 Button { open(.person(shownAuthor)) } label: { Label("Beiträge ansehen", systemImage: "newspaper") }
             } label: { byline }
                 .buttonStyle(.plain)
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.primary)
         } else {
             byline.onTapGesture { open(.person(shownAuthor)) }
         }
@@ -681,7 +681,7 @@ struct FeedPollView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.primary)
                 .disabled(item.pollEnded)
                 .accessibilityAddTraits(chosen.contains(i) ? .isSelected : [])
             }

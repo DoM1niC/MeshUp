@@ -126,7 +126,7 @@ struct MentionSuggestions: View {
             Button { pick(p, name) } label: {
                 HStack(spacing: 10) {
                     AvatarView(key: p.key, name: name, size: 30)
-                    Text(name).foregroundStyle(.primary).lineLimit(1)
+                    Text(name).foregroundStyle(Color.primary).lineLimit(1)
                 }
             }
             .accessibilityIdentifier("feed.mention.suggestion")

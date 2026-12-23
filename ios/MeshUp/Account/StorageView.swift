@@ -49,7 +49,7 @@ struct StorageView: View {
                                 Text(storageBytes(hidden.reduce(0) { $0 + $1.bytes })).foregroundStyle(.secondary)
                             }
                         }
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                     }
                     ForEach(report.chats.filter { c in !hidden.contains { $0.chat == c.chat } }) { c in
                         NavigationLink {

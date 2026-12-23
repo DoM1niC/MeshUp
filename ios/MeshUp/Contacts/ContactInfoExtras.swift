@@ -116,7 +116,7 @@ struct ContactInfoSections: View {
                     Button { ChatJump.open(g.id, details: true, leave: close) } label: {
                         HStack(spacing: 12) {
                             GroupAvatarView(id: g.id, name: g.name, hash: g.avatarHash, size: 36)
-                            Text(g.name.isEmpty ? String(localized: "Gruppe") : g.name).foregroundStyle(.primary).lineLimit(1)
+                            Text(g.name.isEmpty ? String(localized: "Gruppe") : g.name).foregroundStyle(Color.primary).lineLimit(1)
                         }
                     }
                     .accessibilityIdentifier("contact.group")

@@ -210,7 +210,7 @@ final class SettingsCallsUITests: XCTestCase {
         app.buttons["Pling"].tap()
         back(app, from: "Benachrichtigungston")
         reveal(tone, in: app)
-        expect(tone, shows: "Ton: Pling")
+        expect(tone, shows: "Pling")
 
         let ring = app.buttons["notifications.tone.calls"]
         reveal(ring, in: app)
@@ -220,14 +220,14 @@ final class SettingsCallsUITests: XCTestCase {
         app.buttons["Marimba"].tap()
         back(app, from: "Klingelton")
         reveal(ring, in: app)
-        expect(ring, shows: "Klingelton: Marimba")
+        expect(ring, shows: "Marimba")
         // Der Hinweis steht im Fuß des Abschnitts – je nach Höhe erst nach dem Rollen geladen.
         reveal(app.staticTexts["iOS spielt für Benachrichtigungen und Anrufe nur Töne, die MeshUp mitbringt."], in: app)
         screenshot("toene")
 
         // Wieder Standard.
-        for (button, title) in [(tone, "Benachrichtigungston"), (ring, "Klingelton")] {
-            reveal(button, in: app, up: false)
+        for (button, title, up) in [(tone, "Benachrichtigungston", false), (ring, "Klingelton", true)] {
+            reveal(button, in: app, up: up)
             button.tap()
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
             app.buttons["Standard (iOS)"].tap()

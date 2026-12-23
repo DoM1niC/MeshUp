@@ -104,7 +104,8 @@ final class ChatListUITests: XCTestCase {
         let bubble = app.staticTexts["Hallo Anna"]
         XCTAssertTrue(bubble.waitForExistence(timeout: 10))
         app.buttons["Mehr"].tap()
-        app.buttons["chat.clear"].tap()
+        // Einträge in Menüs verlieren ihre Kennung: über die Beschriftung.
+        app.buttons["Chat leeren"].tap()
         let clearAlert = app.alerts["Chat leeren?"]
         XCTAssertTrue(clearAlert.waitForExistence(timeout: 5))
         screenshot("chat-leeren")
@@ -114,7 +115,8 @@ final class ChatListUITests: XCTestCase {
         // Kontaktinfo: gemeinsame Gruppen, „Gruppe mit … erstellen“ mit Anna gewählt, „Namen ändern“.
         app.buttons["chat.info"].tap()
         XCTAssertTrue(app.navigationBars["Kontaktinfo"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Keine gemeinsamen Gruppen"].waitForExistence(timeout: 5))
+        app.reveal(app.staticTexts["Keine gemeinsamen Gruppen"])
+        app.reveal(app.buttons["contact.newGroup"])
         app.buttons["contact.newGroup"].tap()
         XCTAssertTrue(app.navigationBars["Neue Gruppe"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["1 von 1 ausgewählt"].waitForExistence(timeout: 5), "Anna nicht vorausgewählt")
@@ -185,7 +187,8 @@ final class ChatListUITests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         app.buttons["chat.info"].tap()
         let delete = app.buttons["contact.delete"]
-        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Kontaktinfo"].waitForExistence(timeout: 5))
+        app.reveal(delete)
         delete.tap()
         XCTAssertTrue(gone(delete), "Kontakt nicht gelöscht")
         XCTAssertFalse(app.buttons["contact.menu"].exists)
@@ -207,7 +210,8 @@ final class ChatListUITests: XCTestCase {
         // Gruppeninfo: Admins schalten Gruppenanrufe aus.
         app.buttons["chat.groupInfo"].tap()
         let calls = app.switches["group.calls"]
-        XCTAssertTrue(calls.waitForExistence(timeout: 5), "Schalter „Gruppenanrufe“ fehlt")
+        XCTAssertTrue(app.navigationBars["Gruppeninfo"].waitForExistence(timeout: 5))
+        app.reveal(calls)
         XCTAssertEqual(calls.value as? String, "1")
         calls.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let off = expectation(for: NSPredicate(format: "value == '0'"), evaluatedWith: calls)
@@ -215,6 +219,8 @@ final class ChatListUITests: XCTestCase {
         screenshot("gruppenanrufe")
         app.buttons["Fertig"].tap()
         back(app)
+        // Der Node der Tests ist nicht erreichbar: Nach ein paar Sekunden sagt es die Liste.
+        XCTAssertTrue(app.descendants(matching: .any)["chats.offline"].firstMatch.waitForExistence(timeout: 12), "Hinweis „Kein Mesh-Node verbunden“ fehlt")
 
         // Chip „Gruppen“ ausblenden, „Rückgängig“ holt ihn zurück.
         let groups = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Gruppen")).firstMatch

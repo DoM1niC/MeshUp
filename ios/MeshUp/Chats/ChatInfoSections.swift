@@ -143,7 +143,7 @@ struct ChatInfoContent: View {
             }
             .accessibilityIdentifier("info.starred")
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(Color.primary)
     }
 
     private func load() async {
@@ -262,7 +262,7 @@ struct ChatInfoSettings: View {
             }
             .accessibilityIdentifier("info.lock")
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(Color.primary)
     }
 
     private var wallpaperText: String {
@@ -289,7 +289,7 @@ struct ChatExportButton: View {
 
     var body: some View {
         Button { exporting = true } label: { Label("Chat exportieren", systemImage: "square.and.arrow.up") }
-            .foregroundStyle(.primary)
+            .foregroundStyle(Color.primary)
             .accessibilityIdentifier("info.export")
             .sheet(isPresented: $exporting) { ChatExportSheet(chat: chat) }
     }

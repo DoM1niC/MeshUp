@@ -280,7 +280,7 @@ struct GroupInfoView: View {
                 HStack(spacing: 12) {
                     AvatarView(key: member.key, name: name, size: 36, online: !me && !member.anonymous && model.isOnline(member.key))
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(name).foregroundStyle(.primary)
+                        Text(name).foregroundStyle(Color.primary)
                         if member.anonymous {
                             Text("Anonymes Mitglied · ~\(String(member.key.prefix(8)))").font(.caption).foregroundStyle(.secondary)
                         } else {

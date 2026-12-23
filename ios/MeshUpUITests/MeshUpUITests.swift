@@ -39,7 +39,7 @@ final class MeshUpUITests: XCTestCase {
         app.buttons["onboarding.start"].tap()
         XCTAssertTrue(app.navigationBars["Chats"].waitForExistence(timeout: 10))
         sleep(1)
-        app.tap()
+        app.tapNeutral()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for label in ["Erlauben", "Allow"] where springboard.buttons[label].waitForExistence(timeout: 1) {
             springboard.buttons[label].tap()
@@ -72,7 +72,7 @@ final class MeshUpUITests: XCTestCase {
         onboard(app, name: "Dominic")
         XCTAssertTrue(app.staticTexts["Noch keine Chats"].exists)
         app.newChat("chats.myCode")
-        XCTAssertTrue(app.images["QR-Code deiner Kontaktkarte"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.images["Mein QR-Code"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Dominic"].exists)
         screenshot("kontaktkarte")
     }

@@ -156,7 +156,7 @@ final class PlaybackUITests: XCTestCase {
         play.tap()
         let state = app.staticTexts["music.state"]
         expect("Musik läuft, während sie lädt") { state.label.hasPrefix("0:02 / 0:20") }
-        XCTAssertTrue(app.sliders["Wiedergabeposition"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["Wiedergabeposition"].firstMatch.exists)
         XCTAssertTrue(app.buttons["Laden anhalten"].firstMatch.exists, "lädt noch")
         screenshot("musik-laedt")
         play.tap()

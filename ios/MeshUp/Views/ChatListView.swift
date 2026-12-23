@@ -12,6 +12,8 @@ struct ChatListView: View {
     @State private var showStarred = false
     @State private var query = ""
     @State private var hits: [ChatMessage] = []
+    /// Seit ein paar Sekunden ohne Mesh-Node (ConnectionHint).
+    @State private var offline = false
     /// Mehrfachauswahl (Chats/ChatListTools.swift).
     @State private var selection = ChatSelection.shared
 
@@ -32,7 +34,7 @@ struct ChatListView: View {
                 } else {
                     // Filter-Chips und eigene Listen (Chats/ChatListExtras.swift).
                     ChatFilterChips()
-                    ConnectionHint(status: model.status)
+                    if offline { ConnectionHint() }
                     // Einmal fragen: „Telefonnummer verknüpfen?“ (Chats/DiscoveryPromptCard.swift).
                     DiscoveryPromptCard()
                     if ChatListFilter.shared.effective == .all {
@@ -58,6 +60,11 @@ struct ChatListView: View {
                 }
             }
             .listStyle(.plain)
+            .task(id: model.status.nodes.isEmpty) {
+                guard model.status.nodes.isEmpty else { return withAnimation { offline = false } }
+                guard (try? await Task.sleep(for: .seconds(6))) != nil else { return }
+                withAnimation { offline = true }
+            }
             .searchable(text: $query, prompt: "Suchen …")
             .onChange(of: query) { _, q in
                 Task {
@@ -388,25 +395,13 @@ struct Avatar: View {
 
 /// Hinweis über der Liste, wenn seit ein paar Sekunden kein Mesh-Node verbunden ist (beim Start dauert das kurz).
 struct ConnectionHint: View {
-    let status: ConnectionStatus
-    @State private var shown = false
-
     var body: some View {
-        Group {
-            if shown, status.nodes.isEmpty {
-                Label("Kein Mesh-Node verbunden", systemImage: "wifi.slash")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .listRowSeparator(.hidden)
-                    .accessibilityIdentifier("chats.offline")
-            }
-        }
-        .task(id: status.nodes.isEmpty) {
-            shown = false
-            guard status.nodes.isEmpty, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
-            withAnimation { shown = true }
-        }
+        Label("Kein Mesh-Node verbunden", systemImage: "wifi.slash")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .listRowSeparator(.hidden)
+            .accessibilityIdentifier("chats.offline")
     }
 }
 

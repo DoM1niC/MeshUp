@@ -94,7 +94,7 @@ private struct ToneRow: View {
         NavigationLink {
             TonePicker(category: category, tone: $tone)
         } label: {
-            LabeledContent(title, value: ToneNames.summary(tone, category: category))
+            LabeledContent(title, value: ToneNames.name(tone, category: category))
         }
         .accessibilityIdentifier("notifications.tone.\(category.rawValue)")
         .onAppear { tone = NotificationSounds.tones.tone(category) }
@@ -120,7 +120,7 @@ private struct TonePicker: View {
                 choose(option)
             } label: {
                 HStack {
-                    Text(ToneNames.name(option, category: category)).foregroundStyle(.primary)
+                    Text(ToneNames.name(option, category: category)).foregroundStyle(Color.primary)
                     Spacer()
                     if option == tone { Image(systemName: "checkmark").foregroundStyle(.tint) }
                 }
@@ -171,12 +171,5 @@ enum ToneNames {
         case "ring-glocken": return String(localized: "Glocken")
         default: return tone
         }
-    }
-
-    /// „Ton: Glocke“, „Klingelton: Marimba“, „Kein Ton“ (notif_summary_tone, notif_summary_ringtone der App).
-    static func summary(_ tone: String, category: ToneCategory) -> String {
-        if tone == NotificationTones.silent { return name(tone, category: category) }
-        let n = name(tone, category: category)
-        return category == .calls ? String(localized: "Klingelton: \(n)") : String(localized: "Ton: \(n)")
     }
 }

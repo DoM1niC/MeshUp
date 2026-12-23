@@ -235,7 +235,7 @@ struct StatusListView: View {
                         }
                     }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Mein Status").font(.headline).foregroundStyle(.primary)
+                    Text("Mein Status").font(.headline).foregroundStyle(Color.primary)
                     if let uploading {
                         Text("Wird gesendet … \(Int(uploading * 100)) %").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                     } else if let last = mine.last {
@@ -270,7 +270,7 @@ struct StatusListView: View {
             HStack(spacing: 12) {
                 AvatarView(key: group.author, name: AppModel.shared.name(of: group.author), size: 52, ring: status.ring(for: group.author, list: true))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(AppModel.shared.name(of: group.author)).font(.headline).foregroundStyle(.primary)
+                    Text(AppModel.shared.name(of: group.author)).font(.headline).foregroundStyle(Color.primary)
                     Text(Date(timeIntervalSince1970: Double(group.latest) / 1000), format: .relative(presentation: .named)).font(.subheadline).foregroundStyle(.secondary)
                     // Kontakt im Netz: Plakette „über WhatsApp“.
                     if let net = NetworksModel.shared.networkName(ofGhost: group.author) {

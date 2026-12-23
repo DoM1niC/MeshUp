@@ -140,7 +140,7 @@ struct NetNewChatPage: View {
                 AvatarView(key: p.id, name: p.name, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(p.name).foregroundStyle(.primary).lineLimit(1)
+                        Text(p.name).foregroundStyle(Color.primary).lineLimit(1)
                         if p.isBot { Text("Bot").font(.caption2).foregroundStyle(.secondary) }
                     }
                     if let line = p.line { Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
@@ -158,7 +158,7 @@ struct NetNewChatPage: View {
         HStack(spacing: 12) {
             Image(systemName: systemImage).font(.title).foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).foregroundStyle(.primary)
+                Text(title).foregroundStyle(Color.primary)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()

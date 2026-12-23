@@ -66,7 +66,7 @@ struct ContactInfoView: View {
                         NetCaptionLabel("Verschlüsselung", String(localized: "Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt. Tippe zum Verifizieren."),
                                         icon: isVerified ? "checkmark.seal.fill" : "lock.shield")
                     }
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.primary)
                     .accessibilityIdentifier("contact.safety")
                     if !extras.devices.isEmpty {
                         LabeledContent {

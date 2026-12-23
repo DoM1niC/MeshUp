@@ -120,7 +120,7 @@ struct BroadcastInfoView: View {
             HStack(spacing: 12) {
                 AvatarView(key: key, name: name, size: 40)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(name).foregroundStyle(.primary).lineLimit(1)
+                    Text(name).foregroundStyle(Color.primary).lineLimit(1)
                     let about = ProfileModel.shared.about(of: key)
                     if !about.isEmpty { Text(about).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }

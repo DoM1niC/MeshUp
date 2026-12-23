@@ -205,7 +205,7 @@ struct CalendarTile: View {
         VStack(spacing: 0) {
             Text(tile.month).font(.caption2.bold()).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity).padding(.vertical, 2.5).background(Color(red: 0.9, green: 0.28, blue: 0.3))
-            Text(tile.day).font(.title2.bold()).foregroundStyle(.primary)
+            Text(tile.day).font(.title2.bold()).foregroundStyle(Color.primary)
             Text(tile.weekday).font(.caption2).foregroundStyle(.secondary).lineLimit(1).padding(.bottom, 4)
         }
         .dynamicTypeSize(...DynamicTypeSize.large)

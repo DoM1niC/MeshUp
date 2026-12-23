@@ -154,7 +154,7 @@ struct NetCommunityAddGroupsView: View {
                             Button { confirm = g } label: {
                                 HStack(spacing: 12) {
                                     AvatarView(key: g.id, name: g.title, size: 36)
-                                    Text(g.title.isEmpty ? String(localized: "Gruppe") : g.title).foregroundStyle(.primary).lineLimit(1)
+                                    Text(g.title.isEmpty ? String(localized: "Gruppe") : g.title).foregroundStyle(Color.primary).lineLimit(1)
                                     Spacer()
                                     if busy == g.id { ProgressView() } else { Image(systemName: "plus") }
                                 }

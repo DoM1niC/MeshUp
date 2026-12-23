@@ -48,6 +48,25 @@ final class TourUITests: XCTestCase {
     func testMoreLight() { more(dark: false) }
     func testMoreDark() { more(dark: true) }
 
+    /// Der Verlauf rollt, egal wo der Finger ansetzt; der Pfeil nach unten steht nur da, solange man weiter oben liest, und bringt zurück.
+    func testScrolling() {
+        begin(dark: false)
+        let arrow = app.buttons["chat.scrollDown"]
+        for (chat, starts) in [("Anna Lindner", [0.3, 0.45, 0.55, 0.65, 0.8]), ("Wanderfreunde", [0.35, 0.5, 0.65])] {
+            guard open(chat) else { return }
+            sleep(2)
+            XCTAssertFalse(arrow.exists, "\(chat): Pfeil gleich nach dem Öffnen")
+            for (i, y) in starts.enumerated() {
+                let from = app.coordinate(withNormalizedOffset: CGVector(dx: i % 2 == 0 ? 0.3 : 0.7, dy: y))
+                from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 260)), withVelocity: .fast, thenHoldForDuration: 0)
+                XCTAssertTrue(arrow.waitForExistence(timeout: 3), "\(chat): ab \(y) rollt nichts")
+                if arrow.exists { arrow.tap() }
+                XCTAssertTrue(arrow.waitForNonExistence(timeout: 4), "\(chat): Pfeil bleibt nach dem Antippen")
+            }
+            back()
+        }
+    }
+
     private func tour(dark: Bool) {
         begin(dark: dark)
         chat()
@@ -235,8 +254,14 @@ final class TourUITests: XCTestCase {
         guard open("Anna Lindner") else { return }
         sleep(2)
         shot("02-chat-unten")
+        // Der Pfeil nach unten nur, solange man weiter oben liest.
+        XCTAssertFalse(app.buttons["chat.scrollDown"].exists, "Pfeil nach unten, obwohl der Verlauf unten steht")
         app.swipeDown()
         sleep(1)
+        XCTAssertTrue(app.buttons["chat.scrollDown"].exists, "Pfeil nach unten fehlt")
+        // Mit Schwung ist das Album schon vorbei: langsam zurück, bis es zu sehen ist.
+        let album = app.descendants(matching: .any).matching(identifier: "message.album.tile").element(boundBy: 1)
+        for _ in 0..<4 where !(album.exists && album.isHittable) { app.swipeUp(velocity: .slow); sleep(1) }
         shot("03-chat-mitte")
         let tile = app.descendants(matching: .any).matching(identifier: "message.album.tile").element(boundBy: 1)
         sleep(1)

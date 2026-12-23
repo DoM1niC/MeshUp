@@ -23,17 +23,38 @@ extension View {
     }
 
     /// Erwähnungen mit meshup-member:-Link (Chats/FormattedText.swift) öffnen das Mitglied; andere Links wie gewohnt.
-    @ViewBuilder
-    func mentionTaps(_ open: ((String) -> Void)?) -> some View {
-        if let open {
-            environment(\.openURL, OpenURLAction { url in
-                guard let key = MemberLink.key(url) else { return .systemAction }
-                open(key)
-                return .handled
-            })
+    func mentionTaps(_ open: ((String) -> Void)?) -> some View { modifier(MentionTaps(open: open)) }
+}
+
+/// Ohne Verzweigung um den Inhalt: Ob ein Chat Absender zeigt, steht erst kurz nach dem Öffnen fest – ein zweiter Zweig baute dann den
+/// ganzen Verlauf neu auf.
+private struct MentionTaps: ViewModifier {
+    @Environment(\.openURL) private var outer
+    let open: ((String) -> Void)?
+    @State private var links = MentionLinks()
+
+    func body(content: Content) -> some View {
+        links.open = open
+        links.outer = outer
+        return content.environment(\.openURL, links.action)
+    }
+}
+
+/// Immer dieselbe Aktion: Eine neue zeichnete bei jedem Durchlauf alle Blasen mit Links neu.
+@MainActor
+private final class MentionLinks {
+    var open: ((String) -> Void)?
+    var outer: OpenURLAction?
+    private(set) lazy var action = OpenURLAction { [weak self] url in
+        guard let self else { return .systemAction }
+        if let open, let key = MemberLink.key(url) {
+            open(key)
+        } else if let outer {
+            outer(url)
         } else {
-            self
+            return .systemAction
         }
+        return .handled
     }
 }
 

@@ -54,8 +54,7 @@ struct ChatTimelineList<RowMenu: View>: View {
                     }
                     if thread == nil { TypingRow(chat: chat, avatars: showsSenders) }
                     Color.clear.frame(height: 6).id("bottom")
-                        .onAppear { extras.reachedBottom() }
-                        .onDisappear { extras.atBottom = false }
+                        .modifier(BottomMarker(end: cache.end))
                 }
                 .scrollTargetLayout()
             }
@@ -65,11 +64,12 @@ struct ChatTimelineList<RowMenu: View>: View {
                 extras.scrolled(day: id.flatMap(cache.day))
             }))
             .defaultScrollAnchor(.bottom)
+            .coordinateSpace(.named(BottomMarker.space))
             .scrollDismissesKeyboard(.interactively)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .overlay(alignment: .top) { FloatingDate(extras: extras) }
             .overlay(alignment: .bottomTrailing) {
-                ScrollDownButton(extras: extras) { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+                ScrollDownButton(extras: extras) { withAnimation { scroll(proxy, to: "bottom", anchor: .bottom) } }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if extras.searching { ChatSearchBar(chat: chat, thread: thread, extras: extras) }
@@ -78,7 +78,7 @@ struct ChatTimelineList<RowMenu: View>: View {
                 guard let now, old?.id != now.id else { return }
                 if extras.atBottom || now.outgoing || old == nil {
                     // Beim Öffnen ohne Bewegung, danach gleitet der Verlauf.
-                    withAnimation(old == nil ? nil : .snappy(duration: 0.3)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    withAnimation(old == nil ? nil : .snappy(duration: 0.3)) { scroll(proxy, to: "bottom", anchor: .bottom) }
                 } else {
                     extras.newBelow += 1
                 }
@@ -91,21 +91,23 @@ struct ChatTimelineList<RowMenu: View>: View {
                     // Erst nach dem Auslegen steht fest, ob der Trenner schon zu sehen ist – dann bleibt der Verlauf unten stehen.
                     try? await Task.sleep(for: .milliseconds(50))
                     guard !cache.unreadVisible else { return }
-                    proxy.scrollTo(id, anchor: .top)
+                    scroll(proxy, to: id, anchor: .top)
                     await settle(proxy)
                 }
             }
             .modifier(OverscrollWatch { cache.overscrolled = $0 })
+            .modifier(ScrollPhaseWatch(end: cache.end))
+            .onAppear { cache.end.start(changed: extras.bottom) { scroll(proxy, to: "bottom", anchor: .bottom) } }
             .task(id: extras.jump) { await jump(proxy) }
-            // Wer weiter oben liest, hat das Neue unten noch nicht gesehen (LiveRead der App).
-            .onChange(of: extras.atBottom) { _, bottom in
+            .modifier(ReadingWatch(extras: extras) { bottom in
                 guard cache.ready, thread == nil else { return }
                 Task { await model.messenger?.setReading(bottom, chat: chat) }
-            }
+            })
             .task {
                 // Erst nach dem Aufbau: Beim ersten Auslegen erscheinen auch Zeilen, die gleich wieder aus dem Bild sind.
                 try? await Task.sleep(for: .milliseconds(500))
                 cache.ready = true
+                cache.end.opened()
                 if thread == nil, !extras.atBottom { await model.messenger?.setReading(false, chat: chat) }
                 if cache.atTop { loadOlder() }
             }
@@ -115,7 +117,18 @@ struct ChatTimelineList<RowMenu: View>: View {
         // Videonotizen: ein Player für alle, angehalten im Hintergrund (Chats/VideoNoteViews.swift).
         .environment(notes)
         .onChange(of: scenePhase) { _, now in notes.resumed(now == .active) }
-        .onDisappear { notes.release() }
+        .onDisappear {
+            notes.release()
+            cache.end.stop()
+        }
+    }
+
+    /// Vor jedem Sprung die gemerkte oberste Zeile vergessen: Zeichnet sich der Bildschirm währenddessen neu, holte sie den Verlauf sonst
+    /// gleich wieder zurück – der Pfeil nach unten blieb dann ohne Wirkung.
+    private func scroll(_ proxy: ScrollViewProxy, to id: String, anchor: UnitPoint) {
+        cache.top = nil
+        cache.end.heads(there: id == "bottom")
+        proxy.scrollTo(id, anchor: anchor)
     }
 
     private func loadOlder() {
@@ -150,7 +163,7 @@ struct ChatTimelineList<RowMenu: View>: View {
         try? await Task.sleep(for: .milliseconds(60))
         guard extras.jump == id, !Task.isCancelled else { return }
         let row = ChatItems.rowId(of: id, in: cache.items(model, names: showsSenders, thread: thread)) ?? id
-        withAnimation(.snappy(duration: 0.35)) { proxy.scrollTo(row, anchor: .center) }
+        withAnimation(.snappy(duration: 0.35)) { scroll(proxy, to: row, anchor: .center) }
         extras.flash(row)
         extras.jump = nil
         await settle(proxy)
@@ -160,7 +173,7 @@ struct ChatTimelineList<RowMenu: View>: View {
     private func settle(_ proxy: ScrollViewProxy) async {
         try? await Task.sleep(for: .milliseconds(400))
         guard cache.overscrolled, !Task.isCancelled else { return }
-        withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
+        withAnimation(.snappy(duration: 0.25)) { scroll(proxy, to: "bottom", anchor: .bottom) }
     }
 }
 
@@ -171,11 +184,153 @@ private struct OverscrollWatch: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content.onScrollGeometryChange(for: Bool.self) { g in
-                g.contentSize.height > g.containerSize.height && g.contentOffset.y + g.containerSize.height > g.contentSize.height + g.contentInsets.bottom + 4
+                // containerSize ist die Höhe zwischen den Leisten (gemessen mit iOS 27).
+                g.contentSize.height > g.containerSize.height && g.contentOffset.y + g.contentInsets.top + g.containerSize.height > g.contentSize.height + 4
             } action: { _, now in changed(now) }
         } else {
             content
         }
+    }
+}
+
+/// Ob der Verlauf unten steht – und hält ihn dort, solange niemand selbst scrollt: Kommt nach dem Öffnen noch Höhe dazu (Angepinntes,
+/// Reaktionen, Vorschauen), rückt SwiftUI nicht immer nach, und die letzte Zeile stand halb hinter der Eingabe.
+@MainActor
+final class ScrollEnd {
+    /// So weit darf die letzte Zeile unter dem Rand liegen, ohne dass der Verlauf als hochgescrollt gilt.
+    private static let slack = 24
+    private var changed: (Bool) -> Void = { _ in }
+    private var toEnd: () -> Void = {}
+    private var below = 0
+    private var gone = false
+    private var follows = true
+    /// Unterwegs ans Ende (Pfeil, neue Nachricht).
+    private var heading = false
+    private var moving = false
+    private var check: Task<Void, Never>?
+
+    private var atEnd: Bool { !gone && below < Self.slack }
+
+    func start(changed: @escaping (Bool) -> Void, toEnd: @escaping () -> Void) {
+        self.changed = changed
+        self.toEnd = toEnd
+        report()
+    }
+
+    /// Der Verlauf ist weg: auch die Rückrufe loslassen, sie halten ihn sonst fest.
+    func stop() {
+        rest()
+        changed = { _ in }
+        toEnd = {}
+    }
+
+    /// So viele Punkte liegt die letzte Zeile unter dem Rand.
+    func measured(_ below: Int) {
+        self.below = below
+        report()
+    }
+
+    /// Nach einem Sprung ohne Bewegung kommt die Zeile womöglich mit demselben Maß zurück – das allein meldet SwiftUI nicht.
+    func marker(shown: Bool) {
+        gone = !shown
+        report()
+    }
+
+    func heads(there: Bool) {
+        heading = there
+        follows = there
+    }
+
+    func phase(byHand: Bool, moving now: Bool) {
+        moving = now
+        if byHand { heading = false }
+        if now, !heading { follows = false }
+        if !now {
+            heading = false
+            report()
+        }
+    }
+
+    /// Bis iOS 17 ist nicht zu erkennen, wer scrollt: Da folgt der Verlauf nur, während er sich aufbaut.
+    func opened() {
+        if #available(iOS 18.0, *) { return }
+        moving = true
+        follows = false
+    }
+
+    private func rest() {
+        check?.cancel()
+        check = nil
+    }
+
+    private func report() {
+        if atEnd {
+            rest()
+            if !moving {
+                follows = true
+                heading = false
+            }
+            changed(true)
+        } else if !follows {
+            changed(false)
+        } else if check == nil {
+            check = Task {
+                // Kurz warten: Vielleicht rückt der Verlauf von selbst nach, oder jemand beginnt gerade zu scrollen.
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !Task.isCancelled else { return }
+                if follows, !atEnd, !moving {
+                    toEnd()
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard !Task.isCancelled else { return }
+                }
+                check = nil
+                // Noch unterwegs ans Ende: Die Ankunft meldet sich selbst.
+                guard !atEnd, !(follows && moving) else { return }
+                follows = false
+                changed(false)
+            }
+        }
+    }
+}
+
+/// Letzte Zeile des Verlaufs. Gemessen an ihrer Lage – der Stapel behält sie auch noch, wenn sie knapp außerhalb steht, onDisappear käme
+/// zu spät.
+private struct BottomMarker: ViewModifier {
+    nonisolated static let space = "timeline"
+    let end: ScrollEnd
+
+    func body(content: Content) -> some View {
+        content
+            // In Schritten statt nur ja/nein: Verschluckt SwiftUI eine Meldung, berichtigt die nächste das Ergebnis.
+            .onGeometryChange(for: Int.self) { g in
+                guard let visible = g.bounds(of: .named(Self.space)) else { return 0 }
+                return Int(min(max(-visible.maxY, 0), 240) / 8) * 8
+            } action: { end.measured($0) }
+            .onAppear { end.marker(shown: true) }
+            .onDisappear { end.marker(shown: false) }
+    }
+}
+
+private struct ScrollPhaseWatch: ViewModifier {
+    let end: ScrollEnd
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, now in end.phase(byHand: now.isScrolling && now != .animating, moving: now.isScrolling) }
+        } else {
+            content
+        }
+    }
+}
+
+/// Wer weiter oben liest, hat das Neue unten noch nicht gesehen (LiveRead der App). Beobachtet selbst: Der Verlauf zeichnet sich beim
+/// Verlassen des Endes nicht neu.
+private struct ReadingWatch: ViewModifier {
+    let extras: ChatExtras
+    let changed: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: extras.atBottom) { _, bottom in changed(bottom) }
     }
 }
 
@@ -217,6 +372,7 @@ final class TimelineCache {
     var atTop = false
     var ready = false
     var shownUnread = false
+    let end = ScrollEnd()
     /// Der Trenner ist ganz zu sehen; der Verlauf ist über sein Ende hinaus gescrollt.
     var unreadVisible = false
     var overscrolled = false
@@ -230,7 +386,7 @@ final class TimelineCache {
         key = k
         let messages = model.messages
         let unread = thread == nil ? model.openUnread : nil
-        built = messages.isEmpty ? [] : ChatItems.build(messages, names: names, unread: unread?.count ?? 0, firstUnread: unread?.oldest, complete: k.complete, thread: thread)
+        built = messages.isEmpty && (!model.historyLoaded || thread != nil) ? [] : ChatItems.build(messages, names: names, unread: unread?.count ?? 0, firstUnread: unread?.oldest, complete: k.complete, thread: thread)
         days = [:]
         early = []
         unreadId = nil
@@ -528,10 +684,21 @@ struct ScrollDownButton: View {
 struct SwipeActions: ViewModifier {
     let reply: (() -> Void)?
     let edit: (() -> Void)?
-    @State private var offset: CGFloat = 0
-    @State private var fired = false
+    /// Bricht iOS die Geste ab (Scrollen, Menü), springt der Wert von selbst zurück – onEnded kommt dann nicht.
+    @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.25))) private var offset: CGFloat = 0
+
+    private static let reach: CGFloat = 60
+
+    private func shift(_ g: DragGesture.Value) -> CGFloat? {
+        guard abs(g.translation.width) > abs(g.translation.height) * 1.6, !ScrubArea.active else { return nil }
+        let dx = g.translation.width
+        if dx > 0, reply != nil { return min(dx, 80) }
+        if dx < 0, edit != nil { return max(dx, -80) }
+        return nil
+    }
 
     func body(content: Content) -> some View {
+        let armed = abs(offset) >= Self.reach
         content
             .offset(x: offset)
             .background(alignment: offset > 0 ? .leading : .trailing) {
@@ -541,26 +708,18 @@ struct SwipeActions: ViewModifier {
                         .foregroundStyle(MeshTheme.chat.onDateChip)
                         .frame(width: 32, height: 32)
                         .background(MeshTheme.chat.dateChip, in: Circle())
-                        .opacity(min(1, abs(offset) / 60))
-                        .scaleEffect(fired ? 1.1 : 0.9)
+                        .opacity(min(1, abs(offset) / Self.reach))
+                        .scaleEffect(armed ? 1.1 : 0.9)
                         .padding(.horizontal, 10)
                 }
             }
+            .sensoryFeedback(trigger: armed) { _, now in now ? .impact(weight: .medium) : nil }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 24)
-                    .onChanged { g in
-                        guard abs(g.translation.width) > abs(g.translation.height) * 1.6, !ScrubArea.active else { return }
-                        let dx = g.translation.width
-                        if dx > 0, reply != nil { offset = min(dx, 80) } else if dx < 0, edit != nil { offset = max(dx, -80) }
-                        if abs(offset) >= 60 && !fired {
-                            fired = true
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        }
-                    }
-                    .onEnded { _ in
-                        if fired { if offset > 0 { reply?() } else { edit?() } }
-                        fired = false
-                        withAnimation(.spring(duration: 0.25)) { offset = 0 }
+                    .updating($offset) { g, state, _ in if let dx = shift(g) { state = dx } }
+                    .onEnded { g in
+                        guard let dx = shift(g), abs(dx) >= Self.reach else { return }
+                        if dx > 0 { reply?() } else { edit?() }
                     }
             )
     }

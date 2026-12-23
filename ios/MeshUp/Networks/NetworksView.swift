@@ -206,7 +206,7 @@ private struct BridgeSection: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(name(l.network)).font(.body).foregroundStyle(.primary)
+                    Text(name(l.network)).font(.body).foregroundStyle(Color.primary)
                     if let who = l.remoteName ?? l.phone, !who.isEmpty {
                         Text(who).foregroundStyle(.secondary).lineLimit(1)
                     }
