@@ -71,15 +71,18 @@ struct MessageMenu: View {
         return AlbumLayout.parts(of: message, in: model.messages).first { $0.reactions[me] != nil } ?? message
     }
 
-    /// In einer Zeile, am Ende „weitere“ mit allen Emojis.
+    /// In einer Zeile, darunter „Weitere Reaktionen“ mit allen Emojis: Am Ende der Zeile läge es hinter dem Rand des Menüs.
+    @ViewBuilder
     private var reactions: some View {
         ControlGroup {
             ForEach(Self.quickReactions, id: \.self) { e in
                 Button { Task { await model.react(e, to: reactTo) } } label: { Text(e) }
             }
-            Button { extras.picker = reactTo } label: { Label("Weitere Reaktionen", systemImage: "plus") }
         }
         .controlGroupStyle(.palette)
+        // Eine Palette lässt das Menü sonst nach dem Antippen offen.
+        .menuActionDismissBehavior(.enabled)
+        Button { extras.picker = reactTo } label: { Label("Weitere Reaktionen", systemImage: "face.smiling") }
     }
 
     private var threadButton: some View {

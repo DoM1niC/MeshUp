@@ -617,7 +617,6 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   gelesen (die App nutzt das Merkmal nur für den Hinweis beim Ernennen eines Admins, dass ältere Versionen nicht signieren).
 - Ohne APNs am Node richtet die App ihr Postfach ohne Push-Adresse ein; der Node meldet Absendern dann `wake: false` – geweckt
   wird niemand, abgeholt beim nächsten Öffnen bzw. Hintergrundabruf.
-- „Zuletzt online“ teilt der Client nicht (Presence ohne `lastActiveAgoMs`), Lesebestätigungen schickt er immer.
 - „Für alle gelöscht“, Bearbeitungen und Endstände von Umfragen, die vor ihrer Nachricht ankommen, merkt sich iOS wie die App
   (Tabelle `early_changes` statt der Dateien `pending-changes.json` und `pending-poll-closes.json`; 14 Tage, 2000 Änderungen, davon
   400 je Absender, 100 Endstände) und wendet sie mit denselben Prüfungen an, sobald sie kommt. Eingehendes, das die Datenbank nicht
@@ -865,7 +864,7 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
 - Angepinnte Nachrichten (Migration `chatview.1-pins`: Tabelle `cv_pins` mit `chat`, `id`, `pinned_at`, `changed_at`; das
   Ende steht weiter in `messages.pinned_until`): höchstens drei, der vierte löst den ältesten, ältere Änderungen (`at` des
   Pins) überholen neuere nicht; die Leiste zeigt den zuletzt angepinnten zuerst. Hinweise im Verlauf („… hat eine Nachricht
-  angepinnt“) schreibt iOS nicht.
+  angepinnt“) schreibt iOS wie die App; antippen springt hin.
 - Großansicht: Sie zeigt Fotos und Videos des Chats (ohne gelöschte, „Einmal ansehen“, Sticker und Videonachrichten) und lädt
   die Originaldatei eines Fotos nach; Videos im Verlauf spielen wie bisher direkt. „Festlegen als“ Gruppenbild bzw.
   -banner nur für Admins aktiver MeshUp-Gruppen (nicht in Netz-Chats), Hintergründe nur auf diesem Gerät.

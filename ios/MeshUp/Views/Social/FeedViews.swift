@@ -950,7 +950,7 @@ struct FeedProfileView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(key == feed.myKey ? String(localized: "Du") : name).font(.title3.bold())
                             if key == feed.myKey {
-                                Text("\(feed.followers.count) Follower · folgt \(feed.following.count)").font(.subheadline).foregroundStyle(.secondary)
+                                Text(String(localized: "\(feed.followers.count) Follower") + " · " + String(localized: "folgt \(feed.following.count)")).font(.subheadline).foregroundStyle(.secondary)
                             } else if person?.follower == true {
                                 Text("Folgt dir").font(.caption).foregroundStyle(.secondary)
                             }

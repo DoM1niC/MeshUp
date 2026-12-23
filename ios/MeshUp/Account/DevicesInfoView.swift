@@ -282,6 +282,8 @@ struct DevicesInfoView: View {
         let desktops = devices.filter(\.desktop).count
         let handhelds = devices.count - desktops
         if desktops == 0 { return String(localized: "\(handhelds) Geräte") }
-        return String(localized: "\(handhelds) Handys/Tablets, \(desktops) Computer")
+        let computers = String(localized: "\(desktops) Computer")
+        if handhelds == 0 { return computers }
+        return (handhelds == 1 ? String(localized: "1 Handy/Tablet") : String(localized: "\(handhelds) Handys/Tablets")) + ", " + computers
     }
 }

@@ -386,8 +386,12 @@ struct RestoreBackupView: View {
                 if let manifest = run.manifest { details(manifest) }
                 if let restored = run.restored {
                     Section {
-                        Text("\(restored.contacts) Kontakte und \(restored.messages) Nachrichten übernommen.")
-                        Text("\(restored.skipped) Nachrichten ließen sich nicht lesen und fehlen.").foregroundStyle(.secondary)
+                        let contacts = restored.contacts == 1 ? String(localized: "1 Kontakt") : String(localized: "\(restored.contacts) Kontakte")
+                        let messages = restored.messages == 1 ? String(localized: "1 Nachricht") : String(localized: "\(restored.messages) Nachrichten")
+                        Text("\(contacts) und \(messages) übernommen.")
+                        if restored.skipped > 0 {
+                            Text("\(restored.skipped) Nachrichten ließen sich nicht lesen und fehlen.").foregroundStyle(.secondary)
+                        }
                         Button("Weiter") { Task { await run.finish(model) { dismiss() } } }
                             .accessibilityIdentifier("restore.finish")
                     }
