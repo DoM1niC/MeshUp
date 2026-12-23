@@ -40,6 +40,8 @@ public struct StorageReport: Sendable, Equatable {
     public var appBytes: Int64
     /// Zwischenspeicher (temporäre Dateien), separat zu leeren.
     public var cacheBytes: Int64
+    /// Profilbilder aus Netzen (stehen in der Datenbank, zählen zu [appBytes]) – die App holt sie wieder, sobald man sie sieht.
+    public var netAvatarBytes: Int64 = 0
     public var deviceTotal: Int64
     public var deviceFree: Int64
     public var scannedAt: Int64
@@ -155,6 +157,12 @@ extension Store {
         try? db.execute("DELETE FROM media WHERE chat = ? AND id = ?", [.text(chat), .text(id)])
     }
 
+    /// Profilbilder unter IDs aus Netzen („x:…“) mit ihrer Größe.
+    func netAvatarSizes() -> [(key: String, bytes: Int64)] {
+        ((try? db.query("SELECT key, LENGTH(avatar) AS n FROM profiles WHERE avatar IS NOT NULL AND key LIKE 'x:%'")) ?? [])
+            .compactMap { r in r.text("key").map { ($0, r.int("n")) } }
+    }
+
     /// Datei gilt wieder als „nicht geladen“.
     func resetFile(_ fileId: String) {
         try? db.execute("UPDATE files SET have = NULL, have_count = 0, complete = 0, wanted = 0 WHERE file_id = ? AND own = 0", [.text(fileId)])
@@ -187,7 +195,7 @@ extension Messenger {
         let cache = Messenger.directorySize(fm.temporaryDirectory)
         let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey])
         return StorageReport(items: items, chats: StorageRules.chats(items), mediaBytes: media, appBytes: app, cacheBytes: cache,
-                             deviceTotal: Int64(values?.volumeTotalCapacity ?? 0), deviceFree: values?.volumeAvailableCapacityForImportantUsage ?? 0,
+                             netAvatarBytes: refetchableNetAvatars().reduce(0) { $0 + $1.bytes }, deviceTotal: Int64(values?.volumeTotalCapacity ?? 0), deviceFree: values?.volumeAvailableCapacityForImportantUsage ?? 0,
                              scannedAt: Store.now())
     }
 
@@ -212,6 +220,26 @@ extension Messenger {
         }
         for chat in chats { emit(.changed(chat: chat)) }
         return freed
+    }
+
+    /// Bilder von Kontakten aus Netzen, die sich über die Bridge wieder holen lassen – beim Kontakt und bei seinem Einzelchat
+    /// (CacheKind.NET_AVATARS der App).
+    private func refetchableNetAvatars() -> [(key: String, bytes: Int64)] {
+        let stored = store.netAvatarSizes()
+        guard !stored.isEmpty else { return [] }
+        var keys = Set<String>()
+        for b in store.netBridges() { for g in store.netGhosts(bridge: b.key) where g.avatar != nil { keys.insert(g.id) } }
+        for c in store.netChats() where c.isDirect { if let peer = c.peer, keys.contains(peer) { keys.insert(c.id) } }
+        return stored.filter { keys.contains($0.key) }
+    }
+
+    /// „Profilbilder aus Netzen“ leeren; liefert die freigegebenen Bytes.
+    @discardableResult
+    public func clearNetAvatars() -> Int64 {
+        let gone = refetchableNetAvatars()
+        for a in gone { store.setAvatar(a.key, nil) }
+        if !gone.isEmpty { emit(.changed(chat: nil)) }
+        return gone.reduce(0) { $0 + $1.bytes }
     }
 
     /// Zwischenspeicher leeren: temporäre Dateien, die älter als eine Stunde sind. Liefert die freigegebenen Bytes.

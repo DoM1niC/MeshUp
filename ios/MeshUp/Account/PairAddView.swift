@@ -32,18 +32,23 @@ struct PairAddView: View {
         .sheet(isPresented: $scanning) {
             PairScannerSheet { code in
                 scanning = false
-                Task {
-                    if let reason = await pair.refusal(code) {
-                        refused = reason
-                    } else {
-                        refused = nil
-                        pair.startAdd(code)
-                    }
-                }
+                start(code)
             }
         }
         .onDisappear {
             if !pair.addRunning { pair.dismissAdd() }
+        }
+    }
+
+    private func start(_ code: PairCode) {
+        pair.linkedCode = nil
+        Task {
+            if let reason = await pair.refusal(code) {
+                refused = reason
+            } else {
+                refused = nil
+                pair.startAdd(code)
+            }
         }
     }
 
@@ -66,18 +71,33 @@ struct PairAddView: View {
                 .font(.system(size: 56))
                 .foregroundStyle(.tint)
                 .padding(.top, 16)
-            Text("Scanne den QR-Code am neuen iPhone oder iPad. Dort bei der Einrichtung „Mit bestehendem Konto verknüpfen“ wählen.")
-                .multilineTextAlignment(.center)
+            if let code = pair.linkedCode {
+                Text("„\(code.name)“ möchte sich mit deinem Konto verknüpfen. Fahre nur fort, wenn das dein eigenes Gerät ist und du es gerade einrichtest.")
+                    .multilineTextAlignment(.center)
+            } else {
+                Text("Scanne den QR-Code am neuen iPhone oder iPad. Dort bei der Einrichtung „Mit bestehendem Konto verknüpfen“ wählen.")
+                    .multilineTextAlignment(.center)
+            }
             if let refused {
                 Text(pairReasonText(refused)).foregroundStyle(.red).multilineTextAlignment(.center)
             }
-            Button {
-                scanning = true
-            } label: {
-                Label("QR-Code scannen", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity).padding(.vertical, 4)
+            if let code = pair.linkedCode {
+                Button {
+                    start(code)
+                } label: {
+                    Label("Gerät verknüpfen", systemImage: "link").frame(maxWidth: .infinity).padding(.vertical, 4)
+                }
+                .prominentButton()
+                .accessibilityIdentifier("pair.linked")
+            } else {
+                Button {
+                    scanning = true
+                } label: {
+                    Label("QR-Code scannen", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity).padding(.vertical, 4)
+                }
+                .prominentButton()
+                .accessibilityIdentifier("pair.scan")
             }
-            .prominentButton()
-            .accessibilityIdentifier("pair.scan")
         }
         .padding(.horizontal, 20)
     }

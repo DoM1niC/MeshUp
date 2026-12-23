@@ -6,7 +6,9 @@ import SwiftUI
 struct StorageView: View {
     @Environment(AppModel.self) private var model
     @State private var report: StorageReport?
-    @State private var confirmCache = false
+    /// Zwischenspeicher, der gerade geleert werden soll (CacheKind der App; Karten verwaltet iOS selbst).
+    private enum Cache { case netAvatars, temporary }
+    @State private var confirmCache: Cache?
     @State private var freed: Int64?
 
     var body: some View {
@@ -64,11 +66,14 @@ struct StorageView: View {
                 // Feed (Account/FeedStorageSection.swift): Medien der Beiträge, die anderer löschen.
                 FeedStorageSection { await reload() }
                 Section {
-                    LabeledContent("Zwischenspeicher", value: storageBytes(report.cacheBytes))
-                    Button("Leeren") { confirmCache = true }
-                        .disabled(report.cacheBytes == 0)
+                    if report.netAvatarBytes > 0 {
+                        cacheRow("Profilbilder aus Netzen", symbol: "person.crop.circle", bytes: report.netAvatarBytes) { confirmCache = .netAvatars }
+                    }
+                    cacheRow("Temporäre Dateien", symbol: "clock.arrow.circlepath", bytes: report.cacheBytes) { confirmCache = .temporary }
+                } header: {
+                    Text("Zwischenspeicher")
                 } footer: {
-                    Text("Entsteht bei Bedarf neu. Geteiltes, das noch gesendet wird, und Backups bleiben.")
+                    Text("Entsteht bei Bedarf neu – Profilbilder aus Netzen brauchen dafür eine Verbindung. Geteiltes, das noch gesendet wird, und Backups bleiben.")
                 }
             } else {
                 HStack {
@@ -80,17 +85,30 @@ struct StorageView: View {
         .navigationTitle("Speicher verwalten")
         .navigationBarTitleDisplayMode(.inline)
         .task { await reload() }
-        .confirmationDialog("Zwischenspeicher leeren?", isPresented: $confirmCache, titleVisibility: .visible) {
+        .confirmationDialog(confirmCache == .netAvatars ? "Profilbilder aus Netzen leeren?" : "Temporäre Dateien leeren?",
+                            isPresented: Binding(get: { confirmCache != nil }, set: { if !$0 { confirmCache = nil } }), titleVisibility: .visible) {
             Button("Leeren", role: .destructive) {
+                let cache = confirmCache
                 Task {
                     guard let m = model.messenger else { return }
-                    freed = await Task.detached { m.clearCache() }.value
+                    freed = cache == .netAvatars ? await m.clearNetAvatars() : await Task.detached { m.clearCache() }.value
                     await reload()
                 }
             }
         }
         .alert(freed.map { String(localized: "\(storageBytes($0)) freigegeben") } ?? "", isPresented: Binding(get: { freed != nil }, set: { if !$0 { freed = nil } })) {
             Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func cacheRow(_ title: LocalizedStringKey, symbol: String, bytes: Int64, clear: @escaping () -> Void) -> some View {
+        LabeledContent {
+            HStack(spacing: 12) {
+                Text(storageBytes(bytes))
+                Button("Leeren", action: clear).buttonStyle(.borderless).disabled(bytes == 0)
+            }
+        } label: {
+            Label(title, systemImage: symbol)
         }
     }
 

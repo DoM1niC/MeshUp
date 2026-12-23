@@ -18,6 +18,9 @@ struct FindContactsView: View {
     @State private var matches: [DirectoryMatch] = []
     @State private var note: String?
     @State private var denied = false
+    @State private var labels: [String: String] = [:]
+    @State private var linked = false
+    @State private var confirmRemove = false
 
     private var countryIso: String? { Locale.current.region?.identifier.lowercased() }
 
@@ -47,15 +50,27 @@ struct FindContactsView: View {
                     if saving { ProgressView() } else { Text("Übernehmen") }
                 }
                 .disabled(saving)
-                ForEach(status.keys.sorted(), id: \.self) { node in
-                    LabeledContent(node, value: statusText(status[node]!))
-                        .font(.footnote)
+                if linked {
+                    Button("Nummer und E-Mail entfernen", role: .destructive) { confirmRemove = true }
+                        .disabled(saving)
+                        .accessibilityIdentifier("discovery.remove")
+                        .confirmationDialog("Nummer und E-Mail entfernen", isPresented: $confirmRemove, titleVisibility: .visible) {
+                            Button("Entfernen", role: .destructive) {
+                                phone = ""
+                                email = ""
+                                discoverable = false
+                                save()
+                            }
+                        } message: {
+                            Text("MeshUp trägt die Prüfsummen bei den Mesh-Nodes aus – bei gerade nicht verbundenen beim nächsten Verbinden. Ohne Erneuerung vergessen sie sie ohnehin nach 30 Tagen.")
+                        }
                 }
             } header: {
                 Text("Selbst auffindbar sein")
             } footer: {
                 Text("Wer deine Nummer oder Adresse kennt, kann dir dann eine Kontaktanfrage schicken. Der Eintrag gilt 30 Tage und wird verlängert, solange MeshUp läuft.")
             }
+            if linked || !status.isEmpty { nodeSection }
             Section {
                 Toggle("Adressbuch abgleichen", isOn: $contactSync)
                     .onChange(of: contactSync) { _, on in Task { await setSync(on) } }
@@ -106,13 +121,43 @@ struct FindContactsView: View {
         .task { await reload() }
     }
 
-    private func statusText(_ s: DirectoryNodeStatus) -> String {
-        if s.noAnswer { return String(localized: "keine Antwort") }
-        if s.limited { return String(localized: "später erneut") }
-        if s.removed { return String(localized: "ausgetragen") }
-        if s.full { return String(localized: "Verzeichnis voll") }
-        if !s.taken.isEmpty { return String(localized: "schon vergeben") }
-        return s.registered.isEmpty ? String(localized: "nicht eingetragen") : String(localized: "eingetragen")
+    /// Je Mesh-Node: eingetragen bis …, belegt, ohne Verzeichnis … (NodeSection der App).
+    private var nodeSection: some View {
+        Section("Mesh-Nodes") {
+            let all = Set(model.nodes).union(status.keys).sorted()
+            if all.isEmpty { Text("Mesh-Nodes sind ausgeschaltet.").foregroundStyle(.secondary) }
+            ForEach(all, id: \.self) { node in
+                let lines = nodeLines(node)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(node.split(separator: ":").first.map(String.init) ?? node)
+                    ForEach(lines.indices, id: \.self) { i in
+                        Text(lines[i].text).font(.footnote).foregroundStyle(lines[i].color)
+                    }
+                }
+            }
+        }
+    }
+
+    private func nodeLines(_ node: String) -> [(text: String, color: Color)] {
+        guard let nodes else { return [] }
+        if saving { return [(String(localized: "Wird eingetragen …"), .secondary)] }
+        let wanted = linked && discoverable
+        guard let s = status[node] else {
+            if nodes.contains(node) { return [(wanted ? String(localized: "Wird eingetragen …") : String(localized: "Nichts eingetragen"), .secondary)] }
+            return [(wanted ? String(localized: "Nicht verbunden – trägt beim nächsten Verbinden ein") : String(localized: "Nicht verbunden"), .secondary)]
+        }
+        if s.noAnswer { return [(String(localized: "Keine Antwort – nächster Versuch beim nächsten Verbinden"), .secondary)] }
+        if s.limited { return [(String(localized: "Heute zu viele neue Einträge aus diesem Netz – später erneut"), .red)] }
+        if s.full { return [(String(localized: "Das Verzeichnis dieses Nodes ist voll"), .red)] }
+        if s.removed { return [(String(localized: "Ausgetragen"), .secondary)] }
+        var out = s.taken.compactMap { labels[$0] }.map { label in
+            (text: String(localized: "\(label) ist hier schon mit einem anderen Konto verknüpft – etwa von einer früheren Installation. Solche Einträge laufen nach 30 Tagen ohne Erneuerung ab."), color: Color.red)
+        }
+        if !s.registered.isEmpty {
+            let until = Date(timeIntervalSince1970: Double(s.expires) / 1000).formatted(date: .abbreviated, time: .omitted)
+            out.append((String(localized: "Eingetragen bis \(until)"), .green))
+        }
+        return out.isEmpty ? [(String(localized: "Nichts eingetragen"), .secondary)] : out
     }
 
     private func reload() async {
@@ -123,6 +168,9 @@ struct FindContactsView: View {
         discoverable = s.discoverable
         contactSync = s.contactSync
         syncedAt = s.syncedAt
+        linked = s.phone != nil || s.email != nil
+        labels = await m.directoryLabels
+        status = await m.directoryStatus
         matches = await m.directoryMatches()
         nodes = await m.directoryNodes()
     }
@@ -133,7 +181,7 @@ struct FindContactsView: View {
         note = nil
         let (p, e, d) = (phone.trimmingCharacters(in: .whitespaces), email.trimmingCharacters(in: .whitespaces), discoverable)
         Task {
-            status = await m.setDiscovery(phone: p.isEmpty ? nil : p, email: e.isEmpty ? nil : e, discoverable: d, countryIso: countryIso)
+            _ = await m.setDiscovery(phone: p.isEmpty ? nil : p, email: e.isEmpty ? nil : e, discoverable: d, countryIso: countryIso)
             let s = await m.discoverySettings
             if !p.isEmpty, s.phone == nil { note = String(localized: "Die Telefonnummer ließ sich nicht erkennen – bitte mit Ländervorwahl, etwa +49 …") }
             if !e.isEmpty, s.email == nil { note = String(localized: "Die E-Mail-Adresse ist ungültig.") }

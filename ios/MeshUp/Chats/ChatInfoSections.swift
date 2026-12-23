@@ -191,6 +191,8 @@ struct ChatInfoSettings: View {
     var storyAuthor: String?
     /// Selbstlöschende Nachrichten: im Einzelchat jeder, in Gruppen die Admins.
     var timer = false
+    /// Broadcast-Listen bekommen nichts: kein Stummschalten, kein Favorit.
+    var incoming = true
     @State private var flags = ChatsModel.shared
     @State private var account = AccountModel.shared
     @State private var prefs = ChatPreferences.shared
@@ -202,10 +204,12 @@ struct ChatInfoSettings: View {
     var body: some View {
         let favorite = flags.isFavorite(chat)
         Section {
-            Toggle(isOn: Binding(get: { settings.muted }, set: { on in change { $0.mutedUntil = on ? Int64.max / 2 : 0 } })) {
-                NetCaptionLabel("Stummschalten", String(localized: "Keine Benachrichtigungen aus diesem Chat"), icon: "bell.slash")
+            if incoming {
+                Toggle(isOn: Binding(get: { settings.muted }, set: { on in change { $0.mutedUntil = on ? Int64.max / 2 : 0 } })) {
+                    NetCaptionLabel("Stummschalten", String(localized: "Keine Benachrichtigungen aus diesem Chat"), icon: "bell.slash")
+                }
+                .accessibilityIdentifier("info.mute")
             }
-            .accessibilityIdentifier("info.mute")
             if let storyAuthor {
                 Toggle(isOn: Binding(get: { StatusModel.shared.muted.contains(storyAuthor) }, set: { on in
                     Task { await StatusModel.shared.setMuted(storyAuthor, on) }
@@ -228,16 +232,18 @@ struct ChatInfoSettings: View {
                 }
                 .accessibilityIdentifier("info.timer")
             }
-            Button {
-                Task {
-                    await model.messenger?.showChat(chat)
-                    await flags.setFavorite(chat, !favorite)
-                    await flags.changed(nil)
+            if incoming {
+                Button {
+                    Task {
+                        await model.messenger?.showChat(chat)
+                        await flags.setFavorite(chat, !favorite)
+                        await flags.changed(nil)
+                    }
+                } label: {
+                    Label(favorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen", systemImage: favorite ? "heart.fill" : "heart")
                 }
-            } label: {
-                Label(favorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen", systemImage: favorite ? "heart.fill" : "heart")
+                .accessibilityIdentifier("info.favorite")
             }
-            .accessibilityIdentifier("info.favorite")
             Button { wallpaper = true } label: { InfoValueRow("Hintergrund", symbol: "paintbrush", value: wallpaperText) }
                 .accessibilityIdentifier("info.wallpaper")
                 .task(id: chat) { await load() }

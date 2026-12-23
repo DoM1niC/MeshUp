@@ -143,6 +143,11 @@ targets:
       # Videos und Dateien wie beim Senden in der App
       - path: MeshUp/Media/MediaEncoders.swift
       - path: MeshUp/Media/SharedFiles.swift
+      # Fotos und Videos vor dem Senden bearbeiten wie im Sendedialog der App
+      - path: MeshUp/Chats/CropEditor.swift
+      - path: MeshUp/Chats/PhotoMarkup.swift
+      - path: MeshUp/Chats/VideoTrim.swift
+      - path: MeshUp/Design/ScaledImage.swift
       # „Mein Status“, Vorauswahl aus dem Teilen-Menü, bis zu 30 Teile
       - path: ShareStatus/ShareAdditions.swift
     dependencies:
@@ -163,6 +168,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         MeshUpKeychainGroup: $(AppIdentifierPrefix)eu.threedns.meshup.ios.shared
+        NSFaceIDUsageDescription: MeshUp zeigt gesperrte Chats beim Teilen nach Face ID.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController

@@ -48,8 +48,17 @@ struct BackupView: View {
                 Section {
                     Toggle("Medien einschließen", isOn: $includeMedia)
                         .onChange(of: includeMedia) { Task { await loadEstimate() } }
+                    // Videos auf Wunsch nicht – dieselbe Wahl wie beim automatischen Backup (wie in der App).
+                    if includeMedia, let videoBytes, videoBytes > 0 {
+                        Toggle(isOn: Binding(get: { auto.includeVideos }, set: { auto.setIncludeVideos($0) })) {
+                            Text("Videos einschließen")
+                            Text("Videos belegen etwa \(storageBytes(videoBytes))")
+                        }
+                        .disabled(progress != nil)
+                        .accessibilityIdentifier("backup.videos")
+                    }
                     if let estimate {
-                        LabeledContent("Größe etwa", value: storageBytes(estimate))
+                        LabeledContent("Größe etwa", value: storageBytes(max(0, estimate - (includeMedia && !auto.includeVideos ? videoBytes ?? 0 : 0))))
                     } else {
                         Text("Größe wird berechnet …").foregroundStyle(.secondary)
                     }
@@ -209,6 +218,7 @@ struct BackupView: View {
         let url = directory.appendingPathComponent(Messenger.backupFileName())
         let secrets = model.accountStorage.secrets
         let media = includeMedia
+        let videos = auto.includeVideos
         progress = 0
         message = nil
         file = nil
@@ -221,7 +231,7 @@ struct BackupView: View {
                     FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
                     let out = try FileHandle(forWritingTo: url)
                     defer { try? out.close() }
-                    return try await AccountBackup.write(messenger: m, secrets: secrets, recipient: recipient, includeMedia: media, sink: { data in
+                    return try await AccountBackup.write(messenger: m, secrets: secrets, recipient: recipient, includeMedia: media, includeVideos: videos, sink: { data in
                         try Task.checkCancellation()
                         try out.write(contentsOf: data)
                     }, progress: report)

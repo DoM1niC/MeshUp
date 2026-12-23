@@ -324,6 +324,8 @@ extension Messenger {
         public var primary: Bool
         public var addedAt: Int64
         public var name: String
+        /// Name, den das Gerät selbst meldet – [name] kann hier umbenannt sein.
+        public var reportedName: String = ""
         public var isThis: Bool
         public var online: Bool
         /// Letzte Runde des Lückenfüllers mit diesem Gerät (0 = noch keine).
@@ -336,7 +338,7 @@ extension Messenger {
         let linked = await engine.linkedKeys
         return store.listedDevices(myKey).map { d in
             OwnDevice(key: d.key, kind: d.kind, primary: d.primary, addedAt: d.addedAt, name: custom[d.key] ?? names[d.key] ?? "",
-                      isThis: d.key == myDevice, online: linked.contains(d.key), lastSync: lastGapRound(d.key))
+                      reportedName: names[d.key] ?? "", isThis: d.key == myDevice, online: linked.contains(d.key), lastSync: lastGapRound(d.key))
         }.sorted { ($0.isThis ? 0 : 1, $0.addedAt) < ($1.isThis ? 0 : 1, $1.addedAt) }
     }
 

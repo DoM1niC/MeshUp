@@ -28,6 +28,11 @@ final class PairModel {
     var removed = false
     /// Nach dem Übernehmen einmal „Gerät verknüpft“ zeigen.
     var notice = false
+    /// Code aus einem Link (meshup://pair?…, etwa mit der Kamera-App gescannt): Die Seite „Gerät hinzufügen“ fragt nach, bevor sie
+    /// verbindet.
+    var linkedCode: PairCode?
+    /// „Gerät hinzufügen“ über allem zeigen (geöffnet durch den Link).
+    var showAddSheet = false
     /// Zweitgerät: „Fotos in voller Größe laden“ (nil = noch nicht gestartet, Account/FetchMediaSection.swift).
     private(set) var fetching: FullMediaFetch.State?
 
@@ -80,6 +85,18 @@ final class PairModel {
     func changed() async {
         guard isSecondary, !resetting, !leaving, let m = AppModel.shared.messenger else { return }
         if await m.removedFromAccount { removed = true }
+    }
+
+    // ---------------------------------------------------------------- Links
+
+    /// meshup://pair?… – startet nie von selbst: Seite öffnen und nachfragen (wie MoveModel.handle).
+    static func handle(_ url: URL) -> Bool {
+        guard url.scheme == "meshup", url.host == "pair" else { return false }
+        let model = PairModel.shared
+        guard AppModel.shared.phase == .ready, !model.addRunning, !model.linkRunning, let code = PairCode.parse(url.absoluteString) else { return true }
+        model.linkedCode = code
+        model.showAddSheet = true
+        return true
     }
 
     // ---------------------------------------------------------------- Hauptgerät
@@ -294,6 +311,17 @@ struct PairRootAdditions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .sheet(isPresented: $pair.showAddSheet, onDismiss: { pair.linkedCode = nil }) {
+                NavigationStack {
+                    PairAddView()
+                        .toolbar {
+                            if !pair.addRunning {
+                                ToolbarItem(placement: .cancellationAction) { Button("Schließen") { pair.showAddSheet = false } }
+                            }
+                        }
+                }
+                .interactiveDismissDisabled(pair.addRunning)
+            }
             .alert("Gerät verknüpft", isPresented: $pair.notice) {
                 Button("OK") {}
             } message: {

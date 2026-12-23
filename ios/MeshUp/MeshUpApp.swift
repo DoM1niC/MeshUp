@@ -23,6 +23,7 @@ struct MeshUpApp: App {
                 .onOpenURL { url in
                     if AppLinks.handle(url) { return }
                     if MoveModel.handle(url) { return }
+                    if PairModel.handle(url) { return }
                     if let card = model.card(from: url.absoluteString) { model.incomingCard = card }
                     else if let invite = model.groupInvite(from: url.absoluteString) { model.groups.incomingInvite = invite }
                     else if let link = CommunityLink.find(url.absoluteString) { CommunityModel.shared.open(link) }

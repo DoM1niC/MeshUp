@@ -315,6 +315,11 @@ struct ChatRow: View {
             }
         }
         .padding(.vertical, 4)
+        // Einzelchat im Netz ohne Bild (neu bzw. geleert): holen, sobald die Zeile zu sehen ist (Networks.ensureShownAvatar der App).
+        .task(id: chat.id) {
+            guard chat.id.isNetChat, ProfileModel.shared.avatars[chat.contact.key] == nil else { return }
+            await AppModel.shared.messenger?.ensureShownNetAvatar(chat: chat.id)
+        }
     }
 }
 

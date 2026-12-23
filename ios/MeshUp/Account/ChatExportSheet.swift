@@ -14,6 +14,14 @@ struct ChatExportSheet: View {
     @State private var task: Task<Void, Never>?
     @State private var share = false
     @State private var save = false
+    /// Sehr groß: erst bestätigen lassen – mit Medien?
+    @State private var large: Bool?
+
+    /// Ab hier fragt die App nach (ChatExporter.LARGE_BYTES), und so viel soll danach noch frei sein.
+    private static let largeBytes: Int64 = 1024 * 1024 * 1024
+    private static let spareBytes: Int64 = 200 * 1024 * 1024
+    /// Gruppe mit Pseudonym beigetreten.
+    private var anonymous: Bool { model.messenger?.store.group(chat)?.anonymous == true }
 
     var body: some View {
         NavigationStack {
@@ -46,10 +54,14 @@ struct ChatExportSheet: View {
                             Text("Größe wird berechnet …").foregroundStyle(.secondary)
                         }
                         Text("„Einmal ansehen“ wird nie exportiert.").foregroundStyle(.secondary)
+                        if anonymous {
+                            Text("Du bist dieser Gruppe anonym beigetreten: Im Export stehst du unter deinem Pseudonym, die anderen unter ihrem Namen in der Gruppe.")
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Section {
-                        Button("Ohne Medien") { start(withMedia: false) }
-                        Button("Medien einbeziehen") { start(withMedia: true) }
+                        Button("Ohne Medien") { choose(withMedia: false) }
+                        Button("Medien einbeziehen") { choose(withMedia: true) }
                     }
                 }
                 if let failed {
@@ -67,6 +79,12 @@ struct ChatExportSheet: View {
                 }
             }
             .task { estimate = await model.messenger?.exportEstimate(chat: chat) }
+            .alert("Großer Export", isPresented: Binding(get: { large != nil }, set: { if !$0 { large = nil } }), presenting: large) { withMedia in
+                Button("Abbrechen", role: .cancel) {}
+                Button("Weiter") { start(withMedia: withMedia) }
+            } message: { withMedia in
+                Text("Der Export wird etwa \(storageBytes(estimate?.bytes(withMedia: withMedia) ?? 0)) groß. Trotzdem exportieren?")
+            }
             .sheet(isPresented: $share) {
                 if let url = result?.url { ShareSheet(items: [url]) }
             }
@@ -75,6 +93,22 @@ struct ChatExportSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// Vor dem Start: zu wenig Platz bzw. sehr groß.
+    private func choose(withMedia: Bool) {
+        failed = nil
+        guard let estimate else { return start(withMedia: withMedia) }
+        let bytes = estimate.bytes(withMedia: withMedia)
+        let free = (try? URL(fileURLWithPath: NSTemporaryDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage
+        if let free, bytes + Self.spareBytes > free {
+            failed = String(localized: "Nicht genug Speicher frei: Der Export braucht etwa \(storageBytes(bytes)), frei sind \(storageBytes(free)).")
+        } else if bytes > Self.largeBytes {
+            large = withMedia
+        } else {
+            start(withMedia: withMedia)
+        }
     }
 
     private func start(withMedia: Bool) {

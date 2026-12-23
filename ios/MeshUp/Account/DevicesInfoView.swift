@@ -14,6 +14,8 @@ struct DevicesInfoView: View {
     @State private var newName = ""
     @State private var removing: Messenger.OwnDevice?
     @State private var notice: String?
+    /// Angetipptes Gerät: Einzelheiten (DeviceSheet der App).
+    @State private var shown: Messenger.OwnDevice?
     @State private var leaveAsked = false
     @State private var leaveUnconfirmed = false
     @State private var pair = PairModel.shared
@@ -91,6 +93,7 @@ struct DevicesInfoView: View {
             }
         }
         .navigationTitle("Verknüpfte Geräte")
+        .sheet(item: $shown) { device in details(device) }
         .task { await reload() }
         .refreshable { await reload() }
         .alert("Gerät umbenennen", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -113,7 +116,7 @@ struct DevicesInfoView: View {
                 removing = nil
                 Task {
                     let ok = await model.messenger?.unlinkDevice(device.key) ?? false
-                    notice = ok ? nil : "Das Gerät ließ sich nicht entfernen."
+                    notice = ok ? nil : String(localized: "Das Gerät ließ sich nicht entfernen.")
                     await reload()
                 }
             }
@@ -144,17 +147,23 @@ struct DevicesInfoView: View {
 
     @ViewBuilder
     private func deviceRow(_ device: Messenger.OwnDevice) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: device.kind == 2 ? "ipad" : "iphone")
-                .font(.title2)
-                .foregroundStyle(device.online || device.isThis ? MeshTheme.accent : .secondary)
-                .frame(width: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title(device))
-                Text(subtitle(device)).font(.footnote).foregroundStyle(.secondary)
+        Button { shown = device } label: {
+            HStack(spacing: 12) {
+                Image(systemName: device.kind == 2 ? "ipad" : "iphone")
+                    .font(.title2)
+                    .foregroundStyle(device.online || device.isThis ? MeshTheme.accent : .secondary)
+                    .frame(width: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title(device))
+                    Text(subtitle(device)).font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
-            Spacer()
+            .contentShape(Rectangle())
         }
+        .foregroundStyle(.primary)
+        .accessibilityIdentifier("devices.row")
         .contextMenu {
             if !device.isThis { actions(device) }
         }
@@ -173,7 +182,8 @@ struct DevicesInfoView: View {
             Button {
                 Task {
                     let started = await model.messenger?.syncOwnDeviceNow(device.key) ?? false
-                    notice = started ? "Abgleich mit „\(title(device))“ läuft." : "Abgleich geht gerade nicht – das Gerät ist nicht verbunden oder gleicht schon ab."
+                    notice = started ? String(localized: "Abgleich mit „\(title(device))“ läuft.")
+                        : String(localized: "Abgleich geht gerade nicht – das Gerät ist nicht verbunden oder gleicht schon ab.")
                 }
             } label: {
                 Label("Abgleich jetzt", systemImage: "arrow.triangle.2.circlepath")
@@ -195,6 +205,55 @@ struct DevicesInfoView: View {
                 Label("Entfernen", systemImage: "trash")
             }
         }
+    }
+
+    /// Einzelheiten eines Geräts: Rolle, gemeldeter Name, verknüpft am, Geräte-ID.
+    private func details(_ device: Messenger.OwnDevice) -> some View {
+        NavigationStack {
+            List {
+                VStack(spacing: 8) {
+                    Image(systemName: device.kind == 2 ? "ipad" : "iphone").font(.system(size: 54, weight: .light)).foregroundStyle(MeshTheme.accent)
+                    Text(title(device)).font(.title2.bold())
+                    Text(subtitle(device)).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+                Section {
+                    if !device.reportedName.isEmpty, device.reportedName != title(device) {
+                        LabeledContent("Gemeldeter Name", value: device.reportedName)
+                    }
+                    if device.addedAt > 0 {
+                        LabeledContent("Verknüpft am", value: Date(timeIntervalSince1970: Double(device.addedAt) / 1000).formatted(date: .abbreviated, time: .shortened))
+                    }
+                    LabeledContent("Geräte-ID") {
+                        Text(Self.deviceId(device.key)).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                    }
+                }
+                if !device.isThis {
+                    Section {
+                        Button {
+                            ChatJump.after({ shown = nil }) {
+                                newName = device.name
+                                renaming = device
+                            }
+                        } label: { Label("Umbenennen", systemImage: "pencil") }
+                        if primary {
+                            Button(role: .destructive) { ChatJump.after({ shown = nil }) { removing = device } } label: { Label("Entfernen", systemImage: "trash") }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Gerät")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { shown = nil } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    /// Anfang des Geräteschlüssels in Vierergruppen, wie auf Android.
+    private static func deviceId(_ key: String) -> String {
+        let id = Array(key.prefix(16).uppercased())
+        return stride(from: 0, to: id.count, by: 4).map { String(id[$0..<min($0 + 4, id.count)]) }.joined(separator: " ")
     }
 
     private func title(_ device: Messenger.OwnDevice) -> String {

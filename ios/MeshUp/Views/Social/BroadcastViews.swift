@@ -138,6 +138,7 @@ struct BroadcastChatView: View {
     @State private var composer = ComposerState()
     @State private var opened: Int?
     @State private var showEdit = false
+    @State private var showInfo = false
     @State private var details: ChatMessage?
     @State private var extras = ChatExtras()
 
@@ -176,7 +177,7 @@ struct BroadcastChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Button { showEdit = true } label: {
+                Button { showInfo = true } label: {
                     HStack(spacing: 8) {
                         BroadcastAvatar(size: 32)
                         VStack(alignment: .leading, spacing: 0) {
@@ -187,7 +188,7 @@ struct BroadcastChatView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Liste bearbeiten")
+                .accessibilityHint("Broadcast-Info")
                 .accessibilityIdentifier("broadcast.info")
             }
             ToolbarItem(placement: .topBarTrailing) { chatMenu }
@@ -204,6 +205,9 @@ struct BroadcastChatView: View {
                     Task { info = await model.broadcastList(list) }
                 }
             }
+        }
+        .sheet(isPresented: $showInfo, onDismiss: { Task { info = await model.broadcastList(list) } }) {
+            BroadcastInfoView(list: list, deleted: { dismiss() })
         }
         .sheet(item: $details) { m in BroadcastDeliveryView(message: m) }
         // „Info“ zeigt hier den Stand je Empfänger.
@@ -239,7 +243,8 @@ struct BroadcastChatView: View {
     /// ⋯ im Kopf: Suchen, Medien, Markierte, Hintergrund; sperren, exportieren, leeren.
     private var chatMenu: some View {
         Menu {
-            Button { showEdit = true } label: { Label("Liste bearbeiten", systemImage: "person.2") }
+            Button { showInfo = true } label: { Label("Broadcast-Info", systemImage: "info.circle") }
+            Button { showEdit = true } label: { Label("Empfänger bearbeiten", systemImage: "person.2") }
             Button { extras.searching = true } label: { Label("Suchen", systemImage: "magnifyingglass") }
             Button { extras.showMedia = true } label: { Label("Medien, Links und Doks", systemImage: "photo.on.rectangle") }
             Button { extras.showStarred = true } label: { Label("Markierte Nachrichten", systemImage: "star") }

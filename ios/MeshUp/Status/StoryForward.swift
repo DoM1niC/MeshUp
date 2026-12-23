@@ -78,52 +78,19 @@ enum StoryForward {
     }
 }
 
-/// Auswahl der Chats wie beim Weiterleiten von Nachrichten.
+/// Auswahl der Chats wie beim Weiterleiten von Nachrichten (Intents/ChatTargetViews.swift) – gesperrte erst nach dem Entsperren.
 struct StoryForwardSheet: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     let story: Story
-    @State private var selected = Set<String>()
-    @State private var search = ""
 
     var body: some View {
-        let own = story.author == model.myKey
-        let chats = model.chats.filter { !$0.settings.archived && !$0.contact.blocked }
-            .filter { search.isEmpty || $0.contact.displayName.localizedCaseInsensitiveContains(search) }
-        NavigationStack {
-            List(selection: $selected) {
-                Section {
-                    ForEach(chats) { chat in
-                        HStack(spacing: 10) {
-                            AvatarView(key: chat.contact.key, name: chat.contact.displayName, size: 32)
-                            Text(chat.contact.displayName)
-                        }
-                        .tag(chat.contact.key)
-                    }
-                } header: {
-                    // Anders als beim Teilen: dort gilt der Status-Datenschutz nicht mehr.
-                    Text(own
-                         ? "Dein Status geht als Foto bzw. Video in die Chats. Dort sehen ihn alle, auch wer ihn laut Status-Datenschutz nicht sehen darf, und er bleibt nach 24 Stunden erhalten."
-                         : "Der Status geht als Foto bzw. Video in die Chats. Dort sehen ihn alle, und er bleibt nach 24 Stunden erhalten.")
-                        .textCase(nil)
-                        .font(.footnote)
-                }
-            }
-            .environment(\.editMode, .constant(.active))
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Suchen")
-            .navigationTitle("Status weiterleiten")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Senden") {
-                        StoryForward.run(story, to: Array(selected))
-                        dismiss()
-                    }
-                    .disabled(selected.isEmpty)
-                    .accessibilityIdentifier("story.forward.send")
-                }
-            }
+        ChatTargetSheet(title: "Status weiterleiten", sendIdentifier: "story.forward.send") {
+            // Anders als beim Teilen: dort gilt der Status-Datenschutz nicht mehr.
+            Text(story.author == model.myKey
+                 ? "Dein Status geht als Foto bzw. Video in die Chats. Dort sehen ihn alle, auch wer ihn laut Status-Datenschutz nicht sehen darf, und er bleibt nach 24 Stunden erhalten."
+                 : "Der Status geht als Foto bzw. Video in die Chats. Dort sehen ihn alle, und er bleibt nach 24 Stunden erhalten.")
+        } send: { targets in
+            StoryForward.run(story, to: targets)
         }
     }
 }
