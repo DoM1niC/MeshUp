@@ -36,23 +36,37 @@ struct GroupCallGrid: View {
             if !others.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(others) { p in
-                        HStack(spacing: 10) {
-                            AvatarView(key: p.key, name: p.name, size: 28)
-                            Text(p.name).lineLimit(1)
-                            Spacer()
-                            Text(CallText.participant(p)).font(.caption).foregroundStyle(.white.opacity(0.7))
+                        if p.state.inOrRinging {
+                            otherRow(p)
+                        } else {
+                            // Abgelehnt, aufgelegt, keine Antwort: ein Tipp ruft die Person erneut an.
+                            Button { Task { await calls.invite([p.key]) } } label: { otherRow(p, again: true) }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Erneut anrufen")
                         }
                     }
                 }
                 .font(.subheadline)
                 .padding(12)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .glassSurface(RoundedRectangle(cornerRadius: 20))
                 .padding(.horizontal, 12)
             }
         }
         // Zurück ins Raster, wenn die Person geht, ihre Kamera ausschaltet bzw. ihr Teilen endet.
         .onChange(of: cameras, initial: true) { spotlight.update(cameras: cameras, sharing: sharing) }
         .onChange(of: sharing) { spotlight.update(cameras: cameras, sharing: sharing) }
+    }
+
+    private func otherRow(_ p: CallParticipant, again: Bool = false) -> some View {
+        HStack(spacing: 10) {
+            AvatarView(key: p.key, name: p.name, size: 28)
+            Text(p.name).lineLimit(1)
+            Spacer()
+            Text(CallText.participant(p)).font(.caption).foregroundStyle(.white.opacity(0.7))
+            if again { Image(systemName: "phone.arrow.up.right.fill").font(.caption).foregroundStyle(.green) }
+        }
+        .frame(minHeight: 36)
+        .contentShape(Rectangle())
     }
 
     private var tileHeight: CGFloat { inCall.count + 1 > 2 ? 190 : 240 }
@@ -323,9 +337,12 @@ struct OngoingGroupCallBanner: View {
                     .controlSize(.small)
                     .disabled(calls.state != nil)
             }
-            .padding(.horizontal, 14)
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
             .padding(.vertical, 8)
-            .background(.bar)
+            .glassSurface(Capsule())
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
         }
     }
 }

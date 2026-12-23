@@ -265,6 +265,16 @@ final class CallController: NSObject {
         }
     }
 
+    /// „Fortsetzen“ auf der Karte eines gehaltenen Anrufs: iOS hält dafür das andere Gespräch an – geht das nicht, kommt ein Hinweis.
+    func resume() {
+        guard let s = state, s.held else { return }
+        if let uuid = uuids[s.callId] {
+            request(CXSetHeldCallAction(call: uuid, onHold: false))
+        } else {
+            Task { await messenger?.callManager.setHeld(false) }
+        }
+    }
+
     func setSpeaker(_ on: Bool) {
         CallAudio.setSpeaker(on)
         routeChanged()
@@ -341,7 +351,7 @@ final class CallController: NSObject {
 
     /// Was ohne CallKit direkt am Kern geschieht, falls CallKit eine Aktion nicht ausführt.
     private enum Fallback: Sendable {
-        case accept, hangUp, mute(Bool), none
+        case accept, hangUp, mute(Bool), resume, none
     }
 
     private func request(_ action: CXCallAction) {
@@ -349,6 +359,7 @@ final class CallController: NSObject {
         case is CXAnswerCallAction: .accept
         case is CXEndCallAction: .hangUp
         case let a as CXSetMutedCallAction: .mute(a.isMuted)
+        case let a as CXSetHeldCallAction where !a.isOnHold: .resume
         default: .none
         }
         callKit.request(CXTransaction(action: action)) { error in
@@ -369,6 +380,7 @@ final class CallController: NSObject {
                 await manager.accept()
             case .hangUp: await manager.hangUp()
             case .mute(let on): await manager.setMuted(on)
+            case .resume: notice = String(localized: "Beende zuerst das andere Gespräch")
             case .none: break
             }
         }

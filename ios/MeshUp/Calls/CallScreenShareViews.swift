@@ -32,7 +32,7 @@ struct ZoomStepsPill: View {
                 }
             }
             .padding(4)
-            .background(Capsule().fill(Color.black.opacity(0.45)))
+            .glassSurface(Capsule())
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("call.zoom")
         }
@@ -60,9 +60,10 @@ struct ScreenShareButton: View {
             Image(systemName: state.screenSharing ? "rectangle.on.rectangle.slash" : "rectangle.on.rectangle")
                 .font(.title2)
                 .frame(width: 60, height: 60)
-                .background(Circle().fill(state.screenSharing ? Color.white : Color.white.opacity(0.18)))
                 .foregroundStyle(state.screenSharing ? Color.black : Color.white)
+                .callButtonSurface(on: state.screenSharing)
         }
+        .buttonStyle(.plain)
         .disabled(!enabled && !state.screenSharing)
         .opacity(enabled || state.screenSharing ? 1 : 0.4)
         .accessibilityLabel(Text(state.screenSharing ? "Teilen beenden" : "Bildschirm teilen"))
@@ -96,6 +97,6 @@ struct ScreenSharingPill: View {
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .padding(.vertical, 6)
-        .background(Capsule().fill(Color.black.opacity(0.55)))
+        .glassSurface(Capsule())
     }
 }

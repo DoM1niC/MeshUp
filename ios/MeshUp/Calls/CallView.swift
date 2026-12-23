@@ -12,6 +12,10 @@ struct CallView: View {
     @State private var selfOffset = CGSize.zero
     @State private var dragStart = CGSize.zero
     @State private var inviting = false
+    /// Über dem Bild der Gegenseite blenden sich Name und Knöpfe nach fünf Sekunden aus; ein Tipp holt sie zurück.
+    @State private var controlsShown = true
+    @State private var touched = 0
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     var body: some View {
         if let s = calls.state {
@@ -27,20 +31,31 @@ struct CallView: View {
     }
 
     private func content(_ s: CallState, now: Date) -> some View {
-        ZStack {
+        let shown = controlsShown || !remoteVisible(s)
+        return ZStack {
             background(s)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard remoteVisible(s) else { return }
+                    withAnimation(.easeInOut(duration: 0.2)) { controlsShown.toggle() }
+                }
             VStack(spacing: 0) {
                 header(s, now: now)
+                    .opacity(shown ? 1 : 0)
+                    .allowsHitTesting(shown)
                 if showsGrid(s) {
                     ScrollView {
                         GroupCallGrid(state: s, myKey: AppModel.shared.myKey, myName: AppModel.shared.myName)
                             .padding(.top, 12)
                     }
                 } else {
-                    Spacer()
+                    Spacer().allowsHitTesting(false)
                 }
                 prompts(s)
                 controls(s)
+                    .opacity(shown ? 1 : 0)
+                    .allowsHitTesting(shown)
+                    .simultaneousGesture(TapGesture().onEnded { touched += 1 })
             }
             .padding(.bottom, 24)
             if s.cameraWanted && !showsGrid(s) {
@@ -52,7 +67,26 @@ struct CallView: View {
         .background(alignment: .topLeading) { BroadcastPickerHost().frame(width: 1, height: 1) }
         .preferredColorScheme(.dark)
         .statusBarHidden(remoteVisible(s))
+        .persistentSystemOverlays(shown ? .automatic : .hidden)
+        // Mit VoiceOver bleibt alles stehen, sonst wären die Knöpfe nicht zu finden.
+        .task(id: HideKey(remote: remoteVisible(s), shown: controlsShown, touched: touched, voiceOver: voiceOver)) {
+            guard remoteVisible(s), !voiceOver else {
+                controlsShown = true
+                return
+            }
+            guard controlsShown else { return }
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.4)) { controlsShown = false }
+        }
         .sheet(isPresented: $inviting) { GroupInviteSheet(state: s).preferredColorScheme(nil) }
+    }
+
+    private struct HideKey: Hashable {
+        let remote: Bool
+        let shown: Bool
+        let touched: Int
+        let voiceOver: Bool
     }
 
     /// Gruppenanruf, in dem ich bin: Kacheln statt eines großen Bildes.
@@ -74,7 +108,7 @@ struct CallView: View {
                 .ignoresSafeArea()
                 .overlay {
                     if s.video && s.phase == .connected && !s.group {
-                        Text(s.remotePaused ? "Video pausiert" : "Kamera aus")
+                        Text(s.videoBlocked ? "Kein Video über Bluetooth – nur Ton" : s.remotePaused ? "Video pausiert" : "Kamera aus")
                             .font(.footnote)
                             .foregroundStyle(.white.opacity(0.7))
                             .offset(y: 90)
@@ -87,8 +121,10 @@ struct CallView: View {
         VStack(spacing: 8) {
             HStack {
                 Button { calls.presented = false } label: {
-                    Image(systemName: "chevron.down").font(.title3.weight(.semibold)).padding(12)
+                    Image(systemName: "chevron.down").font(.title3.weight(.semibold)).frame(width: 44, height: 44)
+                        .glassSurface(Circle(), interactive: true)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Anruf verkleinern")
                 Spacer()
                 Group {
@@ -101,7 +137,20 @@ struct CallView: View {
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.7))
                 Spacer()
-                Color.clear.frame(width: 44, height: 44)
+                if s.phase == .incoming || s.phase == .ended {
+                    Color.clear.frame(width: 44, height: 44)
+                } else {
+                    Button {
+                        calls.presented = false
+                        AppLinks.open(chat: s.conversationId)
+                    } label: {
+                        Image(systemName: "bubble.left.fill").font(.body.weight(.semibold)).frame(width: 44, height: 44)
+                            .glassSurface(Circle(), interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Chat öffnen")
+                    .accessibilityIdentifier("call.openChat")
+                }
             }
             if !remoteVisible(s) {
                 AvatarView(key: s.conversationId, name: s.name, size: showsGrid(s) ? 56 : 110)
@@ -130,12 +179,14 @@ struct CallView: View {
     @ViewBuilder
     private func prompts(_ s: CallState) -> some View {
         VStack(spacing: 10) {
+            if s.held, s.phase != .ended { heldCard }
             if let notice = calls.notice {
                 Text(notice)
                     .font(.footnote)
                     .multilineTextAlignment(.center)
-                    .padding(10)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .glassSurface(RoundedRectangle(cornerRadius: 18))
                     .task(id: notice) {
                         try? await Task.sleep(nanoseconds: 4_000_000_000)
                         if calls.notice == notice { calls.notice = nil }
@@ -147,22 +198,22 @@ struct CallView: View {
                     Text("\(s.name) möchte zu einem Videoanruf wechseln").font(.subheadline).multilineTextAlignment(.center)
                     HStack(spacing: 16) {
                         Button("Ablehnen") { Task { await calls.answerVideo(false) } }
-                            .buttonStyle(.bordered)
+                            .quietButton()
                             .accessibilityLabel("Video ablehnen")
                         Button("Wechseln") { Task { await calls.answerVideo(true) } }
                             .prominentButton()
                             .accessibilityLabel("Zu Video wechseln")
                     }
                 }
-                .padding(14)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .padding(16)
+                .glassSurface(RoundedRectangle(cornerRadius: 24))
             case .waiting:
                 HStack(spacing: 12) {
                     Text("Warte auf \(s.name) …").font(.subheadline)
-                    Button("Abbrechen") { Task { await calls.toggleCamera() } }.buttonStyle(.bordered)
+                    Button("Abbrechen") { Task { await calls.toggleCamera() } }.quietButton()
                 }
                 .padding(12)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .glassSurface(RoundedRectangle(cornerRadius: 24))
             default:
                 EmptyView()
             }
@@ -179,8 +230,25 @@ struct CallView: View {
     private func noticeText(_ text: LocalizedStringKey) -> some View {
         Text(text)
             .font(.footnote)
-            .padding(10)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .glassSurface(Capsule())
+    }
+
+    /// iOS hält den Anruf, weil ich ein anderes Gespräch angenommen habe: Hinweis mit „Fortsetzen“.
+    private var heldCard: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "pause.fill").font(.title3).frame(width: 44, height: 44).background(.white.opacity(0.18), in: Circle())
+            Text("Gehalten, solange du ein anderes Gespräch führst").font(.headline).multilineTextAlignment(.center)
+            Button { calls.resume() } label: { Text("Fortsetzen").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .tint(.green)
+                .accessibilityIdentifier("call.resume")
+        }
+        .padding(20)
+        .frame(maxWidth: 420)
+        .glassSurface(RoundedRectangle(cornerRadius: 28))
     }
 
     @ViewBuilder
@@ -203,6 +271,7 @@ struct CallView: View {
                         AudioRouteButton(label: bt)
                     } else {
                         toggle("speaker.wave.2.fill", label: "Lautsprecher", on: calls.speaker) { calls.setSpeaker(!calls.speaker) }
+                            .accessibilityAddTraits(calls.speaker ? .isSelected : [])
                     }
                     toggle(s.video ? (s.cameraOn ? "video.fill" : "video.slash.fill") : "video.fill",
                            label: s.video ? (s.cameraOn ? "Kamera ausschalten" : "Kamera einschalten") : "Video",
@@ -237,10 +306,12 @@ struct CallView: View {
             Image(systemName: icon)
                 .font(.title2)
                 .frame(width: 60, height: 60)
-                .background(Circle().fill(on ? Color.white : Color.white.opacity(0.18)))
                 .foregroundStyle(on ? Color.black : Color.white)
+                .callButtonSurface(on: on)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(Text(label))
+        .sensoryFeedback(.selection, trigger: on)
     }
 
     private func round(_ icon: String, label: LocalizedStringKey, tint: Color, action: @escaping () -> Void) -> some View {
@@ -248,9 +319,10 @@ struct CallView: View {
             Image(systemName: icon)
                 .font(.title)
                 .frame(width: 72, height: 72)
-                .background(Circle().fill(tint))
                 .foregroundStyle(.white)
+                .glassSurface(Circle(), tint: tint, interactive: true)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(Text(label))
     }
 
@@ -368,6 +440,14 @@ final class PreviewUIView: UIView {
     }
 }
 
+extension View {
+    /// Runder Knopf im Anruf: Glas über dem Bild, eingeschaltet weiß gefüllt (wie in der Telefon-App).
+    @ViewBuilder
+    func callButtonSurface(on: Bool) -> some View {
+        if on { background(.white, in: Circle()) } else { glassSurface(Circle(), interactive: true) }
+    }
+}
+
 /// Audioausgabe wählen (Bluetooth, AirPods, Lautsprecher) – das System-Auswahlfeld.
 struct AudioRouteButton: View {
     let label: String
@@ -375,7 +455,7 @@ struct AudioRouteButton: View {
     var body: some View {
         RoutePicker()
             .frame(width: 60, height: 60)
-            .background(Circle().fill(Color.white.opacity(0.18)))
+            .callButtonSurface(on: false)
             .accessibilityLabel(Text("Audioausgabe: \(label)"))
     }
 

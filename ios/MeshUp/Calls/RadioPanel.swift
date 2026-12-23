@@ -20,6 +20,7 @@ final class RadioController {
     @ObservationIgnored private var audio: RadioAudio?
     @ObservationIgnored private var pressedAt: Date?
     @ObservationIgnored private var pressTask: Task<Void, Never>?
+    @ObservationIgnored private var lastResult: TalkResult?
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
 
     func attach(_ m: Messenger) async {
@@ -57,6 +58,7 @@ final class RadioController {
     func press(_ chat: String) {
         guard let m = messenger, pressTask == nil else { return }
         pressedAt = Date()
+        lastResult = nil
         switch AVAudioApplication.shared.recordPermission {
         case .undetermined:
             AVAudioApplication.requestRecordPermission { _ in }
@@ -64,6 +66,7 @@ final class RadioController {
             return
         case .denied:
             show(String(localized: "Für das Funkgerät braucht MeshUp das Mikrofon"))
+            lastResult = .noMicrophone
             pressedAt = nil
             return
         default:
@@ -72,6 +75,7 @@ final class RadioController {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         pressTask = Task {
             let result = await m.radio.press(chat)
+            lastResult = result
             switch result {
             case .started:
                 break
@@ -99,7 +103,8 @@ final class RadioController {
             await pending?.value
             await m.radio.release()
         }
-        if short { show(String(localized: "Zum Sprechen gedrückt halten")) }
+        // Nur, wenn wirklich gesendet wurde (bzw. es noch aussteht) – sonst bliebe der eigentliche Grund (Anruf, belegt) nicht stehen.
+        if short, lastResult == nil || lastResult == .started { show(String(localized: "Zum Sprechen gedrückt halten")) }
     }
 
     /// Chat verlassen bzw. App im Hintergrund: Senden endet, Wiedergabe verstummt.
@@ -138,8 +143,11 @@ struct RadioToolbarButton: View {
 /// Über der Eingabe: „Anna spricht …“ und – aufgeklappt – der große Knopf zum Halten.
 struct RadioPanel: View {
     let chat: String
+    @Environment(AppModel.self) private var model
     @State private var radio = RadioController.shared
     @State private var holding = false
+    /// Wer den Funkspruch hören könnte (Gruppe: Mitglieder ohne mich und ohne anonyme, sonst das Gegenüber).
+    @State private var audience = Set<String>()
 
     var body: some View {
         let s = radio.state(chat)
@@ -151,8 +159,11 @@ struct RadioPanel: View {
             }
             if radio.enabled && radio.open.contains(chat) {
                 panel(s)
+                    .task(id: chat) { await loadAudience() }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .animation(.snappy, value: radio.open.contains(chat))
         .onDisappear {
             if holding {
                 holding = false
@@ -165,39 +176,64 @@ struct RadioPanel: View {
     private func speakingBanner(_ name: String, audible: Bool) -> some View {
         Label(audible ? "\(name) spricht …" : "\(name) spricht … (kommt danach als Sprachnachricht)", systemImage: "antenna.radiowaves.left.and.right")
             .font(.footnote)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(.orange.opacity(0.15))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .glassSurface(Capsule(), tint: .orange.opacity(0.25))
+            .padding(.horizontal, 12)
     }
 
+    private func loadAudience() async {
+        guard let m = model.messenger else { return }
+        if await m.group(chat) != nil {
+            audience = Set(await m.groupMembers(chat).filter { !$0.anonymous && $0.key != m.myKey }.map(\.key))
+        } else {
+            audience = [chat]
+        }
+    }
+
+    private var reachable: Int { audience.intersection(model.status.linked).count }
+
     private func panel(_ s: RadioChatState) -> some View {
-        VStack(spacing: 10) {
-            TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                Text(status(s))
+        let busy = s.speaker != nil && !s.talking
+        return VStack(spacing: 8) {
+            HStack {
+                Label("Funkgerät", systemImage: "antenna.radiowaves.left.and.right").font(.subheadline.weight(.semibold))
+                Spacer()
+                Button { radio.toggle(chat) } label: {
+                    Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.secondary).frame(width: 32, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Funkgerät schließen")
+            }
+            TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+                Text(radio.notice ?? status(s))
                     .font(.subheadline)
-                    .foregroundStyle(s.talking ? .red : .secondary)
+                    .monospacedDigit()
+                    .foregroundStyle(busy || s.talking || radio.notice != nil ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     .multilineTextAlignment(.center)
+                    .lineLimit(2, reservesSpace: false)
                     .frame(maxWidth: .infinity)
             }
             talkButton(s)
-            Text(radio.notice ?? String(localized: "Halten zum Sprechen"))
-                .font(.caption)
-                .foregroundStyle(radio.notice == nil ? Color.secondary : Color.orange)
+            Text("Halten zum Sprechen").font(.caption).foregroundStyle(.secondary)
         }
         .padding(.vertical, 12)
-        .padding(.horizontal)
-        .background(.bar)
+        .padding(.horizontal, 16)
+        .glassSurface(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, 10)
     }
 
     private func status(_ s: RadioChatState) -> String {
         if s.talking {
             let elapsed = max(0, Int((AudioStream.uptimeMs() - s.talkingSince) / 1000))
-            return String(localized: "Du sprichst · \(String(format: "%d:%02d", elapsed / 60, elapsed % 60))")
+            let talking = String(localized: "Du sprichst · \(String(format: "%d:%02d", elapsed / 60, elapsed % 60))")
+            return s.listeners > 0 ? talking + " · " + String(localized: "\(s.listeners) hören live zu") : talking
         }
-        if let name = s.speakerName {
-            return s.audible ? String(localized: "\(name) spricht …") : String(localized: "\(name) spricht … (kommt danach als Sprachnachricht)")
+        if s.speaker != nil {
+            return s.speakerName.map { String(localized: "Kanal belegt – \($0) spricht") } ?? String(localized: "Kanal belegt")
         }
-        return String(localized: "Knopf gedrückt halten und sprechen – alle Erreichbaren hören dich sofort. Danach kommt die Aufnahme als Sprachnachricht bei allen an.")
+        return reachable > 0 ? String(localized: "Kanal frei · \(reachable) erreichbar")
+            : String(localized: "Gerade niemand erreichbar – dein Funkspruch kommt als Sprachnachricht an")
     }
 
     private func talkButton(_ s: RadioChatState) -> some View {

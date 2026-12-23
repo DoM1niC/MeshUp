@@ -1,6 +1,7 @@
 import CoreLocation
 import MeshUpCore
 import Observation
+import UIKit
 import UserNotifications
 
 /// Notruf in der App (SosManager, SosService, SosNotifications der App): Einstellungen, eigener Notruf samt Standort, empfangene
@@ -19,16 +20,21 @@ final class SosController: NSObject, CLLocationManagerDelegate {
     var showOwn = false
     /// Letzter eigener Standort (für Entfernungen).
     private(set) var here: CLLocation?
+    /// Erlaubnis und Ortungsdienste für die Zeile „Standort …“ beim Auslösen.
+    private(set) var locationStatus = CLAuthorizationStatus.notDetermined
+    private(set) var locationOff = false
 
     @ObservationIgnored private var messenger: Messenger?
     @ObservationIgnored private let manager = CLLocationManager()
     @ObservationIgnored private var tracking = false
+    @ObservationIgnored private var watching = false
     @ObservationIgnored private var oneShot = [CheckedContinuation<CLLocation?, Never>]()
 
     override init() {
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
+        locationStatus = manager.authorizationStatus
     }
 
     var alert: SosRecord? { alertId.flatMap { id in incoming.first { $0.id == id } } }
@@ -192,8 +198,32 @@ final class SosController: NSObject, CLLocationManagerDelegate {
     private func stopTracking() {
         guard tracking else { return }
         tracking = false
-        manager.stopUpdatingLocation()
+        if !watching { manager.stopUpdatingLocation() }
         manager.allowsBackgroundLocationUpdates = false
+    }
+
+    /// Solange der Auslöser offen ist: Standort laufend, damit er beim Auslösen schon da ist (fragt beim ersten Mal nach der Erlaubnis).
+    func watchLocation() {
+        guard !watching else { return }
+        watching = true
+        if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
+        manager.startUpdatingLocation()
+        Task { locationOff = await Task.detached { !CLLocationManager.locationServicesEnabled() }.value }
+    }
+
+    func unwatchLocation() {
+        guard watching else { return }
+        watching = false
+        if !tracking { manager.stopUpdatingLocation() }
+    }
+
+    /// „Erlauben“: fragen, solange iOS das noch zulässt, sonst in die Einstellungen der App.
+    func grantLocation() {
+        if manager.authorizationStatus == .notDetermined {
+            manager.requestWhenInUseAuthorization()
+        } else if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
     }
 
     /// Für die Alarm-Ansicht: eigene Position (Entfernung, Richtung).
@@ -203,7 +233,7 @@ final class SosController: NSObject, CLLocationManagerDelegate {
     }
 
     var locationAllowed: Bool {
-        manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways
+        locationStatus == .authorizedWhenInUse || locationStatus == .authorizedAlways
     }
 
     private func currentLocation(timeout: TimeInterval) async -> CLLocation? {
@@ -246,7 +276,10 @@ final class SosController: NSObject, CLLocationManagerDelegate {
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         MainActor.assumeIsolated {
+            locationStatus = self.manager.authorizationStatus
             if locationAllowed && !oneShot.isEmpty { self.manager.requestLocation() }
+            if locationAllowed && (watching || tracking) { self.manager.startUpdatingLocation() }
+            Task { locationOff = await Task.detached { !CLLocationManager.locationServicesEnabled() }.value }
         }
     }
 }

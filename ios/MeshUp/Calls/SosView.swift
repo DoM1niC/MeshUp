@@ -36,6 +36,7 @@ struct SosView: View {
     @State private var progress = 0.0
     @State private var holdTask: Task<Void, Never>?
     @State private var sending = false
+    @State private var loaded = false
 
     var body: some View {
         NavigationStack {
@@ -50,9 +51,20 @@ struct SosView: View {
         }
         .task {
             nearby = sos.settings.nearbyDefault
-            for c in await sos.contacts() { names[c.key] = c.displayName }
+            await loadContacts()
         }
+        .onAppear { if sos.own == nil, sos.settings.enabled { sos.watchLocation() } }
+        .onDisappear { sos.unwatchLocation() }
+        .onChange(of: sos.settings.enabled) { _, on in if on, sos.own == nil { sos.watchLocation() } }
     }
+
+    private func loadContacts() async {
+        names = Dictionary(await sos.contacts().map { ($0.key, $0.displayName) }, uniquingKeysWith: { a, _ in a })
+        loaded = true
+    }
+
+    /// Gewählte Notfallkontakte, die den Notruf auch bekommen (nicht blockiert, noch gespeichert).
+    private var usable: [String] { loaded ? sos.settings.contacts.filter { names[$0] != nil } : sos.settings.contacts }
 
     // ---------------------------------------------------------------- Auslösen
 
@@ -61,34 +73,51 @@ struct SosView: View {
             if !sos.settings.enabled {
                 Section {
                     Text("Schalte die Notruf-Funktion in den Einstellungen ein, um Notfallkontakte zu wählen und im Notfall Hilfe zu rufen.")
+                    NavigationLink("Einstellungen öffnen") { SosSettingsView() }
                 } header: {
                     Text("Notruf ist ausgeschaltet")
                 }
             } else {
                 Section {
+                    VStack(spacing: 14) {
+                        holdButton
+                        locationLine
+                    }
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+                } footer: {
+                    Text(canSend ? "Zum Auslösen den Knopf 3 Sekunden gedrückt halten" : "Wähle Notfallkontakte oder erlaube, Geräte in der Nähe zu alarmieren")
+                        .foregroundStyle(canSend ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                        .frame(maxWidth: .infinity)
+                        .multilineTextAlignment(.center)
+                }
+                Section {
                     TextField("Was ist passiert? (optional)", text: $text, axis: .vertical)
                         .lineLimit(1...4)
                 }
                 Section {
-                    if sos.settings.contacts.isEmpty {
-                        Text("Noch keine Notfallkontakte gewählt").foregroundStyle(.secondary)
-                    } else {
-                        Text("Geht an: \(sos.settings.contacts.map { names[$0] ?? String($0.prefix(8)) }.joined(separator: ", "))")
+                    NavigationLink {
+                        SosSettingsView().onDisappear { Task { await loadContacts() } }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Notfallkontakte wählen")
+                            Group {
+                                if usable.isEmpty {
+                                    Text("Noch keine Notfallkontakte gewählt")
+                                } else {
+                                    Text("Geht an: \(usable.map { names[$0] ?? String($0.prefix(8)) }.joined(separator: ", "))")
+                                }
+                            }
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        }
                     }
+                    .accessibilityIdentifier("sos.contacts")
                     Toggle("Auch Geräte in der Nähe alarmieren", isOn: Binding(get: { nearby }, set: { on in
                         if on { askConsent = true } else { nearby = false }
                     }))
                 } footer: {
                     Text("Alle MeshUp-Geräte in der Nähe (WLAN und Bluetooth) – auch Fremde – sehen deinen Namen, Standort und Text und reichen den Notruf weiter.")
-                }
-                Section {
-                    holdButton
-                        .frame(maxWidth: .infinity)
-                        .listRowBackground(Color.clear)
-                } footer: {
-                    Text(canSend ? "Zum Auslösen den Knopf 3 Sekunden gedrückt halten" : "Wähle Notfallkontakte oder erlaube, Geräte in der Nähe zu alarmieren")
-                        .frame(maxWidth: .infinity)
-                        .multilineTextAlignment(.center)
                 }
             }
         }
@@ -100,7 +129,26 @@ struct SosView: View {
         }
     }
 
-    private var canSend: Bool { !sos.settings.contacts.isEmpty || nearby }
+    private var canSend: Bool { !usable.isEmpty || nearby }
+
+    /// Wo ich bin bzw. warum es keinen Standort gibt.
+    private var locationLine: some View {
+        HStack(spacing: 6) {
+            if sos.locationOff {
+                Label("Standort ist ausgeschaltet", systemImage: "location.slash")
+            } else if !sos.locationAllowed {
+                Label("Ohne Standort – Berechtigung fehlt", systemImage: "location.slash")
+                Button("Erlauben") { sos.grantLocation() }.buttonStyle(.borderless).fontWeight(.semibold)
+            } else if let here = sos.here {
+                Label("Standort auf \(Int(max(1, here.horizontalAccuracy))) m genau", systemImage: "location.fill")
+            } else {
+                Label("Standort wird gesucht …", systemImage: "location")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("sos.location")
+    }
 
     private var holdButton: some View {
         ZStack {
@@ -173,6 +221,7 @@ struct SosView: View {
                 } else {
                     Text(sos.locationAllowed ? "Standort wird gesucht …" : "Ohne Standort – Berechtigung fehlt").foregroundStyle(.secondary)
                 }
+                if !usable.isEmpty { Text("An \(usable.count) Notfallkontakte gesendet").foregroundStyle(.secondary) }
                 if own.nearby { Text("An alle Geräte in der Nähe gesendet").foregroundStyle(.secondary) }
             } footer: {
                 Text("Dein Standort wird alle paar Minuten aktualisiert, bis du den Notruf beendest.")
@@ -202,6 +251,8 @@ struct SosView: View {
 struct SosAlertView: View {
     let record: SosRecord
     @State private var sos = SosController.shared
+    /// Absender ist ein Kontakt: Chat anbieten (Fremde aus der Nähe haben keinen).
+    @State private var known = false
 
     var body: some View {
         NavigationStack {
@@ -229,6 +280,13 @@ struct SosAlertView: View {
                     } else {
                         Text("Kein Standort übermittelt").foregroundStyle(.secondary)
                     }
+                    if known {
+                        Button {
+                            sos.close()
+                            AppLinks.open(chat: record.senderKey)
+                        } label: { Label("Chat öffnen", systemImage: "bubble.left") }
+                            .accessibilityIdentifier("sos.chat")
+                    }
                 }
                 if record.active {
                     Section {
@@ -254,6 +312,7 @@ struct SosAlertView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Schließen") { sos.close() } }
             }
             .onAppear { sos.locateMe() }
+            .task { known = await AppModel.shared.messenger?.contact(record.senderKey) != nil }
         }
     }
 
