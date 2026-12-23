@@ -47,14 +47,22 @@ extension AppModel {
 
     /// Lädt die Gruppe des offenen Chats neu (aus refreshOpenChat).
     func refreshOpenGroup() async {
-        guard let m = messenger, let chat = openChat, m.isGroupChat(chat), let g = await m.group(chat) else {
-            groups.reset()
+        guard let m = messenger, let chat = openChat else { return groups.reset() }
+        guard m.isGroupChat(chat), let g = await m.group(chat) else {
             // Netz-Chats: Absendernamen aus Mitgliedern und Kontakten im Netz (Networks/NetChatViews.swift).
-            if let m = messenger, let chat = openChat, chat.isNetChat { groups.names = await m.netNames(chat) }
+            let names = chat.isNetChat ? await m.netNames(chat) : [:]
+            guard chat == openChat else { return }
+            if groups.info != nil { groups.reset() }
+            if groups.names != names { groups.names = names }
             return
         }
         let members = await m.groupMembers(chat)
         let names = await m.memberNames(Set(members.map(\.key) + messages.compactMap(\.sender)), in: chat)
+        let bans = await m.groupBans(chat), avatar = await m.groupAvatar(chat)
+        let isAdmin = await m.isGroupAdmin(chat), isModerator = await m.isGroupModerator(chat)
+        let mayPost = await m.mayPostInGroup(chat), mayPin = await m.mayPinInGroup(chat)
+        // Inzwischen ein anderer Chat offen: nicht dessen Namen und Rechte überschreiben.
+        guard chat == openChat else { return }
         // In anonymen Gruppen ist man selbst das Pseudonym.
         let me = g.selfKey ?? myKey
         groups.info = g
@@ -64,12 +72,12 @@ extension AppModel {
             if a.moderator != b.moderator { return a.moderator }
             return (names[a.key] ?? "").localizedCaseInsensitiveCompare(names[b.key] ?? "") == .orderedAscending
         }
-        groups.bans = await m.groupBans(chat)
-        groups.avatar = await m.groupAvatar(chat)
-        groups.isAdmin = await m.isGroupAdmin(chat)
-        groups.isModerator = await m.isGroupModerator(chat)
-        groups.mayPost = await m.mayPostInGroup(chat)
-        groups.mayPin = await m.mayPinInGroup(chat)
+        groups.bans = bans
+        groups.avatar = avatar
+        groups.isAdmin = isAdmin
+        groups.isModerator = isModerator
+        groups.mayPost = mayPost
+        groups.mayPin = mayPin
         groups.names = names
         groups.anonymousName = m.anonymousName(chat)
     }
@@ -106,8 +114,26 @@ extension AppModel {
         if g.placeholder { return String(localized: "Beitrittsanfrage gesendet — du wirst aufgenommen, sobald ein Admin erreichbar ist.") }
         if let notice = CommunityModel.shared.composerNotice(g) { return notice }
         if !g.active { return String(localized: "Du kannst keine Nachrichten senden, weil du kein Mitglied dieser Gruppe mehr bist.") }
-        if !groups.mayPost { return String(localized: "Nur Admins können Nachrichten senden") }
+        if !groups.mayPost {
+            return groups.members.contains { $0.moderator && !$0.admin } ? String(localized: "Nur Admins und Moderatoren können Nachrichten senden")
+                : String(localized: "Nur Admins können Nachrichten senden")
+        }
         return nil
+    }
+
+    /// Hinweis an Stelle der Eingabe im offenen Chat (BottomNotice der App); nil = schreiben erlaubt. Blockierte lassen sich gleich dort
+    /// freigeben.
+    func chatNotice(_ chat: String) -> ChatNotice? {
+        if BroadcastRules.isListId(chat) { return nil }
+        if chat.isNetChat { return NetworksModel.shared.chatNotice(chat) }
+        guard let g = openGroup(chat) else {
+            guard openChat == chat, openContact?.blocked == true else { return nil }
+            return ChatNotice(text: String(localized: "Du hast diesen Kontakt blockiert. Tippe zum Freigeben."), symbol: "hand.raised") {
+                Task { await self.unblock(chat) }
+            }
+        }
+        guard let text = groupComposerNotice(chat) else { return nil }
+        return ChatNotice(text: text, symbol: g.active ? "megaphone" : (g.placeholder && !g.rejected ? "hourglass" : "person.slash"))
     }
 
     /// Untertitel im Chatkopf: „Community · Name“ bei Gruppen einer Community, sonst Mitglieder, eigene zuletzt („Anna, Bea, Du“).
@@ -202,6 +228,13 @@ extension AppModel {
         await action(m)
         await refresh()
     }
+}
+
+/// Hinweis statt der Eingabe; mit [action] antippbar.
+struct ChatNotice {
+    var text: String
+    var symbol: String?
+    var action: (() -> Void)?
 }
 
 /// Gruppenbild wie das Profilbild der App: quadratisch, 384 px, JPEG ab Qualität 0,88 in Schritten bis 56 KiB.

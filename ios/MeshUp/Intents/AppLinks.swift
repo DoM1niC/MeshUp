@@ -59,10 +59,7 @@ struct IntegrationRootAdditions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: $links.showNewChat) {
-                AddContactView { chat in
-                    links.showNewChat = false
-                    AppLinks.open(chat: chat)
-                }
+                NewChatView { AppLinks.open(chat: $0) }
                 .environment(model)
             }
             .fullScreenCover(isPresented: $links.showNewStatus) {

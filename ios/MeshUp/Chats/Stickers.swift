@@ -65,6 +65,8 @@ struct StickerPanel: View {
     let chat: String?
     /// Antwort, die der nächste Sticker wird.
     var replyTo: Binding<ChatMessage?> = .constant(nil)
+    /// Im Fach unter der Eingabe (Chats/ChatComposer.swift): ohne Kopf, bleibt nach dem Senden offen.
+    var embedded = false
     @State private var stickers = StickerModel.shared
     @State private var filter: String?
     @State private var picking = false
@@ -81,81 +83,105 @@ struct StickerPanel: View {
     private let columns = [GridItem(.adaptive(minimum: 72), spacing: 10)]
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if !stickers.emojis.isEmpty { emojiFilter }
-                    if let filter {
-                        section("Sticker mit \(filter)", stickers.stickers.filter { $0.emoji?.contains(filter) == true }.map(\.id), pack: nil)
-                    } else {
-                        if !stickers.recent.isEmpty { section("Zuletzt benutzt", stickers.recent.map(\.id), pack: nil, recent: true) }
-                        if !stickers.favorites.isEmpty { section("Favoriten", stickers.favorites.map(\.id), pack: nil) }
-                        ForEach(stickers.packs) { p in section(LocalizedStringKey(p.name), p.stickers, pack: p) }
-                        let loose = Set(stickers.packs.flatMap(\.stickers)).union(stickers.favorites.map(\.id))
-                        let others = stickers.stickers.filter { !loose.contains($0.id) }.map(\.id)
-                        if !others.isEmpty { section("Weitere eigene Sticker", others, pack: nil) }
-                        if stickers.stickers.isEmpty {
-                            ContentUnavailableView("Noch keine Sticker", systemImage: "face.smiling",
-                                                   description: Text("Erstelle einen aus einem Foto oder füge ein geteiltes Paket hinzu."))
+        Group {
+            if embedded {
+                list
+            } else {
+                NavigationStack {
+                    list
+                        .navigationTitle("Sticker")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Fertig") { dismiss() } }
+                            ToolbarItem(placement: .primaryAction) { addMenu }
                         }
-                    }
                 }
-                .padding()
-            }
-            .navigationTitle("Sticker")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Fertig") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button { picking = true } label: { Label("Erstellen", systemImage: "scissors") }
-                        Button { newPackName = ""; newPackSticker = nil; newPack = true } label: { Label("Neues Paket", systemImage: "plus.square.on.square") }
-                    } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Sticker erstellen oder Paket anlegen")
-                    .accessibilityIdentifier("stickers.add")
-                }
-            }
-            .photosPicker(isPresented: $picking, selection: $picked, matching: .images)
-            .onChange(of: picked) { _, item in
-                guard let item else { return }
-                picked = nil
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
-                        creating = IdentifiedImage(image: image)
-                    }
-                }
-            }
-            .fullScreenCover(item: $creating) { c in
-                StickerCreatorView(image: c.image, chat: chat, replyTo: replyTo) { sent in if sent { dismiss() } }
-            }
-            .alert("Neues Paket", isPresented: $newPack) {
-                TextField("Name", text: $newPackName)
-                Button("Abbrechen", role: .cancel) {}
-                Button("Anlegen") {
-                    let name = newPackName, sticker = newPackSticker
-                    Task {
-                        let pack = await model.messenger?.createStickerPack(name)
-                        if let sticker, let pack { await model.messenger?.addStickerToPack(sticker, pack: pack) }
-                        await stickers.reload()
-                    }
-                }
-            }
-            .alert("Paket umbenennen", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("Name", text: $renameText)
-                Button("Abbrechen", role: .cancel) {}
-                Button("Sichern") {
-                    if let p = renaming { let name = renameText; Task { await model.messenger?.renameStickerPack(p.id, name); await stickers.reload() } }
-                }
-            }
-            .confirmationDialog("Paket löschen? Die Sticker bleiben in deinen Stickern.", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                                titleVisibility: .visible) {
-                Button("Löschen", role: .destructive) {
-                    if let p = deleting { Task { await model.messenger?.deleteStickerPack(p.id); await stickers.reload() } }
-                }
+                .presentationDetents([.medium, .large])
             }
         }
         .task { await stickers.reload() }
-        .presentationDetents([.medium, .large])
+        .photosPicker(isPresented: $picking, selection: $picked, matching: .images)
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            picked = nil
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                    creating = IdentifiedImage(image: image)
+                }
+            }
+        }
+        .fullScreenCover(item: $creating) { c in
+            StickerCreatorView(image: c.image, chat: chat, replyTo: replyTo) { sent in if sent { close() } }
+        }
+        .alert("Neues Paket", isPresented: $newPack) {
+            TextField("Name", text: $newPackName)
+            Button("Abbrechen", role: .cancel) {}
+            Button("Anlegen") {
+                let name = newPackName, sticker = newPackSticker
+                Task {
+                    let pack = await model.messenger?.createStickerPack(name)
+                    if let sticker, let pack { await model.messenger?.addStickerToPack(sticker, pack: pack) }
+                    await stickers.reload()
+                }
+            }
+        }
+        .alert("Paket umbenennen", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $renameText)
+            Button("Abbrechen", role: .cancel) {}
+            Button("Sichern") {
+                if let p = renaming { let name = renameText; Task { await model.messenger?.renameStickerPack(p.id, name); await stickers.reload() } }
+            }
+        }
+        .confirmationDialog("Paket löschen? Die Sticker bleiben in deinen Stickern.", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) {
+                if let p = deleting { Task { await model.messenger?.deleteStickerPack(p.id); await stickers.reload() } }
+            }
+        }
+    }
+
+    private var addMenu: some View {
+        Menu {
+            Button { picking = true } label: { Label("Erstellen", systemImage: "scissors") }
+            Button { newPackName = ""; newPackSticker = nil; newPack = true } label: { Label("Neues Paket", systemImage: "plus.square.on.square") }
+        } label: { Image(systemName: "plus").frame(minWidth: 36, minHeight: 36).contentShape(Rectangle()) }
+        .accessibilityLabel("Sticker erstellen oder Paket anlegen")
+        .accessibilityIdentifier("stickers.add")
+    }
+
+    private var list: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if embedded {
+                    HStack {
+                        emojiFilter
+                        addMenu
+                    }
+                } else if !stickers.emojis.isEmpty {
+                    emojiFilter
+                }
+                if let filter {
+                    section("Sticker mit \(filter)", stickers.stickers.filter { $0.emoji?.contains(filter) == true }.map(\.id), pack: nil)
+                } else {
+                    if !stickers.recent.isEmpty { section("Zuletzt benutzt", stickers.recent.map(\.id), pack: nil, recent: true) }
+                    if !stickers.favorites.isEmpty { section("Favoriten", stickers.favorites.map(\.id), pack: nil) }
+                    ForEach(stickers.packs) { p in section(LocalizedStringKey(p.name), p.stickers, pack: p) }
+                    let loose = Set(stickers.packs.flatMap(\.stickers)).union(stickers.favorites.map(\.id))
+                    let others = stickers.stickers.filter { !loose.contains($0.id) }.map(\.id)
+                    if !others.isEmpty { section("Weitere eigene Sticker", others, pack: nil) }
+                    if stickers.stickers.isEmpty {
+                        ContentUnavailableView("Noch keine Sticker", systemImage: "face.smiling",
+                                               description: Text("Erstelle einen aus einem Foto oder füge ein geteiltes Paket hinzu."))
+                    }
+                }
+            }
+            .padding()
+        }
+    }
+
+    /// Fertig: das Blatt schließt; das Fach unter der Eingabe bleibt offen.
+    private func close() {
+        if !embedded { dismiss() }
     }
 
     private var emojiFilter: some View {
@@ -165,7 +191,7 @@ struct StickerPanel: View {
                     Button(e) { filter = filter == e ? nil : e }
                         .font(.title3)
                         .padding(6)
-                        .background(filter == e ? Color.accentColor.opacity(0.2) : Color(.secondarySystemBackground), in: Capsule())
+                        .background(filter == e ? MeshTheme.accent.opacity(0.2) : Color(.secondarySystemBackground), in: Capsule())
                         .buttonStyle(.plain)
                 }
             }
@@ -247,7 +273,7 @@ struct StickerPanel: View {
         let reply = replyTo.wrappedValue?.id
         replyTo.wrappedValue = nil
         Task { await stickers.send(id, to: chat, replyTo: reply) }
-        dismiss()
+        close()
     }
 
     private func movePack(_ pack: MyStickerPack, up: Bool) {
@@ -261,7 +287,7 @@ struct StickerPanel: View {
         Task {
             do {
                 try await model.messenger?.shareStickerPack(pack.id, to: chat)
-                dismiss()
+                close()
             } catch {
                 MediaModel.shared.error = error.localizedDescription
             }
@@ -307,7 +333,7 @@ struct StickerDetailSheet: View {
                             Label(favorite ? "Aus Favoriten entfernen" : "Zu Favoriten", systemImage: favorite ? "star.slash" : "star")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButton()
                         .accessibilityIdentifier("sticker.favorite")
                         Menu {
                             ForEach(stickers.packs) { p in

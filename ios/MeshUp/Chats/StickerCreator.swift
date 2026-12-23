@@ -382,7 +382,7 @@ struct StickerCreatorView: View {
                 }
                 tools
                 Button { Task { finishing = await editor.motif().map { Motif(image: $0) } } } label: { Text("Weiter").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButton()
                     .controlSize(.large)
                     .disabled(editor.working || editor.source == nil || editor.visible <= 0.001)
                     .padding(.horizontal)
@@ -493,7 +493,7 @@ struct StickerToolButton: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .frame(minWidth: 72)
-            .background(active ? Color.accentColor.opacity(0.2) : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+            .background(active ? MeshTheme.accent.opacity(0.2) : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(active ? .isSelected : [])
@@ -563,7 +563,7 @@ struct StickerFinishView: View {
                 Group {
                     if chat != nil {
                         Button { Task { await save(send: true) } } label: { Text("Senden").frame(maxWidth: .infinity) }
-                            .buttonStyle(.borderedProminent)
+                            .prominentButton()
                             .accessibilityIdentifier("sticker.send")
                     }
                     Button { Task { await save(send: false) } } label: { Text("Speichern").frame(maxWidth: .infinity) }
@@ -609,7 +609,7 @@ struct StickerFinishView: View {
                 ForEach((emoji.map { Self.quick.contains($0) ? [] : [$0] } ?? []) + Self.quick, id: \.self) { e in
                     Button { emoji = emoji == e ? nil : e } label: {
                         Text(e).font(.title3).padding(8)
-                            .background(emoji == e ? Color.accentColor.opacity(0.25) : Color(.secondarySystemBackground), in: Capsule())
+                            .background(emoji == e ? MeshTheme.accent.opacity(0.25) : Color(.secondarySystemBackground), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(emoji == e ? .isSelected : [])

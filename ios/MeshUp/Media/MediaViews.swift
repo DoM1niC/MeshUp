@@ -49,13 +49,6 @@ struct MediaContent: View {
         guard let media = m.media else { return true }
         return media.card == nil && media.sticker == nil && media.viewOnce == nil && media.stickerPack == nil && media.locationRequest == nil
     }
-
-    /// Bearbeiten: Text und Bildunterschriften von Fotos, Videos und Dateien – nicht Ton, Karten, Standorte, Sticker, Einmal-Medien.
-    static func editable(_ m: ChatMessage) -> Bool {
-        guard let media = m.media else { return true }
-        return media.voice == nil && media.card == nil && media.location == nil && media.locationRequest == nil && media.sticker == nil
-            && media.stickerPack == nil && media.viewOnce == nil && media.file?.videoNote != true
-    }
 }
 
 extension ChatMessage {
@@ -226,7 +219,7 @@ struct WaveformView: View {
             HStack(alignment: .center, spacing: 1.5) {
                 ForEach(0..<bars.count, id: \.self) { i in
                     Capsule()
-                        .fill(Double(i) / Double(bars.count) < progress ? Color.accentColor : Color.secondary.opacity(0.45))
+                        .fill(Double(i) / Double(bars.count) < progress ? MeshTheme.accent : Color.secondary.opacity(0.45))
                         .frame(width: 2.5, height: max(3, CGFloat(bars[i]) * geo.size.height))
                 }
             }
@@ -279,7 +272,7 @@ struct DownloadButton: View {
             } label: {
                 ZStack {
                     Circle().stroke(Color.secondary.opacity(0.3), lineWidth: 3)
-                    Circle().trim(from: 0, to: p.fraction).stroke(Color.accentColor, lineWidth: 3).rotationEffect(.degrees(-90))
+                    Circle().trim(from: 0, to: p.fraction).stroke(MeshTheme.accent, lineWidth: 3).rotationEffect(.degrees(-90))
                     Image(systemName: p.wanted ? "pause.fill" : "arrow.down").font(.caption.bold())
                 }
                 .frame(width: 32, height: 32)
@@ -587,7 +580,7 @@ struct ViewOnceView: View {
 
     private func open() async {
         guard !message.outgoing, message.media?.opened == false else { return }
-        if once.kind == .video {
+        if once.kind == .video || message.media?.file != nil {
             guard let url = await model.fileURL(message) else {
                 await model.startDownload(message)
                 let p = await model.fileProgress(message)
@@ -640,7 +633,7 @@ struct ViewOnceScreen: View {
                         Button(MediaModel.shared.player.playing ? "Pause" : "Abspielen") {
                             Task { await MediaModel.shared.player.toggle(message, model: model) }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButton()
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -762,7 +755,7 @@ struct LocationRequestView: View {
             if !message.outgoing && open {
                 HStack {
                     Button("Ablehnen", role: .destructive) { Task { await model.declineLocationRequest(message) } }.buttonStyle(.bordered)
-                    Button("Teilen") { choose = true }.buttonStyle(.borderedProminent)
+                    Button("Teilen") { choose = true }.prominentButton()
                 }
                 .controlSize(.small)
             }

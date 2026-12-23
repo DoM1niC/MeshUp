@@ -137,7 +137,7 @@ struct StickerView: View {
         .frame(width: side, height: side)
         .overlay(alignment: .bottomTrailing) {
             if marksAnimated && animated {
-                Circle().fill(Color.accentColor).frame(width: 8, height: 8).padding(3).accessibilityHidden(true)
+                Circle().fill(MeshTheme.accent).frame(width: 8, height: 8).padding(3).accessibilityHidden(true)
             }
         }
         .task(id: Load(key: source.key, pixel: pixel, moves: moves, ready: source.ready)) { await load() }

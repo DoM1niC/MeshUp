@@ -71,14 +71,6 @@ final class ChatPreferences {
         if let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) }
     }
 
-    /// Gewählte Akzentfarbe für Schrift, Symbole und Knöpfe; im hellen Design sind helle Farben abgedunkelt, damit sie lesbar bleiben
-    /// (AccentPalette.text der App). nil = Standard.
-    var accentColor: Color? {
-        guard accent != 0 else { return nil }
-        let own = UIColor(Color(argb: accent)), light = UIColor(Color(argb: AccentContrast.onLight(accent)))
-        return Color(UIColor { $0.userInterfaceStyle == .dark ? own : light })
-    }
-
     // ---------------------------------------------------------------- Hintergrund
 
     /// Hintergrund eines Chats: eigener oder der Standard.
@@ -170,7 +162,7 @@ struct AppearanceRoot: ViewModifier {
     func body(content: Content) -> some View {
         content
             .preferredColorScheme(prefs.theme.scheme)
-            .tint(prefs.accentColor)
+            .tint(MeshTheme.accent)
     }
 }
 

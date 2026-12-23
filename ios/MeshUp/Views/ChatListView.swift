@@ -1,23 +1,29 @@
 import MeshUpCore
 import SwiftUI
 
-/// Chatliste: neueste zuerst, mit letzter Nachricht, Haken und Ungelesen-Zähler. Oben: Kontakt hinzufügen, Einstellungen.
+/// Chatliste (ChatsTab der App): neueste zuerst, darüber Filter-Chips, „Gesperrte Chats“ und „Archiviert“. Oben Einstellungen und
+/// „Mehr“, rechts Notruf und „Neuer Chat“.
 struct ChatListView: View {
     @Environment(AppModel.self) private var model
     @State private var path: [String] = []
     @State private var showAdd = false
+    @State private var showNew = false
     @State private var showSettings = false
-    @State private var showArchive = false
+    @State private var showStarred = false
     @State private var query = ""
     @State private var hits: [ChatMessage] = []
     /// Mehrfachauswahl (Chats/ChatListTools.swift).
     @State private var selection = ChatSelection.shared
 
+    /// Ziel „Archiviert“ im Navigationspfad (sonst stehen darin Chat-IDs).
+    private static let archive = "archive"
+
     var body: some View {
         @Bindable var model = model
+        let selecting = selection.active && !selection.inArchive
         NavigationStack(path: $path) {
             // Auswählbar nur beim Auswählen – sonst öffnet Antippen den Chat (Chats/ChatListTools.swift).
-            List(selection: selection.active ? $selection.ids : nil) {
+            List(selection: selecting ? $selection.ids : nil) {
                 if !query.isEmpty {
                     // Chats nach Namen, darunter die Nachrichten mit Sprung (Chats/ChatListTools.swift).
                     ChatSearchResults(query: query, hits: hits) { path = [$0] }
@@ -26,38 +32,17 @@ struct ChatListView: View {
                 } else {
                     // Filter-Chips und eigene Listen (Chats/ChatListExtras.swift).
                     ChatFilterChips()
+                    ConnectionHint(status: model.status)
                     // Einmal fragen: „Telefonnummer verknüpfen?“ (Chats/DiscoveryPromptCard.swift).
                     DiscoveryPromptCard()
-                    LockedChatsRow()
-                    let archived = model.chats.filter(\.settings.archived)
-                    if !archived.isEmpty {
-                        Button { showArchive.toggle() } label: {
-                            Label(showArchive ? "Archiv ausblenden" : "Archiviert (\(archived.count))", systemImage: "archivebox")
-                        }
+                    if ChatListFilter.shared.effective == .all {
+                        LockedChatsRow()
+                        archiveRow
                     }
-                    ForEach(ChatListFilter.shared.apply(model.chats.filter { $0.settings.archived == showArchive && !AccountModel.shared.isLocked($0.contact.key) })) { chat in
-                        NavigationLink(value: chat.contact.key) {
-                            ChatRow(chat: chat, online: model.isOnline(chat.contact.key), typing: model.typing.contains(chat.contact.key))
-                                .accessibilityIdentifier("chats.row")
-                        }
-                        .chatRowMenu(chat) { path = [chat.contact.key] }
-                        .swipeActions(edge: .leading) {
-                            ChatReadButton(chat: chat)
-                            Button { Task { await model.updateChat(chat.contact.key) { $0.pinned.toggle() } } } label: {
-                                Label(chat.settings.pinned ? "Lösen" : "Anheften", systemImage: "pin")
-                            }
-                            .tint(.orange)
-                        }
-                        .swipeActions(edge: .trailing) {
-                            Button { Task { await model.updateChat(chat.contact.key) { $0.archived.toggle() } } } label: {
-                                Label(chat.settings.archived ? "Zurückholen" : "Archivieren", systemImage: "archivebox")
-                            }
-                            .tint(.gray)
-                            Button { Task { await model.updateChat(chat.contact.key) { $0.mutedUntil = $0.muted ? 0 : Int64.max / 2 } } } label: {
-                                Label(chat.settings.muted ? "Stumm aus" : "Stumm", systemImage: "bell.slash")
-                            }
-                            .tint(.indigo)
-                        }
+                    let shown = ChatListFilter.shared.apply(model.chats.filter { !$0.settings.archived && !AccountModel.shared.isLocked($0.id) })
+                    ForEach(shown) { chat in ChatListRow(chat: chat) { path = [chat.id] } }
+                    if shown.isEmpty, ChatListFilter.shared.effective != .all {
+                        Text("Keine Chats").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 24).listRowSeparator(.hidden)
                     }
                 }
             }
@@ -72,37 +57,48 @@ struct ChatListView: View {
             }
             .navigationTitle("Chats")
             .navigationDestination(for: String.self) { key in
-                if BroadcastRules.isListId(key) { BroadcastChatView(list: key) } else { ChatView(chat: key) }
+                if key == Self.archive {
+                    ArchivedChatsView { path = [Self.archive, $0] }
+                } else if BroadcastRules.isListId(key) {
+                    BroadcastChatView(list: key)
+                } else {
+                    ChatView(chat: key)
+                }
             }
             .lockedChatsDestination()
             .chatListSelection()
             .toolbar {
-                if !selection.active {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showSettings = true } label: {
-                        Image(systemName: "gearshape")
+                if !selecting {
+                    ToolbarItemGroup(placement: .topBarLeading) {
+                        Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                            .accessibilityLabel("Einstellungen")
+                            .accessibilityIdentifier("chats.settings")
+                        Menu {
+                            Button { selection.start(nil) } label: { Label("Chats auswählen", systemImage: "checkmark.circle") }
+                                .disabled(model.chats.isEmpty)
+                            Button { showStarred = true } label: { Label("Markierte Nachrichten", systemImage: "star") }
+                            Button { ChatListFilter.shared.ordering = true } label: { Label("Listen ordnen", systemImage: "arrow.up.arrow.down") }
+                                .disabled(model.chats.isEmpty)
+                        } label: { Image(systemName: "ellipsis") }
+                            .accessibilityLabel("Mehr")
+                            .accessibilityIdentifier("chats.more")
                     }
-                    .accessibilityLabel("Einstellungen")
-                    .accessibilityIdentifier("chats.settings")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    // Notruf (Calls/SosView), nur wenn eingeschaltet.
-                    SosToolbarButton()
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showAdd = true } label: {
-                        Image(systemName: "person.badge.plus")
+                    ToolbarItem(placement: .topBarTrailing) {
+                        // Notruf (Calls/SosView), nur wenn eingeschaltet.
+                        SosToolbarButton()
                     }
-                    .accessibilityLabel("Kontakt hinzufügen")
-                    .accessibilityIdentifier("chats.add")
-                }
-                ToolbarItem(placement: .bottomBar) {
-                    ConnectionBadge(status: model.status)
-                }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showNew = true } label: { Image(systemName: "square.and.pencil") }
+                            .accessibilityLabel("Neuer Chat")
+                            .accessibilityIdentifier("chats.new")
+                    }
                 }
             }
+            .sheet(isPresented: $showNew) {
+                NewChatView { path = [$0] }
+            }
             .sheet(isPresented: $showAdd) {
-                AddContactView { chat in
+                AddContactView(scan: true) { chat in
                     showAdd = false
                     path = [chat]
                 }
@@ -110,8 +106,15 @@ struct ChatListView: View {
             .sheet(isPresented: $showSettings) {
                 SettingsView()
             }
+            .sheet(isPresented: $showStarred) {
+                NavigationStack {
+                    StarredMessagesView()
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fertig") { showStarred = false } } }
+                }
+            }
             .onChange(of: model.pendingChat) { _, chat in
                 if let chat {
+                    showStarred = false
                     path = [chat]
                     model.pendingChat = nil
                 }
@@ -123,9 +126,25 @@ struct ChatListView: View {
                 }
             }
             .modifier(GroupListAdditions(path: $path))
-            .modifier(SocialListAdditions(path: $path))
-            .modifier(NetListAdditions(path: $path))
             .modifier(LiveMapListAdditions())
+        }
+    }
+
+    /// „Archiviert“ (ArchivedEntry der App): rechts, wie viele Chats darin Neues haben, sonst wie viele es sind.
+    @ViewBuilder private var archiveRow: some View {
+        let archived = model.archivedChats
+        if !archived.isEmpty {
+            let unread = archived.filter { $0.unread > 0 || ChatsModel.shared.hasUnreadMark($0.id) }.count
+            NavigationLink(value: Self.archive) {
+                HStack {
+                    Label("Archiviert", systemImage: "archivebox")
+                    Spacer()
+                    Text("\(unread > 0 ? unread : archived.count)")
+                        .font(.subheadline.weight(unread > 0 ? .bold : .regular))
+                        .foregroundStyle(unread > 0 ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                }
+            }
+            .accessibilityIdentifier("chats.archive")
         }
     }
 
@@ -136,16 +155,100 @@ struct ChatListView: View {
                 .foregroundStyle(.secondary)
             Text("Noch keine Chats")
                 .font(.headline)
-            Text("Zeig deinen QR-Code oder scanne den eines Kontakts – über „Kontakt hinzufügen“ oben rechts.")
+            Text("Zeig deinen QR-Code oder scanne den eines Kontakts.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Button("Kontakt hinzufügen") { showAdd = true }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 60)
         .listRowSeparator(.hidden)
+    }
+}
+
+/// Ein Chat in der Liste bzw. im Archiv: antippen öffnet ihn, gedrückt halten das Menü mit Vorschau; nach rechts wischen
+/// gelesen/ungelesen und anheften, nach links archivieren und stummschalten.
+struct ChatListRow: View {
+    @Environment(AppModel.self) private var model
+    let chat: ChatSummary
+    let open: () -> Void
+
+    var body: some View {
+        NavigationLink(value: chat.id) {
+            ChatRow(chat: chat, online: model.isOnline(chat.id), typing: model.typing[chat.id] != nil)
+                .accessibilityIdentifier("chats.row")
+        }
+        .chatRowMenu(chat, open: open)
+        .swipeActions(edge: .leading) {
+            ChatReadButton(chat: chat)
+            // Im Archiv kein Anheften (ArchivedChatsScreen der App).
+            if !chat.settings.archived {
+                Button { Task { await model.updateChat(chat.id) { $0.pinned.toggle() } } } label: {
+                    Label(chat.settings.pinned ? "Lösen" : "Anheften", systemImage: chat.settings.pinned ? "pin.slash" : "pin")
+                }
+                .tint(.orange)
+            }
+        }
+        .swipeActions(edge: .trailing) {
+            Button { Task { await ChatBulk.archive([chat.id], !chat.settings.archived) } } label: {
+                Label(chat.settings.archived ? "Zurückholen" : "Archivieren", systemImage: chat.settings.archived ? "tray.and.arrow.up" : "archivebox")
+            }
+            .tint(.gray)
+            Button { Task { await model.updateChat(chat.id) { $0.mutedUntil = $0.muted ? 0 : Int64.max / 2 } } } label: {
+                Label(chat.settings.muted ? "Stumm aus" : "Stumm", systemImage: chat.settings.muted ? "bell" : "bell.slash")
+            }
+            .tint(.indigo)
+        }
+    }
+}
+
+/// „Archiviert“ (ArchivedChatsScreen der App) – mit eigener Mehrfachauswahl.
+struct ArchivedChatsView: View {
+    @Environment(AppModel.self) private var model
+    let open: (String) -> Void
+    @State private var selection = ChatSelection.shared
+
+    var body: some View {
+        let chats = model.archivedChats
+        let selecting = selection.active && selection.inArchive
+        List(selection: selecting ? $selection.ids : nil) {
+            if chats.isEmpty {
+                ContentUnavailableView("Keine archivierten Chats", systemImage: "archivebox")
+                    .listRowSeparator(.hidden)
+            } else {
+                ForEach(chats) { chat in ChatListRow(chat: chat) { open(chat.id) } }
+                Text("Archivierte Chats bleiben archiviert, auch wenn neue Nachrichten kommen.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
+            }
+        }
+        .listStyle(.plain)
+        .navigationTitle("Archiviert")
+        .navigationBarTitleDisplayMode(.inline)
+        .chatListSelection(archive: true)
+        .toolbar {
+            if !selecting, !chats.isEmpty {
+                ToolbarItem(placement: .primaryAction) { Button("Auswählen") { selection.start(nil, archive: true) } }
+            }
+        }
+        .onDisappear { if selection.inArchive { selection.end() } }
+    }
+}
+
+extension AppModel {
+    /// Archivierte Chats ohne gesperrte (die stehen nur unter „Gesperrte Chats“) und ohne gelöschte.
+    var archivedChats: [ChatSummary] {
+        chats.filter { $0.settings.archived && !AccountModel.shared.isLocked($0.id) && !ChatsModel.shared.hidden.contains($0.id) }
+    }
+
+    /// Chats mit Neuem für die Zahl am Reiter „Chats“ (ohne archivierte und gesperrte – die zählen an ihrem Eintrag).
+    var unreadChatCount: Int {
+        chats.filter { $0.unread > 0 && !$0.settings.archived && !AccountModel.shared.isLocked($0.id) }.count
     }
 }
 
@@ -185,7 +288,7 @@ struct ChatRow: View {
                 }
                 HStack(spacing: 4) {
                     if typing {
-                        ChatRowTyping(chat: chat.contact.key)
+                        ChatRowTyping(chat: chat.contact.key, group: chat.group != nil || NetworksModel.shared.chats[chat.contact.key]?.isDirect == false)
                     } else if !chat.settings.draft.isEmpty {
                         Text("Entwurf: \(chat.settings.draft)").foregroundStyle(.red).lineLimit(1)
                     } else if let last = chat.last {
@@ -202,7 +305,7 @@ struct ChatRow: View {
                     if chat.unread > 0 {
                         Text("\(chat.unread)")
                             .font(.caption.bold())
-                            .foregroundStyle(.white)
+                            .foregroundStyle(MeshTheme.onAccent)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(Capsule().fill(.tint))
@@ -215,7 +318,7 @@ struct ChatRow: View {
     }
 }
 
-/// Runder Platzhalter mit Initialen; die Farbe hängt am Schlüssel. Grüner Punkt = gerade verbunden.
+/// Runder Platzhalter mit Initialen; die Farbe hängt am Schlüssel (dieselbe wie auf Android). Grüner Punkt = gerade verbunden.
 struct Avatar: View {
     let name: String
     let key: String
@@ -223,14 +326,19 @@ struct Avatar: View {
     var size: CGFloat = 48
 
     var body: some View {
-        let hue = Double(key.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xffff } % 360) / 360
+        let colors = MeshTheme.chat.initials(for: key)
         Circle()
-            .fill(Color(hue: hue, saturation: 0.45, brightness: 0.8))
+            .fill(colors.background)
             .frame(width: size, height: size)
             .overlay(
-                Text(initials)
-                    .font(.system(size: size * 0.38, weight: .semibold))
-                    .foregroundStyle(.white)
+                Group {
+                    if let initials {
+                        Text(initials).font(.system(size: size * (initials.count > 1 ? 0.36 : 0.42), weight: .medium))
+                    } else {
+                        Image(systemName: "person.fill").font(.system(size: size * 0.45))
+                    }
+                }
+                .foregroundStyle(colors.text)
             )
             .overlay(alignment: .bottomTrailing) {
                 if online {
@@ -243,32 +351,36 @@ struct Avatar: View {
             .accessibilityHidden(true)
     }
 
-    private var initials: String {
-        let parts = name.split(separator: " ").prefix(2)
-        let letters = parts.compactMap(\.first).map { String($0) }.joined()
-        return letters.isEmpty ? "?" : letters.uppercased()
+    /// „Laura“ → „L“, „Michael Schüler“ → „MS“; Kurzkennungen („~1a2b…“) bekommen keine (initialsOf der App).
+    private var initials: String? {
+        guard !name.hasPrefix("~") else { return nil }
+        let letters = name.split(whereSeparator: \.isWhitespace).compactMap { $0.first { $0.isLetter || $0.isNumber } }
+        guard let first = letters.first else { return nil }
+        return (letters.count > 1 ? "\(first)\(letters.last!)" : "\(first)").uppercased()
     }
 }
 
-/// Verbindungsstand unten in der Liste: Mesh-Node verbunden (mit Postfach) oder nicht.
-struct ConnectionBadge: View {
+/// Hinweis über der Liste, wenn seit ein paar Sekunden kein Mesh-Node verbunden ist (beim Start dauert das kurz).
+struct ConnectionHint: View {
     let status: ConnectionStatus
+    @State private var shown = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(status.nodes.isEmpty ? Color.orange : Color.green)
-                .frame(width: 8, height: 8)
-            if status.nodes.isEmpty {
-                Text("Kein Mesh-Node verbunden")
-            } else if status.mailboxNodes.isEmpty {
-                Text("Mesh-Node verbunden")
-            } else {
-                Text("Mesh-Node verbunden · Postfach aktiv")
+        Group {
+            if shown, status.nodes.isEmpty {
+                Label("Kein Mesh-Node verbunden", systemImage: "wifi.slash")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
+                    .accessibilityIdentifier("chats.offline")
             }
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
+        .task(id: status.nodes.isEmpty) {
+            shown = false
+            guard status.nodes.isEmpty, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
+            withAnimation { shown = true }
+        }
     }
 }
 
@@ -282,6 +394,16 @@ enum MessageText {
         return date.formatted(date: .numeric, time: .omitted)
     }
 
+    /// Hinweis im Verlauf (Gruppe, Netz, Anruf, Selbstlöschen, Kontaktanfrage). Was eine neuere Fassung hineingeschrieben hat und
+    /// diese nicht kennt, steht als solches da – nicht als irgendein anderer Hinweis.
+    static func system(_ m: ChatMessage) -> String {
+        if let note = GroupNoteText.text(m.text) { return note }
+        if let call = CallText.chat(m.text, outgoing: m.outgoing) { return call }
+        if let intro = IntroText.text(m.text) { return intro }
+        if m.text.hasPrefix("timer:") { return TimerChoice.text(Int64(m.text.dropFirst(6)) ?? 0) }
+        return String(localized: "Hinweis – in dieser Version noch nicht unterstützt")
+    }
+
     static func preview(_ m: ChatMessage) -> String {
         if m.deleted { return String(localized: "Diese Nachricht wurde gelöscht.") }
         if m.sharedStory { return String(localized: "Hat einen Status geteilt") }
@@ -290,10 +412,7 @@ enum MessageText {
         if m.hasImage { return "📷 " + (m.text.isEmpty ? String(localized: "Foto") : m.text) }
         switch m.kind {
         case .system:
-            if let note = GroupNoteText.text(m.text) { return note }
-            if let call = CallText.chat(m.text, outgoing: m.outgoing) { return call }
-            if let intro = IntroText.text(m.text) { return intro }
-            return m.text.hasPrefix("timer:") ? TimerChoice.text(Int64(m.text.dropFirst(6)) ?? 0) : String(localized: "hat dich als Kontakt hinzugefügt")
+            return system(m)
         case .unsupported: return m.text.isEmpty ? String(localized: "Medien – in dieser Version noch nicht unterstützt") : m.text
         // Geteilter Feed-Beitrag: nicht der lange Link (Views/Social/FeedChatViews.swift).
         case .text: return FeedShareCard.preview(m) ?? m.text
@@ -306,22 +425,24 @@ enum MessageText {
 struct ChatRowTyping: View {
     @Environment(AppModel.self) private var model
     let chat: String
-    @State private var recording = false
+    /// Gruppe: „jemand schreibt“.
+    var group = false
 
     var body: some View {
+        let recording = model.typing[chat]?.contains(where: \.recording) == true
         HStack(spacing: 0) {
             if recording { RecordingMic().padding(.trailing, 4) }
             TypingDots().padding(.trailing, 6)
-            Text(recording ? "nimmt Sprachnachricht auf" : "schreibt").lineLimit(1)
+            Group {
+                if group {
+                    Text(recording ? "jemand nimmt eine Sprachnachricht auf" : "jemand schreibt")
+                } else {
+                    Text(recording ? "nimmt Sprachnachricht auf" : "schreibt")
+                }
+            }
+            .lineLimit(1)
         }
         .foregroundStyle(.tint)
-        .task(id: chat) {
-            // Ob aufgenommen wird, weiß nur der Kern (wie TypingLabel im Kopf des Chats)
-            while !Task.isCancelled {
-                recording = await model.isRecording(chat)
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-            }
-        }
     }
 }
 

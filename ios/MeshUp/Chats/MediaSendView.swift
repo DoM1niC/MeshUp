@@ -8,130 +8,78 @@ import SwiftUI
 struct MediaSendView: View {
     @Environment(\.dismiss) private var dismiss
     @State var items: [MediaSendItem]
-    let send: ([MediaSendItem], PhotoQuality.Level) -> Void
-    /// „Senden planen“ (langer Druck auf Senden, Chats/ScheduledMediaViews.swift); nil = nicht anbieten.
-    var schedule: (([MediaSendItem], PhotoQuality.Level, Date) -> Void)?
+    let abilities: ChatAbilities
+    let replyTo: String?
+    /// Gesendet bzw. geplant: Entwurf und Antwort leeren.
+    let sent: () -> Void
     @State private var scheduling = false
     @State private var current: UUID?
     @State private var level = MediaModel.shared.quality
+    @State private var viewOnceChosen = false
     @State private var cropping: MediaSendItem?
     @State private var marking: MediaSendItem?
     @State private var trimming: MediaSendItem?
+    @State private var sticker: IdentifiedImage?
+    @State private var showMore = false
+    @State private var more: [PhotosPickerItem] = []
     /// Gruppen: wen man in Bildunterschriften erwähnen kann (Chats/ComposerMentions.swift); leer = gewöhnliches Feld.
     @State private var people: [String: MentionPerson] = [:]
 
     private var index: Int? { items.firstIndex { $0.id == current } }
+    /// „Einmal ansehen“ nur für ein einzelnes Foto oder Video.
+    private var viewOnceOffered: Bool { items.count == 1 && abilities.viewOnce.contains(items[0].isVideo ? .video : .photo) }
+    private var viewOnce: Bool { viewOnceChosen && viewOnceOffered }
+    private static let maxItems = 30
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                TabView(selection: $current) {
-                    ForEach(items) { item in
-                        MediaSendPage(item: item, active: item.id == current).tag(Optional(item.id))
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                if items.count > 1 {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(items) { item in
-                                Button { current = item.id } label: {
-                                    Color(.tertiarySystemFill)
-                                        .frame(width: 52, height: 52)
-                                        .overlay { if let t = item.preview { Image(uiImage: t).resizable().scaledToFill() } }
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(item.id == current ? Color.accentColor : .clear, lineWidth: 2))
-                                        .overlay(alignment: .bottomLeading) {
-                                            if item.isVideo { Image(systemName: item.trim != nil ? "scissors" : "video.fill").font(.caption2).foregroundStyle(.white).padding(3) }
-                                        }
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal)
-                        .padding(.vertical, 6)
-                    }
-                }
-                if let i = index {
-                    HStack(spacing: 8) {
-                        if people.isEmpty {
-                            TextField("Bildunterschrift", text: $items[i].caption, axis: .vertical)
-                                .lineLimit(1...4)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
-                                .accessibilityIdentifier("send.caption")
-                        } else {
-                            CaptionMentionField(text: $items[i].caption, mentions: $items[i].captionMentions, people: people)
-                                .id(items[i].id)
-                        }
-                        Button {
-                            send(items, level)
-                            dismiss()
-                        } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 36)) }
-                            .disabled(items.contains { !$0.ready })
-                            .contextMenu {
-                                if schedule != nil {
-                                    Button { scheduling = true } label: { Label("Senden planen", systemImage: "clock") }
-                                }
-                            }
-                            .accessibilityLabel("Senden")
-                            .accessibilityIdentifier("send.media")
-                    }
-                    .padding(10)
+            TabView(selection: $current) {
+                ForEach(items) { item in
+                    MediaSendPage(item: item, active: item.id == current).tag(Optional(item.id))
                 }
             }
+            .tabViewStyle(.page(indexDisplayMode: .never))
             .background(Color.black.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 8) {
+                    strip
+                    if viewOnce {
+                        Text("Der Empfänger kann es nur einmal öffnen – ohne Bildschirmfoto, Speichern oder Weiterleiten.")
+                            .font(.footnote).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center).padding(.horizontal, 24)
+                    }
+                    if let i = index { bottom(i) }
+                }
+                .padding(.vertical, 8)
+            }
+            .environment(\.colorScheme, .dark)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.black, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    if let i = index {
-                        if items[i].isVideo {
-                            Button { trimming = items[i] } label: { Image(systemName: "scissors") }
-                                .accessibilityLabel("Video zuschneiden")
-                                .disabled(items[i].videoURL == nil)
-                        } else {
-                            Button { cropping = items[i] } label: { Image(systemName: "crop.rotate") }
-                                .accessibilityLabel("Zuschneiden und drehen")
-                                .disabled(items[i].original == nil)
-                            Button { marking = items[i] } label: { Image(systemName: "pencil.tip.crop.circle") }
-                                .accessibilityLabel("Zeichnen und Text")
-                                .disabled(items[i].original == nil)
-                        }
-                        Menu {
-                            Picker("Qualität", selection: $level) {
-                                ForEach(PhotoQuality.Level.allCases, id: \.self) { l in Text(l.title).tag(l) }
-                            }
-                        } label: { Image(systemName: "dial.medium") }
-                            .accessibilityLabel("Qualität")
-                        if items.count > 1 {
-                            Button(role: .destructive) {
-                                let removed = items[i].id
-                                items.remove(at: i)
-                                if current == removed { current = items[min(i, items.count - 1)].id }
-                            } label: { Image(systemName: "trash") }
-                                .accessibilityLabel("Entfernen")
-                        }
-                    }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Abbrechen")
                 }
+                ToolbarItemGroup(placement: .primaryAction) { if let i = index { tools(i) } }
             }
             .task {
                 if current == nil { current = items.first?.id }
                 if let chat = AppModel.shared.openChat, let m = AppModel.shared.messenger { people = await m.mentionPeople(chat) }
-                // Nacheinander laden; was der Nutzer inzwischen ändert (Bildunterschrift, Entfernen), bleibt.
-                for item in items {
-                    let loaded = await item.loaded()
-                    update(item.id) { $0.apply(loaded) }
-                }
+                await loadItems()
+            }
+            .photosPicker(isPresented: $showMore, selection: $more, maxSelectionCount: max(1, Self.maxItems - items.count), selectionBehavior: .ordered,
+                          matching: abilities.videos ? .any(of: [.images, .videos]) : .images, preferredItemEncoding: .current)
+            .onChange(of: more) { _, picked in
+                guard !picked.isEmpty else { return }
+                more = []
+                let added = picked.prefix(Self.maxItems - items.count).map { MediaSendItem($0) }
+                items += added
+                if let first = added.first { current = first.id }
+                Task { await loadItems() }
             }
             .sheet(isPresented: $scheduling) {
                 SchedulePickerSheet(summary: nil) { date in
-                    schedule?(items, level, date)
-                    dismiss()
+                    let items = items, level = level, once = viewOnce, reply = replyTo
+                    Task { await AttachmentPick.schedule(items, level: level, replyTo: reply, viewOnce: once, at: date) }
+                    finish()
                 }
             }
             .fullScreenCover(item: $cropping) { item in
@@ -149,6 +97,144 @@ struct MediaSendView: View {
                     VideoTrimView(url: url, range: item.trim) { range in update(item.id) { $0.trim = range } }
                 }
             }
+            .fullScreenCover(item: $sticker) { s in
+                StickerCreatorView(image: s.image, chat: AppModel.shared.openChat) { gone in if gone { finish() } }
+            }
+        }
+    }
+
+    /// Alle Teile zum Durchblättern, dahinter „Mehr hinzufügen“.
+    private var strip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                if items.count > 1 {
+                    ForEach(items) { item in
+                        Button { withAnimation(.snappy) { current = item.id } } label: {
+                            Color(.tertiarySystemFill)
+                                .frame(width: 52, height: 52)
+                                .overlay { if let t = item.preview { Image(uiImage: t).resizable().scaledToFill() } }
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(item.id == current ? MeshTheme.accent : .clear, lineWidth: 2))
+                                .overlay(alignment: .bottomLeading) {
+                                    if item.isVideo { Image(systemName: item.trim != nil ? "scissors" : "video.fill").font(.caption2).foregroundStyle(.white).padding(4) }
+                                }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                if items.count < Self.maxItems, !viewOnce {
+                    Button { showMore = true } label: {
+                        Image(systemName: "plus").font(.headline).foregroundStyle(.white).frame(width: 52, height: 52)
+                            .glassSurface(RoundedRectangle(cornerRadius: 12, style: .continuous), interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Mehr hinzufügen")
+                    .accessibilityIdentifier("send.more")
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+    }
+
+    private func bottom(_ i: Int) -> some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 0) {
+                if viewOnce {
+                    Text("Bei „Einmal ansehen“ ohne Bildunterschrift").font(.subheadline).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.leading, 14)
+                } else if people.isEmpty {
+                    TextField("Bildunterschrift", text: $items[i].caption, axis: .vertical)
+                        .lineLimit(1...4)
+                        .padding(.leading, 14)
+                        .padding(.vertical, 11)
+                        .accessibilityIdentifier("send.caption")
+                } else {
+                    CaptionMentionField(text: $items[i].caption, mentions: $items[i].captionMentions, people: people)
+                        .id(items[i].id)
+                }
+                if viewOnceOffered {
+                    Button { withAnimation(.snappy(duration: 0.2)) { viewOnceChosen.toggle() } } label: {
+                        Image(systemName: viewOnce ? "1.circle.fill" : "1.circle")
+                            .font(.system(size: 24))
+                            .foregroundStyle(viewOnce ? MeshTheme.accent : .white)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .sensoryFeedback(.selection, trigger: viewOnce)
+                    .accessibilityLabel(viewOnce ? "„Einmal ansehen“ ist an" : "Als „Einmal ansehen“ senden")
+                    .accessibilityIdentifier("send.viewOnce")
+                }
+            }
+            .glassSurface(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            Button {
+                let items = items, level = level, once = viewOnce, reply = replyTo
+                Task { await AttachmentPick.send(items, level: level, replyTo: reply, viewOnce: once) }
+                finish()
+            } label: { RoundGlyph(symbol: "arrow.up", dimmed: items.contains { !$0.ready }) }
+                .buttonStyle(.plain)
+                .disabled(items.contains { !$0.ready })
+                .contextMenu { Button { scheduling = true } label: { Label("Senden planen", systemImage: "clock") } }
+                .accessibilityLabel("Senden")
+                .accessibilityIdentifier("send.media")
+        }
+        .padding(.horizontal, 10)
+    }
+
+    @ViewBuilder
+    private func tools(_ i: Int) -> some View {
+        if items[i].isVideo {
+            Button { trimming = items[i] } label: { Image(systemName: "scissors") }
+                .accessibilityLabel("Video zuschneiden")
+                .disabled(items[i].videoURL == nil)
+        } else {
+            Button { cropping = items[i] } label: { Image(systemName: "crop.rotate") }
+                .accessibilityLabel("Zuschneiden und drehen")
+                .disabled(items[i].original == nil)
+            Button { marking = items[i] } label: { Image(systemName: "pencil.tip.crop.circle") }
+                .accessibilityLabel("Zeichnen und Text")
+                .disabled(items[i].original == nil)
+        }
+        Menu {
+            Picker("Qualität", selection: $level) {
+                ForEach(levels(items[i]), id: \.self) { l in
+                    Text(l.title)
+                    Text(MediaEstimate.text(l, item: items[i]))
+                }
+            }
+            .pickerStyle(.inline)
+            if items.count == 1, !items[i].isVideo, abilities.stickers, !viewOnce {
+                Button { if let img = items[i].edited ?? items[i].original { sticker = IdentifiedImage(image: img) } } label: {
+                    Label("Als Sticker", systemImage: "scissors")
+                }
+            }
+            if items.count > 1 {
+                Button(role: .destructive) {
+                    let removed = items[i].id
+                    items.remove(at: i)
+                    if current == removed { current = items[min(i, items.count - 1)].id }
+                } label: { Label("Entfernen", systemImage: "trash") }
+            }
+        } label: { Image(systemName: "ellipsis") }
+            .accessibilityLabel("Qualität und mehr")
+            .accessibilityIdentifier("send.options")
+    }
+
+    /// „Einmal ansehen“: Fotos nie im Original.
+    private func levels(_ item: MediaSendItem) -> [PhotoQuality.Level] {
+        viewOnce && !item.isVideo ? PhotoQuality.Level.allCases.filter { $0 != .original } : PhotoQuality.Level.allCases
+    }
+
+    private func finish() {
+        sent()
+        dismiss()
+    }
+
+    /// Nacheinander laden; was der Nutzer inzwischen ändert (Bildunterschrift, Entfernen), bleibt.
+    private func loadItems() async {
+        for item in items where !item.ready {
+            let loaded = await item.loaded()
+            update(item.id) { $0.apply(loaded) }
         }
     }
 
@@ -173,6 +259,9 @@ struct MediaSendItem: Identifiable {
     var videoURL: URL?
     var thumb: UIImage?
     var duration: Double = 0
+    /// Größe des Originals (Bytes), Maße und Datenrate – für die Angaben zu den Qualitätsstufen.
+    var bytes: Int64 = 0
+    var pixels = CGSize.zero
     /// Ausschnitt in Sekunden (nil = ganz).
     var trim: ClosedRange<Double>?
     var ready = false
@@ -203,10 +292,16 @@ struct MediaSendItem: Identifiable {
                 let asset = AVURLAsset(url: url)
                 c.duration = (try? await asset.load(.duration).seconds) ?? 0
                 c.thumb = await VideoEncoder.thumbnail(asset).flatMap(UIImage.init(data:))
+                c.bytes = ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? NSNumber)?.int64Value ?? 0
+                if let track = try? await asset.loadTracks(withMediaType: .video).first, let (size, turn) = try? await track.load(.naturalSize, .preferredTransform) {
+                    let shown = size.applying(turn)
+                    c.pixels = CGSize(width: abs(shown.width), height: abs(shown.height))
+                }
             }
         } else if let source, let data = try? await source.loadTransferable(type: Data.self) {
             c.original = await Task.detached { UIImage(data: data)?.scaledDown(maxSide: 4096) }.value
             c.thumb = c.original?.preparingThumbnail(of: CGSize(width: 200, height: 200))
+            c.bytes = Int64(data.count)
         }
         c.ready = true
         return c
@@ -217,6 +312,8 @@ struct MediaSendItem: Identifiable {
         videoURL = l.videoURL
         duration = l.duration
         thumb = l.thumb
+        bytes = l.bytes
+        pixels = l.pixels
         ready = true
     }
 
@@ -284,7 +381,8 @@ private struct MediaSendPage: View {
 extension AttachmentPick {
     /// Album aus dem Sendedialog vorbereiten und senden (erster Teil trägt die Antwort).
     @MainActor
-    static func send(_ items: [MediaSendItem], level: PhotoQuality.Level, replyTo: String?) async {
+    static func send(_ items: [MediaSendItem], level: PhotoQuality.Level, replyTo: String?, viewOnce: Bool = false) async {
+        if viewOnce, let item = items.first { return await sendOnce(item, level: level, replyTo: replyTo) }
         MediaModel.shared.preparing += 1
         var parts = [AlbumItem]()
         var mentions = [[Mention]]()
@@ -311,6 +409,51 @@ extension AttachmentPick {
         }
         await AppModel.shared.sendAlbum(parts, replyTo: replyTo, mentions: mentions)
     }
+
+    /// „Einmal ansehen“: Foto im Umschlag (nie im Original), Video als Datei ohne Vorschaubild; ohne Bildunterschrift.
+    @MainActor
+    private static func sendOnce(_ item: MediaSendItem, level: PhotoQuality.Level, replyTo: String?) async {
+        MediaModel.shared.preparing += 1
+        defer { MediaModel.shared.preparing -= 1 }
+        do {
+            switch try await item.prepare(level: level == .original && !item.isVideo ? .high : level, caption: "") {
+            case .photo(let jpeg, let width, let height, _):
+                await AppModel.shared.sendViewOncePhoto(.init(jpeg: jpeg, width: width, height: height), replyTo: replyTo)
+            case .file(let draft):
+                // GIFs gehen sonst als Datei – hier als Foto.
+                if !item.isVideo, let data = try? Data(contentsOf: draft.url), let photo = await Task.detached(operation: { PhotoQuality.encode(data, level: .high) }).value {
+                    await AppModel.shared.sendViewOncePhoto(photo, replyTo: replyTo)
+                } else {
+                    await AppModel.shared.sendFile(draft, replyTo: replyTo, viewOnce: true)
+                }
+            case nil:
+                MediaModel.shared.error = String(localized: "Fotos bzw. Videos ließen sich nicht laden")
+            }
+        } catch {
+            MediaModel.shared.error = error.localizedDescription
+        }
+    }
+}
+
+/// Geschätzte Größe und Maße je Qualitätsstufe (MediaSendDialog.kt der App).
+enum MediaEstimate {
+    static func text(_ level: PhotoQuality.Level, item: MediaSendItem) -> String {
+        let bytes = item.trim.map { t in item.duration > 0 ? Int64(Double(item.bytes) * (t.upperBound - t.lowerBound) / item.duration) : item.bytes } ?? item.bytes
+        if level == .original { return bytes > 0 ? (item.trim == nil ? "" : "~") + size(bytes) : "—" }
+        guard item.isVideo else {
+            return "~" + size(Int64(level == .low ? 200 * 1024 : level.maxBytes)) + " · " + String(localized: "höchstens \(Int(level.maxSide)) px")
+        }
+        guard item.pixels != .zero, item.duration > 0 else { return "…" }
+        let short = min(item.pixels.width, item.pixels.height), target: CGFloat = level == .low ? 480 : (level == .high ? 1080 : 720)
+        let scale = min(1, target / short)
+        let w = Int((item.pixels.width * scale).rounded()), h = Int((item.pixels.height * scale).rounded())
+        // Ungefähre Datenraten der Exportstufen des Systems samt Ton.
+        let rate = level == .low ? 1_600_000.0 : (level == .high ? 10_000_000 : 5_000_000)
+        let seconds = item.trim.map { $0.upperBound - $0.lowerBound } ?? item.duration
+        return "~" + size(min(bytes, Int64(rate * seconds / 8))) + " · \(w)×\(h)"
+    }
+
+    private static func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 }
 
 /// Auswahl aus der Mediathek, die auf den Sendedialog wartet.

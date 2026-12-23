@@ -32,7 +32,8 @@ final class ChatsModel {
     /// Beendet abgelaufene eigene Umfragen, solange die App läuft (Chats/Messenger+Polls.swift im Kern).
     private var pollTimer: Task<Void, Never>?
 
-    func changed(_ chat: String?) async {
+    /// [chats]: nur diese haben sich geändert; nil = alles.
+    func changed(_ chats: Set<String>?) async {
         guard let m = messenger else { return }
         if pollTimer == nil {
             pollTimer = Task {
@@ -42,29 +43,38 @@ final class ChatsModel {
                 }
             }
         }
-        flags = await m.chatFlags()
-        lists = await m.chatLists()
-        mentions = await m.chatsWithUnreadMention()
-        filters = await m.chatFilterSettings()
-        hidden = await m.hiddenChats()
-        asksForDiscovery = await m.asksForDiscovery
+        let flags = await m.chatFlags(), lists = await m.chatLists(), mentions = await m.chatsWithUnreadMention()
+        let filters = await m.chatFilterSettings(), hidden = await m.hiddenChats(), asks = await m.asksForDiscovery
+        // Nur bei echten Änderungen zuweisen: jede Zuweisung zeichnet die Chatliste neu.
+        if flags != self.flags { self.flags = flags }
+        if lists != self.lists { self.lists = lists }
+        if mentions != self.mentions { self.mentions = mentions }
+        if filters != self.filters { self.filters = filters }
+        if hidden != self.hidden { self.hidden = hidden }
+        if asks != asksForDiscovery { asksForDiscovery = asks }
         let pins = await m.liveLocations()
         if pins != live { withAnimation(.easeInOut(duration: 0.8)) { live = pins } }
-        if let open = openChat, chat == nil || chat == open { await loadOpen(open, m) }
+        if let open = openChat, chats?.contains(open) ?? true { await loadOpen(open, m) }
     }
 
     func open(_ chat: String?) async {
-        openChat = chat
-        starred = []
-        threads = [:]
+        if openChat != chat {
+            openChat = chat
+            starred = []
+            threads = [:]
+        }
         guard let m = messenger, let chat else { return }
         await m.clearUnreadMark(chat)
         await loadOpen(chat, m)
     }
 
     private func loadOpen(_ chat: String, _ m: Messenger) async {
-        starred = await m.starredIds(chat: chat)
-        threads = Dictionary(await m.threads(chat: chat).map { ($0.root, $0) }, uniquingKeysWith: { a, _ in a })
+        let starred = await m.starredIds(chat: chat)
+        let threads = Dictionary(await m.threads(chat: chat).map { ($0.root, $0) }, uniquingKeysWith: { a, _ in a })
+        // Inzwischen anderer Chat offen.
+        guard chat == openChat else { return }
+        if starred != self.starred { self.starred = starred }
+        if threads != self.threads { self.threads = threads }
         // Leser je Nachricht in Matrix-Gruppen (Chats/ReadMarksViews.swift).
         if chat.isNetChat { await NetReadMarksModel.shared.load(chat, m) }
         if let t = openThread, threads[t]?.unread ?? 0 > 0, UIApplication.shared.applicationState == .active {
@@ -87,9 +97,17 @@ final class ChatsModel {
         await messenger?.setStarred([message.id], in: message.chat, on)
     }
 
+    /// „Alle Markierungen entfernen“.
+    func clearStars(_ messages: [ChatMessage]) async {
+        for (chat, list) in Dictionary(grouping: messages, by: \.chat) { await messenger?.setStarred(list.map(\.id), in: chat, false) }
+    }
+
     func starredMessages(chat: String?) async -> [ChatMessage] { await messenger?.starredMessages(chat: chat) ?? [] }
 
     func info(_ message: ChatMessage) async -> MessageInfo? { await messenger?.messageInfo(message) }
+
+    /// Bestätigungen laut Netz; nil = kein Netz-Chat.
+    func netReceiptInfo(_ message: ChatMessage) async -> NetReceiptInfo? { await messenger?.netReceiptInfo(message) }
 
     func markThreadRead(_ chat: String, root: String) async { await messenger?.markThreadRead(chat: chat, root: root) }
 

@@ -43,8 +43,6 @@ extension AppModel {
         await m.sendRecording(to: chat, recording: recording)
     }
 
-    func isRecording(_ chat: String) async -> Bool { await messenger?.isRecording(chat) ?? false }
-
     func voiceAudio(_ message: ChatMessage) async -> Data? { await messenger?.voiceAudio(of: message) }
 
     func markPlayed(_ message: ChatMessage) async { await messenger?.markPlayed(message) }
@@ -60,8 +58,10 @@ extension AppModel {
         await run(String(localized: "Datei")) { m, chat in _ = try await m.sendFile(draft, to: chat, replyTo: replyTo, viewOnce: viewOnce) }
     }
 
-    func sendViewOncePhoto(_ photo: PhotoQuality.Encoded) async {
-        await run(String(localized: "Foto")) { m, chat in _ = try await m.sendViewOncePhoto(jpeg: photo.jpeg, width: photo.width, height: photo.height, to: chat) }
+    func sendViewOncePhoto(_ photo: PhotoQuality.Encoded, replyTo: String?) async {
+        await run(String(localized: "Foto")) { m, chat in
+            _ = try await m.sendViewOncePhoto(jpeg: photo.jpeg, width: photo.width, height: photo.height, to: chat, replyTo: replyTo)
+        }
     }
 
     func fileURL(_ message: ChatMessage) async -> URL? { await messenger?.fileURL(of: message) }
@@ -74,26 +74,6 @@ extension AppModel {
     func viewOnceContent(_ message: ChatMessage) async -> Data? { await messenger?.viewOnceContent(of: message) }
     func consumeViewOnce(_ message: ChatMessage) async { await messenger?.consumeViewOnce(message) }
     func stickerPack(_ message: ChatMessage) async -> StickerPackFile? { await messenger?.stickerPack(of: message) }
-
-    /// Weiterleiten mit Medien (Datei mit demselben Manifest, Ton, Karte, Standort); reiner Text wie bisher.
-    func forwardWithMedia(_ message: ChatMessage, to chats: [String]) async {
-        guard let m = messenger else { return }
-        if message.media == nil && !message.hasImage {
-            await forward(message, to: chats)
-            return
-        }
-        for chat in chats {
-            do {
-                if try await m.forwardMedia(message, to: chat) == nil {
-                    MediaModel.shared.error = String(localized: "Lässt sich nicht weiterleiten – ist die Datei schon geladen?")
-                    return
-                }
-            } catch {
-                MediaModel.shared.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                return
-            }
-        }
-    }
 
     // ---------------------------------------------------------------- Karten
 

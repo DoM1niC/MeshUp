@@ -264,8 +264,8 @@ struct ChatFilterChips: View {
         .font(.subheadline.weight(.medium))
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .background(Capsule().fill(on ? AnyShapeStyle((tint ?? .accentColor).opacity(0.25)) : AnyShapeStyle((tint ?? .secondary).opacity(0.12))))
-        .foregroundStyle(on ? AnyShapeStyle(tint ?? .accentColor) : AnyShapeStyle(.primary))
+        .background(Capsule().fill(on ? AnyShapeStyle((tint ?? MeshTheme.accent).opacity(0.25)) : AnyShapeStyle((tint ?? .secondary).opacity(0.12))))
+        .foregroundStyle(on ? AnyShapeStyle(tint ?? MeshTheme.accent) : AnyShapeStyle(.primary))
     }
 }
 
@@ -461,7 +461,7 @@ struct ChatRowMarks: View {
         if chats.mentions.contains(chat.id) {
             Text("@")
                 .font(.caption.bold())
-                .foregroundStyle(.white)
+                .foregroundStyle(MeshTheme.onAccent)
                 .frame(width: 20, height: 20)
                 .background(Circle().fill(.tint))
                 .accessibilityLabel("Du wurdest erwähnt")
@@ -521,7 +521,7 @@ extension View {
         contextMenu {
             Button(action: open) { Label("Chat öffnen", systemImage: "bubble.left") }
             // Mehrfachauswahl (langes Drücken in der App, Chats/ChatListTools.swift).
-            Button { ChatSelection.shared.start(chat.id) } label: { Label("Auswählen", systemImage: "checkmark.circle") }
+            Button { ChatSelection.shared.start(chat.id, archive: chat.settings.archived) } label: { Label("Auswählen", systemImage: "checkmark.circle") }
             ChatRowMenuItems(chat: chat)
         } preview: {
             ChatPeekView(chat: chat).environment(AppModel.shared)

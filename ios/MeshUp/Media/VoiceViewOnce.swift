@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Sprachnachricht als „Einmal ansehen“ (voiceViewOnce in ChatScreen/ChatInput der App): Schalter in der festgestellten
 /// Aufnahme, an = gefüllte Eins in der Akzentfarbe. Gilt nur für die laufende Aufnahme und nur, wenn sie festgestellt gesendet
-/// wird; nicht in Chats verbundener Netze (dort entscheidet das Netz, iOS fragt es nicht ab).
+/// wird; angeboten nur, wo der Chat es kann (ChatAbilities.viewOnce).
 @MainActor
 @Observable
 final class VoiceViewOnce {
@@ -18,19 +18,18 @@ final class VoiceViewOnce {
 }
 
 struct VoiceViewOnceToggle: View {
-    let chat: String?
-
     var body: some View {
         let state = VoiceViewOnce.shared
-        if let chat, !chat.isNetChat {
-            Button { state.on.toggle() } label: {
-                Image(systemName: state.on ? "1.circle.fill" : "1.circle")
-                    .font(.system(size: 24))
-                    .foregroundStyle(state.on ? Color.accentColor : Color.secondary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(state.on ? "„Einmal ansehen“ ist an" : "Als „Einmal ansehen“ senden")
-            .accessibilityIdentifier("chat.voice.viewOnce")
+        Button { state.on.toggle() } label: {
+            Image(systemName: state.on ? "1.circle.fill" : "1.circle")
+                .font(.system(size: 24))
+                .foregroundStyle(state.on ? MeshTheme.accent : Color.secondary)
+                .frame(minWidth: 36, minHeight: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: state.on)
+        .accessibilityLabel(state.on ? "„Einmal ansehen“ ist an" : "Als „Einmal ansehen“ senden")
+        .accessibilityIdentifier("chat.voice.viewOnce")
     }
 }

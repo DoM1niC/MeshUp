@@ -173,35 +173,6 @@ enum GalleryMedia {
             PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
         }) != nil
     }
-
-    /// Angaben zum Bild (wie „Details“ der App): Größe, Auflösung, Aufnahmedatum, Kamera, Ort.
-    static func details(_ m: ChatMessage) async -> [(LocalizedStringKey, String)] {
-        var out = [(LocalizedStringKey, String)]()
-        out.append(("Gesendet", Date(timeIntervalSince1970: Double(m.sentAt) / 1000).formatted(date: .abbreviated, time: .shortened)))
-        if let f = m.media?.file {
-            out.append(("Datei", f.name))
-            out.append(("Größe", ByteCountFormatter.string(fromByteCount: f.size, countStyle: .file)))
-            if f.width > 0 { out.append(("Auflösung", "\(f.width) × \(f.height)")) }
-            if f.durationMs > 0 { out.append(("Dauer", MessageMedia.duration(Int64(f.durationMs)))) }
-        } else if m.imageWidth > 0 {
-            out.append(("Auflösung", "\(m.imageWidth) × \(m.imageHeight)"))
-        }
-        guard !isVideo(m), let data = await imageData(m), let src = CGImageSourceCreateWithData(data as CFData, nil),
-              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return out }
-        if m.media?.file == nil { out.append(("Größe", ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file))) }
-        let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any]
-        let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
-        let gps = props[kCGImagePropertyGPSDictionary] as? [CFString: Any]
-        if let taken = exif?[kCGImagePropertyExifDateTimeOriginal] as? String { out.append(("Aufgenommen", taken)) }
-        let camera = [tiff?[kCGImagePropertyTIFFMake] as? String, tiff?[kCGImagePropertyTIFFModel] as? String].compactMap { $0 }.joined(separator: " ")
-        if !camera.isEmpty { out.append(("Kamera", camera)) }
-        if let lat = gps?[kCGImagePropertyGPSLatitude] as? Double, let lon = gps?[kCGImagePropertyGPSLongitude] as? Double {
-            let ns = (gps?[kCGImagePropertyGPSLatitudeRef] as? String) == "S" ? -1.0 : 1.0
-            let ew = (gps?[kCGImagePropertyGPSLongitudeRef] as? String) == "W" ? -1.0 : 1.0
-            out.append(("Ort", String(format: "%.5f, %.5f", lat * ns, lon * ew)))
-        }
-        return out
-    }
 }
 
 /// Kachel im Raster: Vorschaubild, bei Videos Dauer.

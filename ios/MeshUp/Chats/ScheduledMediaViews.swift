@@ -14,12 +14,12 @@ extension AppModel {
     }
 
     /// Vorbereitete Teile planen ([documents]: als Dateien, nie im Album).
-    func scheduleMedia(_ items: [AlbumItem], mentions: [[Mention]], documents: Bool = false, replyTo: String?, quality: String = "medium",
-                       at date: Date) async {
+    func scheduleMedia(_ items: [AlbumItem], mentions: [[Mention]], documents: Bool = false, replyTo: String?, viewOnce: Bool = false,
+                       quality: String = "medium", at date: Date) async {
         guard let m = messenger, let chat = openChat else { return }
         do {
             let id = try await m.scheduleMedia(items, mentions: mentions, documents: documents, to: chat, at: Int64(date.timeIntervalSince1970 * 1000),
-                                               replyTo: replyTo, quality: quality)
+                                               replyTo: replyTo, viewOnce: viewOnce, quality: quality)
             if id == nil { MediaModel.shared.error = ScheduleTexts.invalidTime }
         } catch {
             MediaModel.shared.error = String(localized: "Planen nicht möglich: \(error.localizedDescription)")
@@ -343,14 +343,15 @@ struct FilesSendSheet: View {
 extension AttachmentPick {
     /// Album aus dem Sendedialog vorbereiten und für [date] planen (erster Teil trägt die Antwort).
     @MainActor
-    static func schedule(_ items: [MediaSendItem], level: PhotoQuality.Level, replyTo: String?, at date: Date) async {
+    static func schedule(_ items: [MediaSendItem], level: PhotoQuality.Level, replyTo: String?, viewOnce: Bool = false, at date: Date) async {
         MediaModel.shared.preparing += 1
         var parts = [AlbumItem]()
         var mentions = [[Mention]]()
         for item in items {
             do {
-                let caption = MentionEditing.trimmed(item.caption, item.captionMentions, maxLength: Messenger.maxChatText)
-                if var part = try await item.prepare(level: level, caption: caption.text) {
+                // „Einmal ansehen“ ohne Bildunterschrift, Fotos nie im Original.
+                let caption: (text: String, mentions: [Mention]) = viewOnce ? ("", []) : MentionEditing.trimmed(item.caption, item.captionMentions, maxLength: Messenger.maxChatText)
+                if var part = try await item.prepare(level: viewOnce && !item.isVideo && level == .original ? .high : level, caption: caption.text) {
                     if case .file(var draft) = part {
                         draft.mentions = caption.mentions
                         part = .file(draft)
@@ -367,6 +368,6 @@ extension AttachmentPick {
             if MediaModel.shared.error == nil { MediaModel.shared.error = String(localized: "Fotos bzw. Videos ließen sich nicht laden") }
             return
         }
-        await AppModel.shared.scheduleMedia(parts, mentions: mentions, replyTo: replyTo, quality: level.rawValue, at: date)
+        await AppModel.shared.scheduleMedia(parts, mentions: mentions, replyTo: replyTo, viewOnce: viewOnce, quality: level.rawValue, at: date)
     }
 }

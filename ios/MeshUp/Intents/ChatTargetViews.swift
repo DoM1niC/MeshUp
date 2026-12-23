@@ -86,11 +86,7 @@ struct ForwardTargetsSheet: View {
                     Button("Senden") {
                         let targets = Array(selected)
                         Task {
-                            if messages.count == 1 {
-                                await model.forwardWithMedia(messages[0], to: targets)
-                            } else {
-                                await model.forwardAll(messages, to: targets)
-                            }
+                            await model.forwardAll(messages, to: targets)
                             dismiss()
                         }
                     }

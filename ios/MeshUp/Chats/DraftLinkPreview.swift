@@ -117,47 +117,11 @@ struct DraftLinkPreviewCard: View {
             .accessibilityLabel("Vorschau entfernen")
             .accessibilityIdentifier("chat.linkPreview.remove")
         }
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .background(Color.primary.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.linkPreview")
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 6)
         .padding(.top, 6)
-    }
-}
-
-/// Über dem Eingabefeld: Vorschläge nach „@“ (Gruppen) und die Linkvorschau des Entwurfs.
-struct ComposerAccessories: View {
-    let chat: String
-    /// Erwähnen erlaubt (Gruppe, in der man schreiben darf, keine Aufnahme).
-    let canMention: Bool
-    let mentions: ComposerMentions
-    let link: DraftLinkPreview
-    @Binding var draft: String
-
-    private struct LoadKey: Equatable {
-        var chat: String
-        var enabled: Bool
-        var asking: Bool
-    }
-
-    var body: some View {
-        let items = mentions.suggestions(draft)
-        VStack(spacing: 0) {
-            if !items.isEmpty {
-                MentionSuggestionList(items: items) { s in
-                    if let text = mentions.pick(s, in: draft) { draft = text }
-                }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 4)
-            } else if let s = link.state {
-                DraftLinkPreviewCard(state: s) { link.dismiss() }
-            }
-        }
-        .onChange(of: canMention, initial: true) { _, on in mentions.enabled = on }
-        // Beim Öffnen und bei jeder neuen Suche nach „@“ laden (Mitglieder und Namen ändern sich).
-        .task(id: LoadKey(chat: chat, enabled: canMention, asking: mentions.query(draft) != nil)) {
-            await mentions.load(chat: chat, enabled: canMention)
-        }
     }
 }

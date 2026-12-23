@@ -93,7 +93,7 @@ struct MusicView: View {
                 }
                 if downloading, let progress {
                     Circle().stroke(Color.secondary.opacity(0.3), lineWidth: 3)
-                    Circle().trim(from: 0, to: progress.fraction).stroke(Color.accentColor, lineWidth: 3).rotationEffect(.degrees(-90))
+                    Circle().trim(from: 0, to: progress.fraction).stroke(MeshTheme.accent, lineWidth: 3).rotationEffect(.degrees(-90))
                 }
             }
             .frame(width: 38, height: 38)

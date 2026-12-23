@@ -40,7 +40,7 @@ struct PollView: View {
                             Text("\(n)").foregroundStyle(.secondary)
                         }
                         ProgressView(value: Double(n), total: Double(total))
-                            .tint(mine.contains(i) ? Color.accentColor : .secondary)
+                            .tint(mine.contains(i) ? MeshTheme.accent : .secondary)
                     }
                     .contentShape(Rectangle())   // auch der Leerraum der Zeile stimmt ab
                 }
@@ -138,6 +138,8 @@ struct PollVotesSheet: View {
 struct PollComposer: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    /// Netz-Chats: weniger bzw. kürzere Antworten, ohne Laufzeit (Networks/NetCaps.swift im Kern).
+    var abilities = ChatAbilities()
     @State private var question = ""
     @State private var options: [Option] = [Option(), Option()]
     @State private var multiple = false
@@ -183,21 +185,26 @@ struct PollComposer: View {
                 Section("Antworten") {
                     ForEach(Array(options.enumerated()), id: \.element.id) { i, _ in
                         TextField("Antwort \(i + 1)", text: $options[i].text)
+                            .onChange(of: options[i].text) { _, text in
+                                if text.count > abilities.pollOptionMaxLength { options[i].text = String(text.prefix(abilities.pollOptionMaxLength)) }
+                            }
                     }
                     .onMove { options.move(fromOffsets: $0, toOffset: $1) }
                     .onDelete { if options.count > 2 { options.remove(atOffsets: $0) } }
-                    if options.count < 12 { Button("Antwort hinzufügen") { options.append(Option()) } }
+                    if options.count < abilities.pollMaxOptions { Button("Antwort hinzufügen") { options.append(Option()) } }
                 }
                 Toggle("Mehrere Antworten erlauben", isOn: $multiple)
-                Section {
-                    Picker("Endet", selection: $duration) {
-                        ForEach(Duration.allCases, id: \.self) { d in Text(d.title).tag(d) }
+                if abilities.pollEnd {
+                    Section {
+                        Picker("Endet", selection: $duration) {
+                            ForEach(Duration.allCases, id: \.self) { d in Text(d.title).tag(d) }
+                        }
+                        if duration == .custom {
+                            DatePicker("Endet am", selection: $custom, in: Date().addingTimeInterval(300)...)
+                        }
+                    } footer: {
+                        Text("Ab dem Ende kann niemand mehr abstimmen; dein Gerät schickt dann das Endergebnis.")
                     }
-                    if duration == .custom {
-                        DatePicker("Endet am", selection: $custom, in: Date().addingTimeInterval(300)...)
-                    }
-                } footer: {
-                    Text("Ab dem Ende kann niemand mehr abstimmen; dein Gerät schickt dann das Endergebnis.")
                 }
             }
             .environment(\.editMode, .constant(.active))
@@ -213,7 +220,9 @@ struct PollComposer: View {
                         let multi = multiple
                         Task {
                             if let m = model.messenger, let chat = model.openChat {
-                                _ = try? await m.send(OutgoingMessage(text: q, poll: PollInfo(options: opts, multiple: multi, endsAt: endsAt)), to: chat)
+                                let root = ChatsModel.shared.openThread
+                                _ = try? await m.send(OutgoingMessage(text: q, replyTo: root, thread: root,
+                                                                      poll: PollInfo(options: opts, multiple: multi, endsAt: endsAt)), to: chat)
                             }
                             dismiss()
                         }

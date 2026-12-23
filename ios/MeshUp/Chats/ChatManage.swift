@@ -79,8 +79,8 @@ extension View {
     }
 
     /// Hinweis unten (Archivieren, Sperren …) mit „Rückgängig“.
-    func chatNotices() -> some View {
-        modifier(ChatNotices())
+    func chatNotices(bottom: CGFloat = 64) -> some View {
+        modifier(ChatNotices(bottom: bottom))
     }
 }
 
@@ -118,6 +118,7 @@ private struct DeleteChatsConfirmation: ViewModifier {
 }
 
 private struct ChatNotices: ViewModifier {
+    let bottom: CGFloat
     @State private var manage = ChatManage.shared
 
     func body(content: Content) -> some View {
@@ -135,8 +136,9 @@ private struct ChatNotices: ViewModifier {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .background(.thickMaterial, in: Capsule())
-                .padding(.bottom, 64)
+                .glassSurface(Capsule())
+                .padding(.horizontal, 16)
+                .padding(.bottom, bottom)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chats.notice")

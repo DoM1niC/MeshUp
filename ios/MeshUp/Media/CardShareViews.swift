@@ -227,8 +227,8 @@ struct ContactShareSheet: View {
         if let data = c.photo, !off[index].contains("photo"), let image = UIImage(data: data) {
             Image(uiImage: image).resizable().scaledToFill().frame(width: 48, height: 48).clipShape(Circle())
         } else {
-            Circle().fill(Color.accentColor.opacity(0.2)).frame(width: 48, height: 48)
-                .overlay(Text(String(c.formattedName.prefix(1)).uppercased()).font(.title3.bold()).foregroundStyle(Color.accentColor))
+            Circle().fill(MeshTheme.accent.opacity(0.2)).frame(width: 48, height: 48)
+                .overlay(Text(String(c.formattedName.prefix(1)).uppercased()).font(.title3.bold()).foregroundStyle(MeshTheme.accent))
         }
     }
 
@@ -244,7 +244,7 @@ struct ContactShareSheet: View {
                     if let label { Text(label).font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()
-                Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Color.accentColor : .secondary).font(.title3)
+                Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? MeshTheme.accent : .secondary).font(.title3)
             }
             .contentShape(Rectangle())
         }
@@ -341,9 +341,9 @@ struct EventPickerSheet: View {
                 Button("Einstellungen öffnen") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
             } else {
-                Button("Zugriff erlauben") { Task { await calendar.request() } }.buttonStyle(.borderedProminent)
+                Button("Zugriff erlauben") { Task { await calendar.request() } }.prominentButton()
             }
             Button("Termin selbst eingeben") { manual = true }.padding(.top, 8)
         }

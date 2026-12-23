@@ -233,7 +233,7 @@ struct LiveMapView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(follow == p.id ? Color.accentColor.opacity(0.10) : .clear)
+        .background(follow == p.id ? MeshTheme.accent.opacity(0.10) : .clear)
         .contentShape(Rectangle())
         .onTapGesture { select(p) }
         .accessibilityElement(children: .combine)
@@ -254,7 +254,7 @@ struct LiveMapView: View {
 
     private func tint(_ p: LiveMapPerson) -> Color {
         switch p.freshness {
-        case .live: return p.own ? .blue : .accentColor
+        case .live: return p.own ? .blue : MeshTheme.accent
         case .fixed: return .red
         case .stale, .ended: return .gray
         }

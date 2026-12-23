@@ -22,9 +22,10 @@ enum ChatText {
     /// Erwähnungen anderer Mitglieder als meshup-member:-Link (Views/GroupMemberViews.swift, ohne Unterstrich); [emojis]: eigene
     /// Emoji eines Netzes – ihr angezeigter Kurzname bekommt CustomEmojiAttribute (Index in [emojis]), wenn dort genau der Name
     /// steht (liest die Formatierung darin eine Markierung, bleibt er Text; Chats/CustomEmojiViews.swift setzt das Bild ein).
+    @MainActor
     static func attributed(_ text: String, mentions: [Mention] = [], myKey: String = "", highlight: String? = nil, font: Font = .body,
                            accent: Color? = nil, memberLinks: Bool = false, emojis: [CustomEmojis.Span] = []) -> AttributedString {
-        let accent = accent ?? .accentColor
+        let accent = accent ?? MeshTheme.accent
         let (parsed, links) = TextFormat.withLinks(text, find: ChatLinks.find)
         let display = Array(parsed.display.utf16)
         let n = display.count

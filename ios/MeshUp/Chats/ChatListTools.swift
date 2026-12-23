@@ -11,12 +11,15 @@ final class ChatSelection {
     static let shared = ChatSelection()
 
     var active = false
+    /// Auswahl auf der Seite „Archiviert“ statt in der Chatliste.
+    private(set) var inArchive = false
     var ids = Set<String>()
     var deleting: [String]?
     var addToList: [String]?
 
-    func start(_ chat: String?) {
+    func start(_ chat: String?, archive: Bool = false) {
         ids = chat.map { [$0] } ?? []
+        inArchive = archive
         active = true
     }
 
@@ -90,21 +93,25 @@ enum ChatBulk {
 
 extension View {
     /// Auswahl-Leiste und Bestätigungen an der Chatliste (Views/ChatListView.swift).
-    func chatListSelection() -> some View {
-        modifier(ChatListSelectionModifier())
+    func chatListSelection(archive: Bool = false) -> some View {
+        modifier(ChatListSelectionModifier(archive: archive))
     }
 }
 
 private struct ChatListSelectionModifier: ViewModifier {
+    let archive: Bool
     @Environment(AppModel.self) private var model
     @State private var selection = ChatSelection.shared
     @State private var chats = ChatsModel.shared
 
+    /// Nur, was hier ausgewählt wurde: Liste und Archiv liegen übereinander.
+    private var on: Bool { selection.active && selection.inArchive == archive }
+
     func body(content: Content) -> some View {
         content
-            .environment(\.editMode, Binding(get: { selection.active ? .active : .inactive }, set: { if $0 != .active { selection.end() } }))
+            .environment(\.editMode, Binding(get: { on ? .active : .inactive }, set: { if $0 != .active { selection.end() } }))
             .toolbar {
-                if selection.active {
+                if on {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Fertig") { selection.end() }
                             .accessibilityIdentifier("chats.selectDone")
@@ -117,9 +124,10 @@ private struct ChatListSelectionModifier: ViewModifier {
                 }
             }
             // Die Leiste unten läge sonst hinter der Tableiste (wie bei WhatsApp verschwindet sie beim Auswählen).
-            .toolbar(selection.active ? .hidden : .automatic, for: .tabBar)
-            .deleteChatsConfirmation(Binding(get: { selection.deleting }, set: { selection.deleting = $0 })) { selection.end() }
-            .sheet(isPresented: Binding(get: { selection.addToList != nil }, set: { if !$0 { selection.addToList = nil } })) {
+            .toolbar(on ? .hidden : .automatic, for: .tabBar)
+            .navigationBarBackButtonHidden(on)
+            .deleteChatsConfirmation(Binding(get: { selection.inArchive == archive ? selection.deleting : nil }, set: { selection.deleting = $0 })) { selection.end() }
+            .sheet(isPresented: Binding(get: { selection.addToList != nil && selection.inArchive == archive }, set: { if !$0 { selection.addToList = nil } })) {
                 AddToChatListSheet(chats: selection.addToList ?? []) { selection.end() }
             }
             .chatNotices()
@@ -283,7 +291,7 @@ struct ChatSearchResults: View {
         let messages = q.count >= 2 ? hits.filter { allowed($0.chat) } : []
         ForEach(chats) { chat in
             NavigationLink(value: chat.id) {
-                ChatRow(chat: chat, online: model.isOnline(chat.id), typing: model.typing.contains(chat.id))
+                ChatRow(chat: chat, online: model.isOnline(chat.id), typing: model.typing[chat.id] != nil)
             }
             .accessibilityIdentifier("chats.searchChat")
         }
@@ -322,6 +330,30 @@ struct ChatSearchResults: View {
 final class ChatJump {
     static let shared = ChatJump()
     var pending = [String: String]()
+    /// Beim Öffnen des Chats gleich diesen Thread zeigen (Wurzel) – aus einer Benachrichtigung.
+    var threads = [String: String]()
+    /// Beim Öffnen gleich suchen bzw. die Info zeigen (Kontakt- und Gruppeninfo).
+    var searching = Set<String>()
+    var details = Set<String>()
+
+    /// Aus einem Blatt in den Chat: [leave] schließt, was darüber liegt, danach wechselt die Chatliste dorthin – ist er schon offen,
+    /// kommt er nur wieder zum Vorschein.
+    static func open(_ chat: String, search: Bool = false, details: Bool = false, leave: () -> Void) {
+        after(leave) {
+            if search { shared.searching.insert(chat) }
+            if details { shared.details.insert(chat) }
+            if AppModel.shared.openChat != chat { AppModel.shared.pendingChat = chat }
+        }
+    }
+
+    /// [action], sobald das mit [leave] geschlossene Blatt weg ist – sonst bleibt darunter, was sie öffnet.
+    static func after(_ leave: () -> Void, _ action: @escaping @MainActor () -> Void) {
+        leave()
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            action()
+        }
+    }
 }
 
 extension View {
@@ -338,12 +370,24 @@ private struct ChatListJump: ViewModifier {
     let extras: ChatExtras
 
     func body(content: Content) -> some View {
-        content.task(id: model.messages.count) {
-            guard let id = ChatJump.shared.pending[chat], model.openChat == chat, model.messages.contains(where: { $0.id == id }) else { return }
-            ChatJump.shared.pending[chat] = nil
+        content.task(id: model.openChat == chat && !model.messages.isEmpty ? ChatJump.shared.pending[chat] : nil) {
+            guard let id = ChatJump.shared.pending[chat], model.openChat == chat, !model.messages.isEmpty else { return }
             // Erst nach dem Aufbau des Verlaufs (sonst springt er gleich wieder ans Ende).
             try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            ChatJump.shared.pending[chat] = nil
             extras.jump = id
+        }
+        // Aus der Benachrichtigung einer Antwort im Thread: gleich dorthin.
+        .onChange(of: model.openChat == chat ? ChatJump.shared.threads[chat] : nil, initial: true) { _, root in
+            guard let root else { return }
+            ChatJump.shared.threads[chat] = nil
+            extras.thread = .init(id: root)
+        }
+        .onChange(of: model.openChat == chat && ChatJump.shared.searching.contains(chat), initial: true) { _, on in
+            guard on else { return }
+            ChatJump.shared.searching.remove(chat)
+            extras.searching = true
         }
         // Einen gelöschten Chat wieder öffnen (Suche, Mitglied, Kontaktinfo) holt ihn zurück in die Liste – wie startChat der App.
         .task {

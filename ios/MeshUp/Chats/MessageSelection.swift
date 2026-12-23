@@ -41,7 +41,7 @@ private struct MessageSelectionRow: ViewModifier {
         }
         .background {
             if extras.selecting && selected {
-                RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.12)).padding(-3)
+                RoundedRectangle(cornerRadius: 12).fill(MeshTheme.accent.opacity(0.12)).padding(-3)
             }
         }
         .overlay {
@@ -79,20 +79,13 @@ struct MessageSelectionBar: View {
     let reply: (ChatMessage) -> Void
     let edit: (ChatMessage) -> Void
     @State private var chats = ChatsModel.shared
-    @State private var confirmDelete = false
-    @State private var forwarding: ForwardBatch?
-    @State private var threadsAllowed = false
-
-    struct ForwardBatch: Identifiable {
-        let id = UUID()
-        let messages: [ChatMessage]
-    }
 
     /// In der Reihenfolge des Chats (die hat der Verlauf schon).
     private var selected: [ChatMessage] { model.messages.filter { extras.selection.contains($0.id) } }
-    private var canReply: Bool { model.groupComposerNotice(chat) == nil }
+    private var abilities: ChatAbilities { model.openAbilities }
+    private var canReply: Bool { model.chatNotice(chat) == nil }
     /// Anpinnen wie im Menü einer Nachricht: nicht in Netz-Chats, in Gruppen nur mit Recht.
-    private var canPin: Bool { !chat.isNetChat && (model.openGroup(chat) == nil || model.groups.mayPin) }
+    private var canPin: Bool { abilities.pin && (model.openGroup(chat) == nil || model.groups.mayPin) }
 
     var body: some View {
         let selected = selected
@@ -108,10 +101,10 @@ struct MessageSelectionBar: View {
                 Button("Fertig") { done() }.accessibilityIdentifier("selection.done")
             }
             HStack(spacing: 0) {
-                if let one, !one.deleted, one.kind != .system, canReply {
+                if let one, abilities.canReply(one), canReply {
                     action("Antworten", "arrowshape.turn.up.left") { done(); reply(one) }
                 }
-                if let one, ChatTimelineList<EmptyView>.editable(one) {
+                if let one, abilities.canEdit(one) {
                     action("Bearbeiten", "pencil") { done(); edit(one) }
                 }
                 if !starrable.isEmpty {
@@ -129,47 +122,33 @@ struct MessageSelectionBar: View {
                 }
                 if !selected.isEmpty && selected.allSatisfy(SelectionRules.isForwardable) {
                     action("Weiterleiten", "arrowshape.turn.up.right") {
-                        forwarding = ForwardBatch(messages: selected)
+                        extras.forwarding = .init(messages: selected)
                     }
                 }
-                action("Löschen", "trash") { confirmDelete = true }
+                action("Löschen", "trash") { extras.deleting = .init(messages: selected) }
                     .accessibilityIdentifier("selection.delete")
                 more(selected, one: one)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.bar)
-        .task(id: chat) { threadsAllowed = await model.messenger?.threadsAllowed(chat) ?? false }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .glassSurface(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
         // Was nicht mehr da ist (auf einem anderen Gerät gelöscht …), fällt aus der Auswahl.
-        .onChange(of: model.messages.map(\.id)) { _, ids in extras.selection.formIntersection(ids) }
-        .confirmationDialog(selected.count == 1 ? String(localized: "Nachricht löschen?") : String(localized: "\(selected.count) Nachrichten löschen?"),
-                            isPresented: $confirmDelete, titleVisibility: .visible) {
-            let moderatable = Set(selected.filter { !$0.outgoing && model.mayModerateDelete($0) }.map(\.id))
-            if SelectionRules.canDeleteForEveryone(selected, moderatable: moderatable) {
-                Button("Für alle löschen", role: .destructive) { deleteForAll(selected, moderatable: moderatable) }
-            }
-            Button("Für mich löschen", role: .destructive) {
-                let ids = selected.map(\.id)
-                done()
-                Task { await model.messenger?.deleteForMe(ids, in: chat) }
-            }
-            Button("Abbrechen", role: .cancel) {}
-        }
-        .sheet(item: $forwarding, onDismiss: done) { batch in
-            ForwardTargetsSheet(messages: batch.messages)
-        }
+        .onChange(of: model.historyVersion) { _, _ in extras.selection.formIntersection(model.messages.lazy.map(\.id)) }
     }
 
     /// ⋮-Menü: Thread, Anpinnen, Teilen, Umfrage beenden, Info – nur, wenn etwas davon geht.
     @ViewBuilder
     private func more(_ selected: [ChatMessage], one: ChatMessage?) -> some View {
         let target = threadTarget(selected)
-        let pinnable = one.map { canPin && !$0.deleted && $0.kind != .system } ?? false
+        let pinnable = one.map { thread == nil && canPin && !$0.deleted && $0.kind != .system } ?? false
         let shareable = !selected.isEmpty && selected.allSatisfy(ShareOut.canShare)
-        let closable = one.map { !chat.isNetChat && $0.outgoing && $0.poll != nil && !$0.pollClosed && !$0.deleted } ?? false
+        let closable = one.map { abilities.pollEnd && $0.outgoing && $0.poll != nil && !$0.pollClosed && !$0.deleted } ?? false
         let info = one.map { $0.outgoing && !$0.deleted && $0.kind != .system } ?? false
-        if target != nil || pinnable || shareable || closable || info {
+        let savable = selected.filter(MediaSave.canSave)
+        if target != nil || pinnable || shareable || !savable.isEmpty || closable || info {
             Menu {
                 if let target {
                     Button {
@@ -202,6 +181,16 @@ struct MessageSelectionBar: View {
                         }
                     } label: { Label("Teilen", systemImage: "square.and.arrow.up") }
                 }
+                if !savable.isEmpty {
+                    Button {
+                        done()
+                        Task { @MainActor in
+                            // Das Menü erst schließen lassen, sonst kann iOS die Dateiauswahl nicht zeigen.
+                            try? await Task.sleep(nanoseconds: 350_000_000)
+                            await MediaSave.save(savable)
+                        }
+                    } label: { Label("Speichern", systemImage: "square.and.arrow.down") }
+                }
                 if closable, let m = one {
                     Button { done(); Task { await model.closePoll(m) } } label: { Label("Umfrage beenden", systemImage: "checkmark.circle") }
                 }
@@ -218,7 +207,7 @@ struct MessageSelectionBar: View {
 
     /// Thread für genau eine Nachricht (ein Album zählt als eine), wo der Chat Threads kann; nicht im Thread selbst.
     private func threadTarget(_ selected: [ChatMessage]) -> (root: String, exists: Bool)? {
-        guard thread == nil, threadsAllowed, let first = selected.first else { return nil }
+        guard thread == nil, abilities.threads, let first = selected.first else { return nil }
         let item = AlbumLayout.parts(of: first, in: model.messages)
         guard Set(item.map(\.id)) == extras.selection else { return nil }
         if let existing = item.lazy.compactMap({ (m: ChatMessage) -> String? in
@@ -236,16 +225,6 @@ struct MessageSelectionBar: View {
             Image(systemName: icon).font(.title3).frame(maxWidth: .infinity, minHeight: 36)
         }
         .accessibilityLabel(Text(title))
-    }
-
-    private func deleteForAll(_ selected: [ChatMessage], moderatable: Set<String>) {
-        let own = selected.filter(\.outgoing).map(\.id)
-        let others = selected.filter { moderatable.contains($0.id) }
-        done()
-        Task {
-            if !own.isEmpty { try? await model.messenger?.deleteForAll(own, in: chat) }
-            for m in others { await model.moderateDelete(m) }
-        }
     }
 
     private func done() { extras.selection = [] }

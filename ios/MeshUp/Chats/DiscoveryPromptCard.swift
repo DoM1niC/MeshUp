@@ -16,9 +16,9 @@ struct DiscoveryPromptCard: View {
                     HStack(alignment: .top, spacing: 14) {
                         Image(systemName: "iphone")
                             .font(.title3)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(MeshTheme.accent)
                             .frame(width: 40, height: 40)
-                            .background(Circle().fill(Color.accentColor.opacity(0.15)))
+                            .background(Circle().fill(MeshTheme.accent.opacity(0.15)))
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Telefonnummer verknüpfen?").font(.headline)
@@ -35,7 +35,7 @@ struct DiscoveryPromptCard: View {
                         Button("Verknüpfen") {
                             linking = true
                         }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButton()
                         .accessibilityIdentifier("discovery.link")
                     }
                 }

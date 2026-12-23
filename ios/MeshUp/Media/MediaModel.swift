@@ -38,7 +38,9 @@ final class MediaModel {
 @MainActor
 @Observable
 final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
-    private(set) var current: String?
+    var current: String? { message?.id }
+    /// Was gerade spielt bzw. angehalten ist – bleibt bekannt, wenn der Chat zu ist (Sperrbildschirm, Kopfhörer).
+    private(set) var message: ChatMessage?
     /// Display an, Ohrhörer-Modus, Sperrbildschirm (Chats/VoiceSession.swift).
     private(set) var playing = false { didSet { if playing != oldValue { VoiceSession.shared.changed(self) } } }
     private(set) var position: TimeInterval = 0
@@ -80,7 +82,7 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
         p.rate = rate
         p.delegate = self
         player = p
-        current = message.id
+        self.message = message
         duration = p.duration
         position = 0
         p.play()
@@ -112,7 +114,7 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
         player = nil
         ticker?.invalidate()
         ticker = nil
-        current = nil
+        message = nil
         playing = false
         position = 0
     }
@@ -149,6 +151,9 @@ final class VoiceRecorder {
     private var url: URL?
     private var ticker: Timer?
     private var warned = false
+    private var limitMs = VoiceAudio.maxDurationMs
+    /// Kurz vor der Höchstdauer: Rest in Sekunden (Hinweis in der Aufnahmeleiste).
+    private(set) var secondsLeft: Int?
     /// Läuft die Höchstdauer ab, wird gesendet (einmal).
     @ObservationIgnored var onLimit: (() -> Void)?
     /// „Nimmt Sprachnachricht auf …“ an den Chat, solange aufgenommen wird.
@@ -157,7 +162,7 @@ final class VoiceRecorder {
     var active: Bool { state != .idle }
 
     /// Mikrofon erlauben lassen und aufnehmen; false = keine Erlaubnis bzw. Fehler.
-    func start() async -> Bool {
+    func start(limitMs: Int = VoiceAudio.maxDurationMs) async -> Bool {
         guard state == .idle else { return false }
         let allowed = await AVAudioApplication.requestRecordPermission()
         guard allowed else {
@@ -180,6 +185,7 @@ final class VoiceRecorder {
             return false
         }
         state = .recording(locked: false)
+        self.limitMs = limitMs
         elapsed = 0
         levels = []
         warned = false
@@ -202,11 +208,13 @@ final class VoiceRecorder {
         levels.append(VoiceWaveform.liveLevel(powf(10, db / 20)))
         if levels.count > 60 { levels.removeFirst(levels.count - 60) }
         let ms = Int(elapsed * 1000)
-        if !warned && ms >= VoiceAudio.maxDurationMs - VoiceAudio.warnBeforeMs {
+        if ms >= limitMs - VoiceAudio.warnBeforeMs {
+            let left = max(0, (limitMs - ms + 999) / 1000)
+            if secondsLeft != left { secondsLeft = left }
+            if !warned { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
             warned = true
-            UINotificationFeedbackGenerator().notificationOccurred(.warning)
         }
-        if ms >= VoiceAudio.maxDurationMs, let limit = onLimit {
+        if ms >= limitMs, let limit = onLimit {
             onLimit = nil
             limit()
         }
@@ -239,6 +247,7 @@ final class VoiceRecorder {
         ticker?.invalidate()
         ticker = nil
         recorder = nil
+        secondsLeft = nil
         state = .idle
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }

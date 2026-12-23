@@ -6,6 +6,28 @@ import UIKit
 /// ein Album; Zoomen (zwei Finger, Doppeltippen). Oben Absender und Zeit, Weiterleiten; unten Bildunterschrift, Reaktionen und
 /// „Antworten“ mit ❤️ 😂 und weiteren; dazu Teilen, In Fotos sichern, „Festlegen als …“ (Profilbild, Profilbanner, Gruppenbild,
 /// Gruppenbanner, Hintergrund), Details, Im Chat zeigen. Öffnet nie ein anderes Medium als das angetippte (LightboxRules).
+struct ChatLightbox: View {
+    let chat: String
+    let startId: String
+    let showInChat: (ChatMessage) -> Void
+    @State private var items: [ChatMessage]?
+
+    /// Alle Fotos und Videos des Chats, auch aus dem noch nicht geladenen Verlauf.
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let items { MediaLightbox(items: items, startId: startId, chat: chat, showInChat: showInChat) }
+        }
+        .task {
+            var all = Array(await ChatsModel.shared.mediaMessages(chat).filter(LightboxRules.shows).reversed())
+            // Mehr Medien als die Liste fasst: das Angetippte und seine Umgebung stehen im Geladenen.
+            if !all.contains(where: { $0.id == startId }) { all = AppModel.shared.messages.filter(LightboxRules.shows) }
+            items = all
+        }
+    }
+}
+
+/// Die Großansicht selbst über [items] (älteste zuerst).
 struct MediaLightbox: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -14,7 +36,7 @@ struct MediaLightbox: View {
     let chat: String?
     let showInChat: (ChatMessage) -> Void
     @State private var current: String = ""
-    @State private var details: [(LocalizedStringKey, String)]?
+    @State private var details: MediaDetails?
     @State private var choosing = false
     @State private var cropping: Cropping?
     @State private var forwarding: ChatMessage?
@@ -30,7 +52,7 @@ struct MediaLightbox: View {
     /// Die gezeigte Nachricht, so wie sie gerade im Chat steht (Reaktionen, gelöscht …).
     private var message: ChatMessage? {
         guard let item = items.first(where: { $0.id == current }) else { return nil }
-        return model.messages.first { $0.id == item.id && $0.chat == item.chat } ?? item
+        return model.openChat == item.chat ? model.message(item.id) ?? item : item
     }
 
     var body: some View {
@@ -61,17 +83,7 @@ struct MediaLightbox: View {
                         }
                 }
             }
-            .sheet(isPresented: Binding(get: { details != nil }, set: { if !$0 { details = nil } })) {
-                NavigationStack {
-                    List(Array((details ?? []).enumerated()), id: \.offset) { _, row in
-                        LabeledContent(row.0, value: row.1)
-                    }
-                    .navigationTitle("Details")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { details = nil } } }
-                }
-                .presentationDetents([.medium])
-            }
+            .sheet(item: $details) { MediaDetailsView(details: $0) }
             .sheet(isPresented: $choosing) {
                 SetAsChoices(targets: SetAsRules.targets(inChat: chat != nil, groupAdmin: groupAdmin)) { target in
                     choosing = false
@@ -246,7 +258,7 @@ private struct LightboxCaptionAndReply: View {
             }
         }
         .padding(.bottom, 6)
-        .sheet(isPresented: $picker) { ReactionPicker { e in Task { await model.react(e, to: message) } } }
+        .sheet(isPresented: $picker) { EmojiPickerSheet(title: "Reagieren") { e in Task { await model.react(e, to: message) } } }
     }
 
     private func send() {

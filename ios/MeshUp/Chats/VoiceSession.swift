@@ -47,7 +47,7 @@ final class VoiceSession {
     private func updateNowPlaying() {
         guard let p = player else { return }
         let center = MPNowPlayingInfoCenter.default()
-        guard let id = p.current, let m = AppModel.shared.messages.first(where: { $0.id == id }) else {
+        guard let m = p.message else {
             center.nowPlayingInfo = nil
             return
         }
@@ -105,13 +105,11 @@ final class VoiceSession {
 extension VoicePlayer {
     /// Weiter (Sperrbildschirm, Kopfhörer).
     func resume() {
-        guard let id = current else { return }
-        if let m = AppModel.shared.messages.first(where: { $0.id == id }), !playing { Task { await toggle(m, model: AppModel.shared) } }
+        if let m = message, !playing { Task { await toggle(m, model: AppModel.shared) } }
     }
 
     func pause() {
-        guard let id = current, playing, let m = AppModel.shared.messages.first(where: { $0.id == id }) else { return }
-        Task { await toggle(m, model: AppModel.shared) }
+        if let m = message, playing { Task { await toggle(m, model: AppModel.shared) } }
     }
 
     /// Um [seconds] springen.

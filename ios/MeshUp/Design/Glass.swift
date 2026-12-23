@@ -1,0 +1,52 @@
+import SwiftUI
+
+/// Schwebende Flächen in der Formensprache des Systems: ab iOS 26 Liquid Glass, davor Material. Leisten, Blätter und Menüs bringen
+/// das selbst mit – hier nur, was die App frei über dem Inhalt schweben lässt (Eingabe, Pfeil nach unten, Datum, Steuerung im Anruf).
+extension View {
+    /// [tint] färbt die Fläche (Hauptaktion), [interactive] gibt beim Drücken nach.
+    @ViewBuilder
+    func glassSurface(_ shape: some Shape, tint: Color? = nil, interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
+        } else {
+            background {
+                if let tint {
+                    shape.fill(tint)
+                } else {
+                    shape.fill(.regularMaterial)
+                    shape.stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
+                }
+            }
+        }
+    }
+
+    /// Hauptknopf eines Bildschirms in der Akzentfarbe, mit darauf lesbarer Schrift (helle Akzente im dunklen Design: dunkle Schrift).
+    @ViewBuilder
+    func prominentButton() -> some View {
+        if #available(iOS 26.0, *) {
+            buttonStyle(.glassProminent).foregroundStyle(MeshTheme.onAccent)
+        } else {
+            buttonStyle(.borderedProminent).foregroundStyle(MeshTheme.onAccent)
+        }
+    }
+
+    /// Nebenaktion neben [prominentButton].
+    @ViewBuilder
+    func quietButton() -> some View {
+        if #available(iOS 26.0, *) { buttonStyle(.glass) } else { buttonStyle(.bordered) }
+    }
+}
+
+/// Mehrere Glasflächen nebeneinander: verschmelzen beim Näherkommen und werden zusammen gezeichnet (ab iOS 26).
+struct GlassGroup<Content: View>: View {
+    var spacing: CGFloat = 8
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { content }
+        } else {
+            content
+        }
+    }
+}

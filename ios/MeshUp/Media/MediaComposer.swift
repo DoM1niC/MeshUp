@@ -10,16 +10,15 @@ import UniformTypeIdentifiers
 
 // ---------------------------------------------------------------- Anhänge
 
-/// Anhang im Eingabefeld (Anhang-Menü der App): Fotos und Videos (bis 30, mehrere = Album), Datei, Standort, Kontakt, Termin,
-/// Videonotiz und „Einmal ansehen“. Der Entwurf wird zur Bildunterschrift des ersten Teils.
+/// Anhang neben dem Eingabefeld (Anhang-Menü der App): Kamera, Fotos und Videos (bis 30, mehrere = Album), Dokument, Audio, Standort,
+/// Kontakt, Termin, Umfrage, Videonotiz – nur, was in diesem Chat geht. Der Entwurf wird zur Bildunterschrift des ersten Teils.
 struct AttachmentButton: View {
     @Environment(AppModel.self) private var model
-    @Binding var draft: String
-    @Binding var replyTo: ChatMessage?
+    let chat: String
+    let abilities: ChatAbilities
+    @Bindable var state: ComposerState
     @State private var showPhotos = false
     @State private var photos: [PhotosPickerItem] = []
-    @State private var showOnce = false
-    @State private var onceItem: PhotosPickerItem?
     @State private var showNoteLibrary = false
     @State private var noteItem: PhotosPickerItem?
     @State private var showCamera = false
@@ -34,62 +33,57 @@ struct AttachmentButton: View {
     /// Gewählte Kontakte vor dem Senden (Felder abwählen, Media/CardShareViews.swift).
     @State private var contactCards: ContactCardsPick?
     @State private var showEvent = false
+    @State private var showPoll = false
     /// Auswahl im Sendedialog (Chats/MediaSendView.swift).
     @State private var pick: AttachmentPick?
-    /// Sticker-Fach (Chats/Stickers.swift).
-    @State private var showStickers = false
 
     var body: some View {
         Menu {
-            Button { showPhotoCamera = true } label: { Label("Kamera", systemImage: "camera") }
-            Button { showPhotos = true } label: { Label("Fotos und Videos", systemImage: "photo.on.rectangle") }
-            Button { filesAudio = false; showFiles = true } label: { Label("Dokument", systemImage: "doc") }
-            Button { filesAudio = true; showFiles = true } label: { Label("Audio", systemImage: "music.note") }
-            Button { showLocation = true } label: { Label("Standort", systemImage: "location") }
-            Button { showContacts = true } label: { Label("Kontakt", systemImage: "person.crop.circle") }
-            Button { showEvent = true } label: { Label("Termin", systemImage: "calendar") }
-            Button {
-                if UIImagePickerController.isSourceTypeAvailable(.camera) { showCamera = true } else { showNoteLibrary = true }
-            } label: { Label("Videonotiz", systemImage: "video.circle") }
-            Button { showOnce = true } label: { Label("Einmal ansehen", systemImage: "1.circle") }
-            Button { showStickers = true } label: { Label("Sticker", systemImage: "face.smiling") }
+            if abilities.visualMedia {
+                Button { showPhotoCamera = true } label: { Label("Kamera", systemImage: "camera") }
+                Button { showPhotos = true } label: { Label(abilities.videos ? "Fotos und Videos" : "Fotos", systemImage: "photo.on.rectangle") }
+            }
+            if abilities.documents {
+                Button { filesAudio = false; showFiles = true } label: { Label("Dokument", systemImage: "doc") }
+            }
+            if abilities.audio {
+                Button { filesAudio = true; showFiles = true } label: { Label("Audio", systemImage: "music.note") }
+            }
+            if abilities.location { Button { showLocation = true } label: { Label("Standort", systemImage: "location") } }
+            if abilities.cards { Button { showContacts = true } label: { Label("Kontakt", systemImage: "person.crop.circle") } }
+            if abilities.poll { Button { showPoll = true } label: { Label("Umfrage", systemImage: "chart.bar") } }
+            if abilities.cards { Button { showEvent = true } label: { Label("Termin", systemImage: "calendar") } }
+            if abilities.videos {
+                Button {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) { showCamera = true } else { showNoteLibrary = true }
+                } label: { Label("Videonotiz", systemImage: "video.circle") }
+            }
         } label: {
             Group {
                 if MediaModel.shared.preparing > 0 {
-                    ProgressView().frame(width: 26, height: 26)
+                    ProgressView()
                 } else {
-                    Image(systemName: "plus.circle").font(.system(size: 24))
+                    Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(MeshTheme.accent)
                 }
             }
-            .padding(.bottom, 5)
+            .frame(width: 44, height: 44)
+            .glassSurface(Circle(), interactive: true)
+            .contentShape(Circle())
         }
         .accessibilityLabel("Anhang")
         .accessibilityIdentifier("chat.attach")
-        .modifier(StickerPanelPresenter(isPresented: $showStickers, replyTo: $replyTo))
-        .chatCamera(isPresented: $showPhotoCamera, replyTo: $replyTo)
+        .chatCamera(isPresented: $showPhotoCamera, replyTo: $state.replyTo, videos: abilities.videos)
         .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: 30, selectionBehavior: .ordered,
-                      matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
+                      matching: abilities.videos ? (abilities.images ? .any(of: [.images, .videos]) : .videos) : .images, preferredItemEncoding: .current)
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }
             photos = []
             // Erst der Sendedialog (Bildunterschriften, Zuschneiden, Zeichnen, Video schneiden); der Entwurf wird zur ersten.
-            let caption = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-            pick = AttachmentPick(items: items.enumerated().map { MediaSendItem($1, caption: $0 == 0 ? caption : "") }, replyTo: replyTo?.id)
+            let caption = state.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            pick = AttachmentPick(items: items.enumerated().map { MediaSendItem($1, caption: $0 == 0 ? caption : "") }, replyTo: state.replyTo?.id)
         }
         .fullScreenCover(item: $pick) { p in
-            MediaSendView(items: p.items, send: { items, level in
-                _ = take()
-                Task { await AttachmentPick.send(items, level: level, replyTo: p.replyTo) }
-            }, schedule: { items, level, date in
-                _ = take()
-                Task { await AttachmentPick.schedule(items, level: level, replyTo: p.replyTo, at: date) }
-            })
-        }
-        .photosPicker(isPresented: $showOnce, selection: $onceItem, matching: .any(of: [.images, .videos]))
-        .onChange(of: onceItem) { _, item in
-            guard let item else { return }
-            onceItem = nil
-            Task { await sendViewOnce(item) }
+            MediaSendView(items: p.items, abilities: abilities, replyTo: p.replyTo) { take() }
         }
         .photosPicker(isPresented: $showNoteLibrary, selection: $noteItem, matching: .videos)
         .onChange(of: noteItem) { _, item in
@@ -103,18 +97,19 @@ struct AttachmentButton: View {
         .fileImporter(isPresented: $showFiles, allowedContentTypes: filesAudio ? [.audio] : [.item], allowsMultipleSelection: !filesAudio) { result in
             guard case .success(let urls) = result, !urls.isEmpty else { return }
             let audio = filesAudio
-            let reply = replyTo?.id
+            let reply = state.replyTo?.id
             Task { await pickFiles(urls, audio: audio, replyTo: reply) }
         }
         // Erst der Dialog „Datei senden?“ bzw. „Audio senden?“ mit Bildunterschrift und „Senden planen“; der Entwurf wird zur
         // Bildunterschrift und ist erst nach dem Senden bzw. Planen weg.
         .sheet(item: $files) { p in
-            FilesSendSheet(picked: p, caption: draft.trimmingCharacters(in: .whitespacesAndNewlines)) { _ = take() }
+            FilesSendSheet(picked: p, caption: state.text.trimmingCharacters(in: .whitespacesAndNewlines)) { take() }
         }
         .fullScreenCover(isPresented: $showCamera) {
             VideoNoteCamera { url in Task { await sendVideoNote(url) } }.ignoresSafeArea()
         }
-        .sheet(isPresented: $showLocation) { LocationSheet() }
+        .sheet(isPresented: $showLocation) { LocationSheet(abilities: abilities) }
+        .sheet(isPresented: $showPoll) { PollComposer(abilities: abilities) }
         // Termin aus dem Kalender (selbst eingeben geht dort auch).
         .sheet(isPresented: $showEvent) { EventPickerSheet() }
         .sheet(item: $contactCards) { p in ContactShareSheet(cards: p.cards) }
@@ -123,13 +118,10 @@ struct AttachmentButton: View {
         })
     }
 
-    /// Entwurf als Bildunterschrift und die Antwort übernehmen (beide danach leer).
-    private func take() -> (String, String?) {
-        let caption = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let reply = replyTo?.id
-        draft = ""
-        replyTo = nil
-        return (caption, reply)
+    /// Entwurf ist als Bildunterschrift hinaus, die Antwort ebenso: beide leer.
+    private func take() {
+        state.set("")
+        state.replyTo = nil
     }
 
     private func preparing<T>(_ body: () async throws -> T) async rethrows -> T {
@@ -138,31 +130,13 @@ struct AttachmentButton: View {
         return try await body()
     }
 
-    /// „Einmal ansehen“: Foto immer inline in hoher Qualität, Video als Datei ohne Vorschaubild; ohne Bildunterschrift.
-    private func sendViewOnce(_ item: PhotosPickerItem) async {
-        await preparing {
-            do {
-                if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-                    guard let movie = try await item.loadTransferable(type: PickedMovie.self) else { return }
-                    let level = MediaModel.shared.quality == .original ? PhotoQuality.Level.high : MediaModel.shared.quality
-                    let draft = try await VideoEncoder.prepare(movie.url, level: level)
-                    await model.sendFile(draft, replyTo: nil, viewOnce: true)
-                } else {
-                    guard let data = try await item.loadTransferable(type: Data.self),
-                          let photo = await Task.detached(operation: { PhotoQuality.encode(data, level: .high) }).value else { return }
-                    await model.sendViewOncePhoto(photo)
-                }
-            } catch {
-                MediaModel.shared.error = error.localizedDescription
-            }
-        }
-    }
-
     private func sendVideoNote(_ url: URL) async {
+        let reply = state.replyTo?.id
+        state.replyTo = nil
         await preparing {
             do {
                 let draft = try await VideoEncoder.prepare(url, level: .medium, videoNote: true)
-                await model.sendFile(draft, replyTo: nil)
+                await model.sendFile(draft, replyTo: reply)
             } catch {
                 MediaModel.shared.error = error.localizedDescription
             }
@@ -314,6 +288,7 @@ struct VideoNoteCamera: UIViewControllerRepresentable {
 /// Live-Standort des anderen bitten.
 struct LocationSheet: View {
     @Environment(AppModel.self) private var model
+    var abilities = ChatAbilities()
     @Environment(\.dismiss) private var dismiss
     @State private var location: CLLocation?
     @State private var locating = true
@@ -346,9 +321,8 @@ struct LocationSheet: View {
                     Button { send(0) } label: { Label("Aktuellen Standort senden", systemImage: "mappin.circle") }
                         .disabled(location == nil)
                 }
-                // Broadcast-Listen: nur der aktuelle Standort (Live-Standort und die Bitte darum gehen nicht an Listen, wie in der App);
-                // Gruppen ebenso (Annahme, Groups/Messenger+GroupMedia.swift).
-                if !BroadcastRules.isListId(model.openChat ?? ""), model.openGroup(model.openChat ?? "") == nil {
+                // Broadcast-Listen und Netz-Chats: nur der aktuelle Standort; die Bitte darum nur im Einzelchat.
+                if abilities.liveLocation {
                     Section {
                         ForEach(LiveDuration.all, id: \.ms) { d in
                             Button { confirmLive = d } label: { Label(d.title, systemImage: "location.fill.viewfinder") }
@@ -359,13 +333,15 @@ struct LocationSheet: View {
                     } footer: {
                         Text("Bis du es beendest oder die Zeit abläuft")
                     }
-                    Section {
-                        Button {
-                            Task {
-                                await model.requestLiveLocation()
-                                dismiss()
-                            }
-                        } label: { Label("Um Live-Standort bitten", systemImage: "location.circle") }
+                    if model.openGroup(model.openChat ?? "") == nil {
+                        Section {
+                            Button {
+                                Task {
+                                    await model.requestLiveLocation()
+                                    dismiss()
+                                }
+                            } label: { Label("Um Live-Standort bitten", systemImage: "location.circle") }
+                        }
                     }
                 }
             }
@@ -483,7 +459,9 @@ enum VoiceComposer {
     static func begin(model: AppModel, replyTo: Binding<ChatMessage?>) async -> Bool {
         let recorder = MediaModel.shared.recorder
         VoiceViewOnce.shared.on = false
-        guard await recorder.start() else { return false }
+        // Als Pseudonym gibt es keine Dateien: nur so lang, wie es in einen Umschlag passt.
+        let anonymous = model.openChat.flatMap(model.anonymousName) != nil
+        guard await recorder.start(limitMs: anonymous ? VoiceAudio.inlineDurationMs : VoiceAudio.maxDurationMs) else { return false }
         recorder.onLimit = { Task { await send(model: model, replyTo: replyTo) } }
         recorder.signal = Task {
             while !Task.isCancelled {
@@ -527,25 +505,26 @@ struct VoiceRecordButton: View {
 
     var body: some View {
         if recorder.state == .recording(locked: true) {
-            Button { Task { await VoiceComposer.send(model: model, replyTo: $replyTo) } } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.system(size: 34))
-            }
-            .accessibilityLabel("Sprachnachricht senden")
-            .accessibilityIdentifier("chat.voice.send")
+            Button { Task { await VoiceComposer.send(model: model, replyTo: $replyTo) } } label: { RoundGlyph(symbol: "arrow.up") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Sprachnachricht senden")
+                .accessibilityIdentifier("chat.voice.send")
         } else {
-            Image(systemName: recorder.active ? "mic.circle.fill" : "mic.circle")
-                .font(.system(size: 34))
-                .foregroundStyle(recorder.active ? Color.red : Color.accentColor)
-                .scaleEffect(recorder.active ? 1.3 : 1)
+            RoundGlyph(symbol: "mic.fill", tint: recorder.active ? .red : nil)
+                .scaleEffect(recorder.active ? 1.35 : 1)
                 .offset(x: recorder.active ? min(0, drag.width) : 0, y: recorder.active ? min(0, drag.height) / 3 : 0)
                 .animation(.spring(duration: 0.2), value: recorder.active)
                 .overlay(alignment: .top) {
                     if recorder.active {
-                        Image(systemName: "lock")
-                            .padding(8)
-                            .background(.bar, in: Capsule())
-                            .offset(y: -64)
-                            .accessibilityHidden(true)
+                        VStack(spacing: 6) {
+                            Image(systemName: "lock.fill")
+                            Image(systemName: "chevron.up").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 12)
+                        .glassSurface(Capsule())
+                        .offset(y: -84 + max(-20, min(0, drag.height) / 3))
+                        .accessibilityHidden(true)
                     }
                 }
                 .contentShape(Rectangle())
@@ -600,6 +579,7 @@ struct VoiceRecordButton: View {
 /// Anstelle von Anhang und Textfeld, solange aufgenommen wird: Dauer, Live-Wellenform, Hinweise bzw. Verwerfen.
 struct RecordingBar: View {
     @Environment(AppModel.self) private var model
+    let abilities: ChatAbilities
     @State private var blink = false
 
     var body: some View {
@@ -614,41 +594,24 @@ struct RecordingBar: View {
                 .animation(.easeInOut(duration: 0.6).repeatForever(), value: blink)
                 .onAppear { blink = true }
             Text(MessageMedia.duration(Int64(recorder.elapsed * 1000))).monospacedDigit()
+            if let left = recorder.secondsLeft {
+                Text("Noch \(left) s").font(.caption).foregroundStyle(.red).fixedSize()
+            }
             WaveformView(levels: recorder.levels, progress: 0).frame(height: 24)
-            if locked { VoiceViewOnceToggle(chat: model.openChat) }
+            if locked && abilities.viewOnce.contains(.voice) { VoiceViewOnceToggle() }
             if !locked {
-                Text("‹ Verwerfen").font(.caption).foregroundStyle(.secondary).fixedSize()
+                Label("Verwerfen", systemImage: "chevron.left").font(.caption).foregroundStyle(.secondary).fixedSize()
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .glassSurface(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Aufnahme läuft")
     }
 }
 
 // ---------------------------------------------------------------- Kopfzeile, Fehler
-
-/// „schreibt …“ bzw. „nimmt Sprachnachricht auf …“ unter dem Namen.
-struct TypingLabel: View {
-    @Environment(AppModel.self) private var model
-    let chat: String
-    @State private var recording = false
-
-    var body: some View {
-        Text(recording ? "nimmt Sprachnachricht auf …" : "schreibt …")
-            .font(.caption)
-            .foregroundStyle(.tint)
-            .task(id: chat) {
-                while !Task.isCancelled {
-                    recording = await model.isRecording(chat)
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
-                }
-            }
-    }
-}
 
 /// Fehler beim Senden von Medien als Hinweis.
 struct MediaErrorAlert: ViewModifier {

@@ -28,6 +28,8 @@ enum GroupNoteText {
         case .iconRemoved: return String(localized: "\(by) hat das Gruppenbild entfernt")
         case .iconChangedYou: return String(localized: "Du hast das Gruppenbild geändert")
         case .iconRemovedYou: return String(localized: "Du hast das Gruppenbild entfernt")
+        case .pinned: return String(localized: "\(by) hat eine Nachricht angepinnt.")
+        case .pinnedYou: return String(localized: "Du hast eine Nachricht angepinnt.")
         case .pinAdmins: return String(localized: "\(by) hat festgelegt, dass nur Admins Nachrichten anpinnen dürfen.")
         case .pinAll: return String(localized: "\(by) hat festgelegt, dass alle Mitglieder Nachrichten anpinnen dürfen.")
         case .pinAdminsYou: return String(localized: "Du hast festgelegt, dass nur Admins Nachrichten anpinnen dürfen.")
@@ -97,32 +99,5 @@ enum GroupNoteText {
         if last.outgoing { return String(localized: "Du: \(text)") }
         guard let sender = chat.group?.lastSender, !sender.isEmpty else { return text }
         return "\(sender): \(text)"
-    }
-}
-
-/// Farbe eines Absenders im Gruppenverlauf – fest am Schlüssel, damit jeder überall gleich aussieht.
-enum SenderColor {
-    static func color(for key: String) -> Color {
-        let hue = Double(key.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xffff } % 360) / 360
-        return Color(hue: hue, saturation: 0.65, brightness: 0.68)
-    }
-}
-
-/// Text einer Nachricht mit Erwähnungen („@Anna“, Bereiche in UTF-16 wie in der App) – fett, eigene zusätzlich in der Akzentfarbe.
-/// Mit links sind Erwähnungen einzelner Mitglieder antippbar (meshup-member:, View.mentionTaps in GroupMemberViews.swift).
-enum MentionText {
-    static func attributed(_ m: ChatMessage, myKey: String, links: Bool = false) -> AttributedString {
-        var out = AttributedString(m.text)
-        let utf16 = m.text.utf16.count
-        for mention in m.mentions where mention.start >= 0 && mention.length > 0 && mention.start + mention.length <= utf16 {
-            let lower = String.Index(utf16Offset: mention.start, in: m.text)
-            let upper = String.Index(utf16Offset: mention.start + mention.length, in: m.text)
-            guard let range = Range<AttributedString.Index>(lower..<upper, in: out) else { continue }
-            out[range].font = .body.bold()
-            if mention.id == myKey || mention.id == Mention.all { out[range].foregroundColor = .accentColor }
-            // Andere Mitglieder antippbar: Kontaktanfrage bzw. Kontakt-Info (Views/GroupMemberViews.swift).
-            else if links, mention.id.isMeshKey, let url = MemberLink.url(mention.id) { out[range].link = url }
-        }
-        return out
     }
 }

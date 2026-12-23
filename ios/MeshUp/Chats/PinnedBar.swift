@@ -8,39 +8,36 @@ struct PinnedBar: View {
     @Environment(AppModel.self) private var model
     let chat: String
     let extras: ChatExtras
-    @State private var pins: [PinnedMessage] = []
+    /// Laufende Pins mit ihrer Nachricht, wie sie gerade ist – auch aus dem noch nicht geladenen Verlauf; Reihenfolge aus dem Kern.
+    @State private var rows: [Row] = []
     @State private var index = 0
     @State private var thumb: UIImage?
 
     /// Lösen wie Anpinnen: nicht in Netz-Chats, in Gruppen nur mit Recht.
     private var canUnpin: Bool { !chat.isNetChat && (model.openGroup(chat) == nil || model.groups.mayPin) }
 
-    /// Ändert sich, sobald ein Pin dazukommt, endet oder gelöst wird.
-    private var pinKey: [String] {
-        let now = Store.now()
-        return model.messages.filter { $0.pinnedUntil > now && !$0.deleted }.map { "\($0.id):\($0.pinnedUntil)" }
+    private struct Row: Equatable {
+        let message: ChatMessage
+        let until: Int64
     }
 
-    /// Inhalt aus dem Verlauf (bearbeitet, gelöscht …), Reihenfolge aus dem Kern. Solange der Kern nichts Laufendes geliefert hat,
-    /// die laufenden Pins des Verlaufs (spätestes Ende zuerst): Sonst bliebe die Gruppe leer und ihr .task liefe nie.
-    private var rows: [(message: ChatMessage, until: Int64)] {
-        let now = Store.now()
-        let fromCore = pins.compactMap { p in model.messages.first { $0.id == p.id }.map { (message: $0, until: p.until) } }
-            .filter { !$0.message.deleted && $0.until > now }
-        if !fromCore.isEmpty { return fromCore }
-        return model.messages.filter { $0.pinnedUntil > now && !$0.deleted }.sorted { $0.pinnedUntil > $1.pinnedUntil }
-            .prefix(PinRules.max).map { (message: $0, until: $0.pinnedUntil) }
+    private func load() async {
+        guard let m = model.messenger else { return }
+        let pins = await m.pins(chat: chat)
+        let messages = pins.isEmpty ? [] : await m.messages(chat: chat, ids: pins.map(\.id))
+        let new = pins.compactMap { p in messages.first { $0.id == p.id && !$0.deleted }.map { Row(message: $0, until: p.until) } }
+        if new != rows { rows = new }
     }
 
     var body: some View {
-        let rows = rows
+        let rows = rows.filter { $0.until > Store.now() }
         Group {
             if !rows.isEmpty {
                 let shown = min(index, rows.count - 1)
                 bar(rows[shown].message, until: rows[shown].until, shown: shown, count: rows.count)
             }
         }
-        .task(id: pinKey) { pins = await model.messenger?.pins(chat: chat) ?? [] }
+        .task(id: model.historyVersion) { await load() }
     }
 
     private func bar(_ m: ChatMessage, until: Int64, shown: Int, count: Int) -> some View {
@@ -94,9 +91,8 @@ struct PinnedBar: View {
     /// Foto bzw. Video der Nachricht als kleines Bild (wie die App nur, was schon auf dem Gerät ist).
     private static func thumbnail(_ m: ChatMessage) async -> UIImage? {
         guard m.media?.sticker == nil, m.media?.viewOnce == nil else { return nil }
-        if m.hasImage, let data = await AppModel.shared.imageData(m) { return UIImage(data: data) }
-        if GalleryMedia.isVideo(m), let data = await AppModel.shared.thumbnail(m) { return UIImage(data: data) }
-        return nil
+        guard m.hasImage || GalleryMedia.isVideo(m) else { return nil }
+        return await ChatImages.shared.preview(m, side: 36)
     }
 }
 

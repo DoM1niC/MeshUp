@@ -132,7 +132,7 @@ struct WallpaperEditorView: View {
                         } label: {
                             Circle()
                                 .fill(c == 0 ? Color(.systemGroupedBackground) : Color(argb: c))
-                                .overlay(Circle().strokeBorder(draft.color == c && !draft.image ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: draft.color == c && !draft.image ? 3 : 1))
+                                .overlay(Circle().strokeBorder(draft.color == c && !draft.image ? MeshTheme.accent : Color.secondary.opacity(0.3), lineWidth: draft.color == c && !draft.image ? 3 : 1))
                                 .overlay { if c == 0 { Text("Std").font(.caption2).foregroundStyle(.secondary) } }
                                 .frame(width: 38, height: 38)
                         }
@@ -197,7 +197,7 @@ struct WallpaperEditorView: View {
                 .font(.subheadline)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 16).fill(outgoing ? Color.accentColor.opacity(0.25) : Color(.secondarySystemGroupedBackground)))
+                .background(RoundedRectangle(cornerRadius: 16).fill(outgoing ? MeshTheme.accent.opacity(0.25) : Color(.secondarySystemGroupedBackground)))
             if !outgoing { Spacer() }
         }
     }

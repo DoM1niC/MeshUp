@@ -66,24 +66,19 @@ struct ChatCameraFlow: ViewModifier {
     @Environment(AppModel.self) private var model
     @Binding var isPresented: Bool
     @Binding var replyTo: ChatMessage?
+    let videos: Bool
     @State private var pick: AttachmentPick?
 
     func body(content: Content) -> some View {
         content
             .fullScreenCover(isPresented: Binding(get: { isPresented && ChatCameraFlow.available }, set: { isPresented = $0 })) {
-                ChatCameraPicker(videos: model.openChat.map { model.anonymousName($0) == nil } ?? true) { media in
+                ChatCameraPicker(videos: videos) { media in
                     pick = AttachmentPick(items: [MediaSendItem(captured: media)], replyTo: replyTo?.id)
                 }
                 .ignoresSafeArea()
             }
             .fullScreenCover(item: $pick) { p in
-                MediaSendView(items: p.items, send: { items, level in
-                    replyTo = nil
-                    Task { await AttachmentPick.send(items, level: level, replyTo: p.replyTo) }
-                }, schedule: { items, level, date in
-                    replyTo = nil
-                    Task { await AttachmentPick.schedule(items, level: level, replyTo: p.replyTo, at: date) }
-                })
+                MediaSendView(items: p.items, abilities: model.openAbilities, replyTo: p.replyTo) { replyTo = nil }
             }
             .onChange(of: isPresented) { _, open in
                 // Ohne Kamera (Simulator, eingeschränkt): Hinweis wie die App.
@@ -98,24 +93,25 @@ struct ChatCameraFlow: ViewModifier {
 }
 
 extension View {
-    func chatCamera(isPresented: Binding<Bool>, replyTo: Binding<ChatMessage?>) -> some View {
-        modifier(ChatCameraFlow(isPresented: isPresented, replyTo: replyTo))
+    func chatCamera(isPresented: Binding<Bool>, replyTo: Binding<ChatMessage?>, videos: Bool = true) -> some View {
+        modifier(ChatCameraFlow(isPresented: isPresented, replyTo: replyTo, videos: videos))
     }
 }
 
 /// Kamera-Knopf im leeren Eingabefeld (ChatInput der App: nur ohne Text und nicht beim Bearbeiten).
 struct ChatCameraButton: View {
     @Binding var replyTo: ChatMessage?
+    var videos = true
     @State private var open = false
 
     var body: some View {
         Button { open = true } label: {
-            Image(systemName: "camera").font(.system(size: 18)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.vertical, 9)
+            Image(systemName: "camera").font(.system(size: 18)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Kamera")
         .accessibilityIdentifier("chat.camera")
-        .chatCamera(isPresented: $open, replyTo: $replyTo)
+        .chatCamera(isPresented: $open, replyTo: $replyTo, videos: videos)
     }
 }
 

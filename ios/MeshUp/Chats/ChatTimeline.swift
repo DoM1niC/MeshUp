@@ -1,51 +1,277 @@
 import MeshUpCore
 import SwiftUI
 
-/// Verlauf eines Chats wie in der App (ChatItems.kt, FloatingDate.kt): Datums-Chips zwischen den Tagen, der Ungelesen-Trenner
-/// beim Öffnen, Thread-Antworten nur im Thread (unter der Wurzel eine Zusammenfassung), beim Scrollen schwebt oben das Datum
-/// der obersten Nachricht, unten ein Pfeil, der die neuen zählt.
-enum TimelineItem: Identifiable {
-    case day(Date)
-    case unread(Int)
-    case message(ChatMessage)
+/// Verlauf eines Chats wie in der App (ChatScreen.kt, ChatItems.kt, FloatingDate.kt): Gruppen von Nachrichten, Datums-Chips zwischen den
+/// Tagen, der Ungelesen-Trenner beim Öffnen, Thread-Antworten nur im Thread (unter der Wurzel eine Zusammenfassung), beim Scrollen
+/// schwebt oben das Datum der obersten Nachricht, unten ein Pfeil, der die neuen zählt. Beim Hochscrollen kommt Älteres dazu.
+struct ChatTimelineList<RowMenu: View>: View {
+    @Environment(AppModel.self) private var model
+    let chat: String
+    @Bindable var extras: ChatExtras
+    let showsSenders: Bool
+    let menu: (ChatMessage) -> RowMenu
+    let reply: (ChatMessage) -> Void
+    let edit: (ChatMessage) -> Void
+    /// Gruppen: Name bzw. Profilbild angetippt (Kontaktanfrage bzw. Kontakt-Info, Contacts/ContactRequestSheet.swift).
+    var senderTap: ((ChatMessage) -> Void)?
+    /// Netz-Chats: Hinweis ganz oben angetippt (Info mit der ganzen Erklärung).
+    var noticeTap: (() -> Void)?
+    /// Thread-Ansicht (Chats/ThreadChatView.swift): nur dessen Antworten, oben die Wurzel mit „N Antworten“.
+    var thread: String?
+    @State private var cache = TimelineCache()
+    @State private var width = UIScreen.main.bounds.width
 
-    var id: String {
-        switch self {
-        case .day(let d): return "day-\(Int(d.timeIntervalSince1970))"
-        case .unread: return "unread"
-        case .message(let m): return m.id
-        }
-    }
-
-    /// Einträge der Haupt-Timeline bzw. eines Threads ([thread]: nur dessen Antworten). [unread]: so viele eingehende waren beim
-    /// Öffnen ungelesen (Trenner davor).
-    static func build(_ messages: [ChatMessage], unread: Int, thread: String? = nil) -> [TimelineItem] {
-        let calendar = Calendar.current
-        let shown = messages.filter { m in
-            if let thread { return m.thread == thread && m.id != thread }
-            return m.thread == nil || m.thread == m.id
-        }
-        var unreadFrom: String?
-        if unread > 0 {
-            let incoming = shown.filter { !$0.outgoing && $0.kind != .system }
-            if incoming.count >= unread { unreadFrom = incoming[incoming.count - unread].id } else { unreadFrom = incoming.first?.id }
-        }
-        var out = [TimelineItem]()
-        var lastDay: Date?
-        for m in shown {
-            let day = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(m.receivedAt) / 1000))
-            if day != lastDay {
-                out.append(.day(day))
-                lastDay = day
+    var body: some View {
+        let items = cache.items(model, names: showsSenders, thread: thread)
+        let busy = ChatPreferences.shared.wallpaper(for: chat).image
+        let actions = TimelineActions(menu: menu, reply: reply, edit: edit, senderTap: senderTap, jump: { extras.jump = $0 })
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    // Oben angekommen: ältere Nachrichten; die Kennung wechselt mit der ältesten, damit der Anker danach neu erscheint.
+                    Color.clear.frame(height: 1).id("top-\(items.first { $0.row != nil }?.id ?? "")")
+                        .onAppear { cache.atTop = true; loadOlder() }
+                        .onDisappear { cache.atTop = false }
+                    if extras.loadingOlder { ProgressView().padding(12).accessibilityIdentifier("chat.loadingOlder") }
+                    ForEach(items) { item in
+                        switch item {
+                        case .day(let ms): DateChip(day: ms)
+                        case .unread(let n): UnreadSeparator(count: n)
+                        case .encryption: EncryptionNotice(chat: chat, tap: noticeTap)
+                        case .threadHeader(let n): ThreadHeader(count: n)
+                        case .threadRootMissing:
+                            Text("Ursprüngliche Nachricht nicht verfügbar").font(.footnote).italic().foregroundStyle(.secondary).padding()
+                        case .message(let row):
+                            TimelineRow(row: row, chat: chat, extras: extras, showsSenders: showsSenders, width: width, busy: busy, thread: thread, actions: actions)
+                                .onAppear { if cache.early.contains(row.id) { loadOlder() } }
+                        }
+                    }
+                    if thread == nil { TypingRow(chat: chat, avatars: showsSenders) }
+                    Color.clear.frame(height: 6).id("bottom")
+                        .onAppear { extras.reachedBottom() }
+                        .onDisappear { extras.atBottom = false }
+                }
+                .scrollTargetLayout()
             }
-            if m.id == unreadFrom { out.append(.unread(unread)) }
-            out.append(.message(m))
+            // Die oberste Zeile bleibt stehen, wenn darüber Älteres dazukommt; was SwiftUI hier beim Scrollen meldet, zeichnet nichts neu.
+            .scrollPosition(id: Binding(get: { cache.top }, set: { id in
+                cache.top = id
+                extras.scrolled(day: id.flatMap(cache.day))
+            }))
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .overlay(alignment: .top) { FloatingDate(extras: extras) }
+            .overlay(alignment: .bottomTrailing) {
+                ScrollDownButton(extras: extras) { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if extras.searching { ChatSearchBar(chat: chat, thread: thread, extras: extras) }
+            }
+            .onChange(of: cache.newest) { old, now in
+                guard let now, old?.id != now.id else { return }
+                if extras.atBottom || now.outgoing || old == nil {
+                    // Beim Öffnen ohne Bewegung, danach gleitet der Verlauf.
+                    withAnimation(old == nil ? nil : .snappy(duration: 0.3)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                } else {
+                    extras.newBelow += 1
+                }
+            }
+            // Beim Öffnen: zum Ungelesenen, wenn es nicht auf den Bildschirm passt.
+            .onChange(of: cache.unreadId, initial: true) { _, id in
+                guard let id, thread == nil, !cache.shownUnread, ChatJump.shared.pending[chat] == nil else { return }
+                cache.shownUnread = true
+                Task { @MainActor in proxy.scrollTo(id, anchor: .top) }
+            }
+            .task(id: extras.jump) { await jump(proxy) }
+            // Wer weiter oben liest, hat das Neue unten noch nicht gesehen (LiveRead der App).
+            .onChange(of: extras.atBottom) { _, bottom in
+                guard cache.ready, thread == nil else { return }
+                Task { await model.messenger?.setReading(bottom, chat: chat) }
+            }
+            .task {
+                // Erst nach dem Aufbau: Beim ersten Auslegen erscheinen auch Zeilen, die gleich wieder aus dem Bild sind.
+                try? await Task.sleep(for: .milliseconds(500))
+                cache.ready = true
+                if thread == nil, !extras.atBottom { await model.messenger?.setReading(false, chat: chat) }
+                if cache.atTop { loadOlder() }
+            }
         }
-        return out
+        .environment(\.chatStarred, ChatsModel.shared.starred)
+        .environment(\.chatHighlight, extras.searching ? extras.query : nil)
     }
 
+    private func loadOlder() {
+        guard cache.ready, !extras.loadingOlder else { return }
+        if model.hasOlder {
+            extras.loadingOlder = true
+            Task {
+                _ = await model.loadOlder()
+                extras.loadingOlder = false
+            }
+        } else if chat.isNetChat, thread == nil, let oldest = model.messages.first?.id, cache.askedBridge != oldest {
+            // Alles Lokale ist geladen: Die Bridge nach älteren Nachrichten fragen, einmal je ältester Nachricht.
+            cache.askedBridge = oldest
+            Task { await NetworksModel.shared.requestBackfill(chat) }
+        }
+    }
+
+    /// Sprung zu einer Nachricht (Suche, Markierte, Zitat …), auch wenn sie noch nicht geladen ist; danach leuchtet sie kurz auf.
+    private func jump(_ proxy: ScrollViewProxy) async {
+        guard let id = extras.jump else { return }
+        guard await model.ensureLoaded(id), let m = model.message(id) else {
+            if extras.jump == id { extras.jump = nil }
+            return
+        }
+        // Antworten im Thread stehen nicht im Haupt-Verlauf: den Thread öffnen.
+        if thread == nil, let root = m.thread, root != m.id {
+            extras.jump = nil
+            extras.thread = .init(id: root)
+            return
+        }
+        // Einen Durchlauf warten: Gerade Nachgeladenes kennt die Liste erst danach.
+        try? await Task.sleep(for: .milliseconds(60))
+        guard extras.jump == id, !Task.isCancelled else { return }
+        let row = ChatItems.rowId(of: id, in: cache.items(model, names: showsSenders, thread: thread)) ?? id
+        withAnimation(.snappy(duration: 0.35)) { proxy.scrollTo(row, anchor: .center) }
+        extras.flash(row)
+        extras.jump = nil
+    }
+}
+
+/// Aktionen des Verlaufs, die der Bildschirm darum stellt.
+struct TimelineActions<RowMenu: View> {
+    let menu: (ChatMessage) -> RowMenu
+    let reply: (ChatMessage) -> Void
+    let edit: (ChatMessage) -> Void
+    let senderTap: ((ChatMessage) -> Void)?
+    let jump: (String) -> Void
+}
+
+/// Gebaute Einträge des Verlaufs, bis sich wirklich etwas ändert – der Bildschirm zeichnet sich auch beim Tippen und Scrollen neu. Dazu, was
+/// die Liste sich beim Scrollen merkt (unbeobachtet: es soll nichts neu zeichnen).
+@MainActor
+final class TimelineCache {
+    private struct Key: Equatable {
+        let version: Int
+        let names, complete: Bool
+        let thread: String?
+        let day: Date
+    }
+
+    struct Newest: Equatable {
+        let id: String
+        let outgoing: Bool
+    }
+
+    private var key: Key?
+    private var built = [ChatItem]()
+    private var days = [String: Int64]()
+    /// Die ersten Zeilen: Sind sie zu sehen, wird schon nachgeladen.
+    private(set) var early = Set<String>()
+    private(set) var newest: Newest?
+    /// Zeile des Trenners.
+    private(set) var unreadId: String?
+    /// Oberste sichtbare Zeile.
+    var top: String?
+    var atTop = false
+    var ready = false
+    var shownUnread = false
+    /// Älteste Nachricht, bei der die Bridge schon nach älteren gefragt wurde.
+    var askedBridge: String?
+
+    func items(_ model: AppModel, names: Bool, thread: String?) -> [ChatItem] {
+        // „Heute“ wird um Mitternacht „Gestern“.
+        let k = Key(version: model.historyVersion, names: names, complete: !model.hasOlder, thread: thread, day: Calendar.current.startOfDay(for: Date()))
+        if k == key { return built }
+        key = k
+        let messages = model.messages
+        let unread = thread == nil ? model.openUnread : nil
+        built = messages.isEmpty ? [] : ChatItems.build(messages, names: names, unread: unread?.count ?? 0, firstUnread: unread?.oldest, complete: k.complete, thread: thread)
+        days = [:]
+        early = []
+        unreadId = nil
+        var day: Int64 = 0
+        for item in built {
+            switch item {
+            case .day(let ms): day = ms
+            case .unread: unreadId = item.id
+            case .message(let row): if early.count < 10 { early.insert(row.id) }
+            default: break
+            }
+            days[item.id] = day
+        }
+        newest = built.last?.row.map { Newest(id: $0.parts.last?.id ?? $0.id, outgoing: $0.message.outgoing) }
+        return built
+    }
+
+    func day(_ id: String) -> Int64? { days[id].flatMap { $0 == 0 ? nil : $0 } }
+}
+
+/// Eine Nachricht im Verlauf mit Gesten: Menü, Wischen, Auswahl, Aufleuchten nach einem Sprung. Eigene Ansicht, damit ein Wechsel der
+/// Auswahl oder des Aufleuchtens nur die sichtbaren Zeilen neu zeichnet.
+struct TimelineRow<RowMenu: View>: View {
+    @Environment(AppModel.self) private var model
+    let row: ChatItem.Row
+    let chat: String
+    let extras: ChatExtras
+    let showsSenders: Bool
+    let width: CGFloat
+    let busy: Bool
+    let thread: String?
+    let actions: TimelineActions<RowMenu>
+
+    var body: some View {
+        let m = row.message
+        let can = model.openAbilities
+        let quoted = m.replyTo.flatMap(model.message)
+        VStack(spacing: 0) {
+            // Eigener Schlüssel im Chat: in einer anonymen Gruppe das Pseudonym (AppModel+Groups.chatSelfKey).
+            MessageRow(row: row, quoted: quoted, myKey: model.chatSelfKey(chat),
+                       sender: row.showSender ? model.senderName(m) : nil,
+                       quotedSender: quoted.map(name),
+                       avatars: showsSenders, memberLinks: showsSenders, width: width, busy: busy,
+                       thread: thread == nil ? ChatsModel.shared.threads[m.id].flatMap { $0.replies > 0 ? $0 : nil } : nil,
+                       actions: bubbleActions(m)) {
+                if !extras.selecting { actions.menu(m) }
+            }
+            NetMessageAddons(message: m)
+            // Matrix-Gruppen: wer bis hier gelesen hat (Chats/ReadMarksViews.swift).
+            if chat.isNetChat { NetReadMarksRow(chat: chat, ids: row.ids) }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, row.first ? 6 : 1)
+        .padding(.bottom, 1)
+        .background { if extras.flashed == row.id { MeshTheme.chat.selection.transition(.opacity) } }
+        .swipeToReply(reply: extras.selecting || !can.canReply(m) || model.chatNotice(chat) != nil ? nil : { actions.reply(m) },
+                      edit: !extras.selecting && ChatPreferences.shared.swipeToEdit && can.canEdit(m) ? { actions.edit(m) } : nil)
+        // Auswahl mehrerer Nachrichten: Antippen schaltet um (Chats/MessageSelection.swift).
+        .messageSelection(m, parts: row.parts, extras: extras)
+        .transition(.opacity)
+    }
+
+    private func name(_ m: ChatMessage) -> String { m.outgoing ? String(localized: "Du") : model.senderName(m) }
+
+    private func bubbleActions(_ m: ChatMessage) -> MessageActions {
+        MessageActions(
+            vote: { choices in Task { await model.vote(m, choices: choices) } },
+            sender: actions.senderTap.map { tap in { tap(m) } },
+            react: { e in Task { await model.react(e, to: m) } },
+            details: { extras.reactions = m },
+            addReaction: { extras.picker = m },
+            forward: { extras.forwarding = .init(messages: row.parts.isEmpty ? [m] : row.parts) },
+            quote: m.replyTo.map { id in { actions.jump(id) } },
+            openThread: { extras.thread = .init(id: m.id) },
+            senderName: name)
+    }
+}
+
+// ---------------------------------------------------------------- Chips
+
+enum DayLabel {
     /// „Heute“, „Gestern“, Wochentag in dieser Woche, sonst das Datum (wie der Datums-Chip der App).
-    static func label(_ day: Date) -> String {
+    static func text(_ ms: Int64) -> String {
+        let day = Date(timeIntervalSince1970: Double(ms) / 1000)
         let calendar = Calendar.current
         if calendar.isDateInToday(day) { return String(localized: "Heute") }
         if calendar.isDateInYesterday(day) { return String(localized: "Gestern") }
@@ -60,15 +286,16 @@ enum TimelineItem: Identifiable {
 }
 
 struct DateChip: View {
-    let day: Date
+    let day: Int64
 
     var body: some View {
-        Text(TimelineItem.label(day))
+        let look = MeshTheme.chat
+        Text(DayLabel.text(day))
             .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(.regularMaterial))
+            .foregroundStyle(look.onDateChip)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(look.dateChip, in: Capsule())
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
             .accessibilityAddTraits(.isHeader)
@@ -79,59 +306,113 @@ struct UnreadSeparator: View {
     let count: Int
 
     var body: some View {
+        let look = MeshTheme.chat
         Text(count == 1 ? String(localized: "1 ungelesene Nachricht") : String(localized: "\(count) ungelesene Nachrichten"))
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity)
+            .foregroundStyle(look.tickRead)
+            .padding(.horizontal, 14)
             .padding(.vertical, 5)
-            .background(Color(.secondarySystemGroupedBackground).opacity(0.85))
-            .padding(.vertical, 6)
+            .background(look.dateChip, in: Capsule())
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
-// ---------------------------------------------------------------- Schwebendes Datum
-
-/// Oberste sichtbare Nachricht (Lage und Tag) – über alle Zeilen zusammengefasst.
-struct TopRowKey: PreferenceKey {
-    static let defaultValue: TopRow? = nil
-    static func reduce(value: inout TopRow?, nextValue: () -> TopRow?) {
-        guard let next = nextValue() else { return }
-        if let v = value, v.minY <= next.minY { return }
-        value = next
-    }
-}
-
-struct TopRow: Equatable {
-    let minY: CGFloat
-    let day: Date
-}
-
-extension View {
-    /// Meldet Lage und Tag einer Zeile im Verlauf (für das schwebende Datum); nur sichtbare Zeilen zählen.
-    func timelineRow(_ m: ChatMessage) -> some View {
-        background(GeometryReader { proxy in
-            let frame = proxy.frame(in: .named("timeline"))
-            Color.clear.preference(key: TopRowKey.self, value: frame.maxY > 0
-                ? TopRow(minY: frame.minY, day: Calendar.current.startOfDay(for: Date(timeIntervalSince1970: Double(m.receivedAt) / 1000)))
-                : nil)
-        })
-    }
-}
-
-/// Datum der obersten Nachricht, solange gescrollt wird (danach blendet es aus).
-struct FloatingDate: View {
-    let day: Date?
-    let visible: Bool
+/// Ganz oben, wenn alles geladen ist: wie weit die Verschlüsselung reicht.
+struct EncryptionNotice: View {
+    let chat: String
+    var tap: (() -> Void)?
 
     var body: some View {
-        if let day, visible {
-            Text(TimelineItem.label(day))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+        if chat.isNetChat {
+            let nets = NetworksModel.shared
+            let name = nets.open.map { NetText.networkName($0.network, bridge: nets.bridge($0.bridge)) } ?? String(localized: "das Netz")
+            SystemChip(text: String(localized: "Über \(name): Die MeshUp-Verschlüsselung reicht bis zu deiner Bridge. Tippe für Details."), icon: "point.3.connected.trianglepath.dotted")
+                .onTapGesture { tap?() }
+                .accessibilityAddTraits(tap == nil ? [] : .isButton)
+        } else {
+            SystemChip(text: String(localized: "Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt und gehen direkt von Gerät zu Gerät — es gibt keinen Server, der sie speichert oder mitliest."), icon: "lock")
+        }
+    }
+}
+
+/// „N Antworten“ unter der Wurzel eines Threads (ChatItems.ThreadHeader der App).
+struct ThreadHeader: View {
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(count == 1 ? String(localized: "1 Antwort") : String(localized: "\(count) Antworten"))
+                .font(.caption.bold())
+                .foregroundStyle(MeshTheme.chat.metaIn)
+                .fixedSize()
+                .accessibilityIdentifier("thread.replies")
+            Rectangle().fill(MeshTheme.chat.metaIn.opacity(0.3)).frame(height: 1)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+}
+
+// ---------------------------------------------------------------- Tippen
+
+/// Wer gerade tippt bzw. aufnimmt: eingehende Blase mit drei hüpfenden Punkten am Ende des Verlaufs.
+struct TypingRow: View {
+    @Environment(AppModel.self) private var model
+    let chat: String
+    let avatars: Bool
+
+    var body: some View {
+        if model.typing[chat] != nil {
+            TypingBubble()
+                .padding(.leading, avatars ? BubbleMetrics.gutter : 0)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(.regularMaterial))
                 .padding(.top, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .bottomLeading)))
+        }
+    }
+}
+
+struct TypingBubble: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let look = MeshTheme.chat
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2)
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { i in
+                    let lift = max(0, 1 - abs(t - 0.2 - Double(i) * 0.15) / 0.2)
+                    Circle().fill(look.metaIn).frame(width: 7, height: 7).opacity(0.45 + 0.55 * lift).offset(y: -4 * lift)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(look.bubbleIn, in: BubbleMetrics.shape(outgoing: false, first: true, last: true))
+        .accessibilityElement()
+        .accessibilityLabel("schreibt …")
+        .accessibilityIdentifier("chat.typing")
+    }
+}
+
+// ---------------------------------------------------------------- Schwebendes Datum, Pfeil
+
+/// Datum der obersten Nachricht, solange gescrollt wird (danach blendet es aus). Liest den Zustand selbst: Der Verlauf darunter zeichnet
+/// sich beim Scrollen nicht neu.
+struct FloatingDate: View {
+    let extras: ChatExtras
+
+    var body: some View {
+        if let day = extras.topDay, extras.scrolling, !extras.atBottom {
+            Text(DayLabel.text(day))
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .glassSurface(Capsule())
+                .padding(.top, 8)
                 .transition(.opacity)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -141,30 +422,42 @@ struct FloatingDate: View {
 
 /// Pfeil nach unten mit der Zahl neuer Nachrichten, solange man weiter oben liest.
 struct ScrollDownButton: View {
-    let count: Int
+    let extras: ChatExtras
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "chevron.down")
-                .font(.body.weight(.semibold))
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(.regularMaterial).shadow(radius: 2))
+        let count = extras.newBelow
+        ZStack {
+            if !extras.atBottom {
+                Button {
+                    action()
+                    extras.newBelow = 0
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glassSurface(Circle(), interactive: true)
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
                         Text("\(count)")
                             .font(.caption2.bold())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(.tint))
-                            .offset(x: 6, y: -6)
+                            .foregroundStyle(MeshTheme.chat.onUnreadBadge)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(MeshTheme.chat.unreadBadge, in: Capsule())
+                            .offset(x: 4, y: -6)
                     }
                 }
+                .accessibilityLabel(count > 0 ? String(localized: "Nach unten, \(count) neue") : String(localized: "Nach unten"))
+                .accessibilityIdentifier("chat.scrollDown")
+                .padding(12)
+                .transition(.scale.combined(with: .opacity))
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(count > 0 ? String(localized: "Nach unten, \(count) neue") : String(localized: "Nach unten"))
-        .accessibilityIdentifier("chat.scrollDown")
+        .animation(.snappy(duration: 0.2), value: extras.atBottom)
     }
 }
 
@@ -183,9 +476,13 @@ struct SwipeActions: ViewModifier {
             .background(alignment: offset > 0 ? .leading : .trailing) {
                 if abs(offset) > 12 {
                     Image(systemName: offset > 0 ? "arrowshape.turn.up.left.fill" : "pencil")
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(MeshTheme.chat.onDateChip)
+                        .frame(width: 32, height: 32)
+                        .background(MeshTheme.chat.dateChip, in: Circle())
                         .opacity(min(1, abs(offset) / 60))
-                        .padding(.horizontal, 8)
+                        .scaleEffect(fired ? 1.1 : 0.9)
+                        .padding(.horizontal, 10)
                 }
             }
             .simultaneousGesture(
@@ -196,7 +493,7 @@ struct SwipeActions: ViewModifier {
                         if dx > 0, reply != nil { offset = min(dx, 80) } else if dx < 0, edit != nil { offset = max(dx, -80) }
                         if abs(offset) >= 60 && !fired {
                             fired = true
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         }
                     }
                     .onEnded { _ in
@@ -222,23 +519,24 @@ struct ThreadSummaryRow: View {
     let open: () -> Void
 
     var body: some View {
+        let look = MeshTheme.chat
         Button(action: open) {
             HStack(spacing: 8) {
-                Image(systemName: "bubble.left.and.text.bubble.right").foregroundStyle(.tint)
+                Image(systemName: "bubble.left.and.text.bubble.right").foregroundStyle(look.tickRead)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(summary.replies == 1 ? String(localized: "1 Antwort") : String(localized: "\(summary.replies) Antworten"))
-                        .font(.caption.bold()).foregroundStyle(.tint)
+                        .font(.caption.bold()).foregroundStyle(look.tickRead)
                     if let last = summary.last {
                         Text("\(name(last)): \(ChatText.plain(last.summaryText))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 4)
                 if let last = summary.last { Text(MessageText.time(last.receivedAt)).font(.caption2).foregroundStyle(.secondary) }
-                if summary.unread > 0 { Circle().fill(.tint).frame(width: 8, height: 8) }
+                if summary.unread > 0 { Circle().fill(look.unreadBadge).frame(width: 8, height: 8) }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(look.dateChip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .frame(maxWidth: 320, alignment: .leading)
         }
         .buttonStyle(.plain)
@@ -261,7 +559,8 @@ struct CallBubble: View {
 
     var body: some View {
         let missed = call.status == .missed || call.status == .declined || call.status == .failed
-        let tone: Color = missed && !message.outgoing ? .red : .accentColor
+        let look = MeshTheme.chat
+        let tone = missed && !message.outgoing ? look.missed : look.tickRead
         HStack {
             if message.outgoing { Spacer(minLength: 48) }
             Button {
@@ -274,17 +573,17 @@ struct CallBubble: View {
                         .frame(width: 40, height: 40)
                         .background(Circle().fill(tone.opacity(0.16)))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(CallText.chat(message.text, outgoing: message.outgoing)?.dropFirst(2).description ?? "").font(.subheadline.weight(.medium))
+                        Text(CallText.chat(message.text, outgoing: message.outgoing)?.dropFirst(2).description ?? "").font(.subheadline.weight(.medium)).foregroundStyle(look.onBubble)
                         Text(call.durationSec > 0 ? CallText.duration(call.durationSec)
-                             : canCallBack ? String(localized: "Tippen zum Zurückrufen") : Date(timeIntervalSince1970: Double(message.sentAt) / 1000).formatted(date: .omitted, time: .shortened))
-                            .font(.caption).foregroundStyle(.secondary)
+                             : canCallBack ? String(localized: "Tippen zum Zurückrufen") : Date(timeIntervalSince1970: Double(message.receivedAt) / 1000).formatted(date: .omitted, time: .shortened))
+                            .font(.caption).foregroundStyle(look.metaIn)
                     }
                     Spacer(minLength: 8)
-                    if canCallBack { Image(systemName: call.video ? "video" : "phone").foregroundStyle(.tint) }
+                    if canCallBack { Image(systemName: call.video ? "video" : "phone").foregroundStyle(look.tickRead) }
                 }
                 .padding(8)
-                .frame(minWidth: 220)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemGroupedBackground)))
+                .frame(minWidth: 220, maxWidth: 300)
+                .background(look.bubble(outgoing: message.outgoing), in: BubbleMetrics.shape(outgoing: message.outgoing, first: true, last: true))
             }
             .buttonStyle(.plain)
             .accessibilityHint(canCallBack ? String(localized: "Zurückrufen") : "")

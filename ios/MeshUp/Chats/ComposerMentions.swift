@@ -116,9 +116,9 @@ struct MentionSuggestionList: View {
             } else {
                 Image(systemName: "person.3.fill")
                     .font(.system(size: 16))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(MeshTheme.onAccent)
                     .frame(width: 40, height: 40)
-                    .background(Circle().fill(Color.accentColor))
+                    .background(Circle().fill(MeshTheme.accent))
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(s.person.map(\.shown) ?? "@" + ComposerMentions.allLabel)

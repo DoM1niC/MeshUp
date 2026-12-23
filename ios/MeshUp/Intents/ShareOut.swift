@@ -81,13 +81,19 @@ enum ShareOut {
         return present(items)
     }
 
+    /// Was gerade zuoberst zu sehen ist.
+    @MainActor
+    static var topController: UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard var top = (scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.first?.windows.first)?.rootViewController else { return nil }
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        return top
+    }
+
     @MainActor
     @discardableResult
     static func present(_ items: [Any]) -> Bool {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.first?.windows.first,
-              var top = window.rootViewController else { return false }
-        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        guard let top = topController, let window = top.view.window else { return false }
         let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
         sheet.popoverPresentationController?.sourceView = window
         sheet.popoverPresentationController?.sourceRect = CGRect(x: window.bounds.midX, y: window.bounds.midY, width: 0, height: 0)

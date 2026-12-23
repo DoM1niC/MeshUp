@@ -13,6 +13,10 @@ struct ComposerField: UIViewRepresentable {
     var identifier = "chat.input"
     /// Erwähnungen in Gruppen (Chats/ComposerMentions.swift); nil = keine.
     var mentions: ComposerMentions?
+    /// Zum Einsetzen aus dem Emoji-Fach (Chats/ChatComposer.swift).
+    var handle: ComposerHandle?
+    /// Bild oder GIF aus Zwischenablage bzw. Tastatur (Daten, GIF); nil = nur Text.
+    var onImage: ((Data, Bool) -> Void)?
     /// Senden (Return bzw. ⌘+Return); nil = Return bricht immer um.
     var onSubmit: (() -> Void)?
 
@@ -22,6 +26,7 @@ struct ComposerField: UIViewRepresentable {
         let view = ComposerTextView()
         view.delegate = context.coordinator
         view.coordinator = context.coordinator
+        handle?.view = view
         view.font = UIFont.preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
         view.backgroundColor = .clear
@@ -208,6 +213,12 @@ struct ComposerField: UIViewRepresentable {
     }
 }
 
+/// Zugriff auf das Eingabefeld von außen, solange es zu sehen ist.
+@MainActor
+final class ComposerHandle {
+    weak var view: ComposerTextView?
+}
+
 /// Gedächtnis der Emoticons des Eingabefelds (für das Ersetzen beim Senden).
 @MainActor
 enum ComposerMemo {
@@ -238,9 +249,43 @@ final class ComposerTextView: UITextView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)), coordinator?.parent.onImage != nil, UIPasteboard.general.hasImages { return true }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
     override func paste(_ sender: Any?) {
+        let board = UIPasteboard.general
+        // Bild bzw. GIF (auch von einer Tastatur) geht gleich hinaus wie auf Android; mit Text dabei gewinnt der Text.
+        if let take = coordinator?.parent.onImage, !board.hasStrings {
+            if let gif = board.data(forPasteboardType: "com.compuserve.gif") { return take(gif, true) }
+            for type in ["public.jpeg", "public.png", "public.heic", "org.webmproject.webp"] {
+                if let data = board.data(forPasteboardType: type) { return take(data, false) }
+            }
+            if let data = board.image?.jpegData(compressionQuality: 0.95) { return take(data, false) }
+        }
         coordinator?.other = true
         super.paste(sender)
+    }
+
+    /// Aus dem Emoji-Fach: an der Schreibmarke einsetzen (ersetzt eine Auswahl).
+    func insert(_ s: String) {
+        let old = text as NSString
+        let r = NSRange(location: min(selectedRange.location, old.length), length: min(selectedRange.length, old.length - min(selectedRange.location, old.length)))
+        text = old.replacingCharacters(in: r, with: s)
+        selectedRange = NSRange(location: r.location + (s as NSString).length, length: 0)
+        coordinator?.textViewDidChange(self)
+    }
+
+    /// Rücktaste des Emoji-Fachs: ein ganzes Zeichen vor der Schreibmarke (bzw. die Auswahl).
+    func eraseBackward() {
+        let old = text as NSString
+        var r = selectedRange
+        guard r.location + r.length <= old.length, r.location > 0 || r.length > 0 else { return }
+        if r.length == 0 { r = old.rangeOfComposedCharacterSequence(at: r.location - 1) }
+        text = old.replacingCharacters(in: r, with: "")
+        selectedRange = NSRange(location: r.location, length: 0)
+        coordinator?.textViewDidChange(self)
     }
 
     override var keyCommands: [UIKeyCommand]? {

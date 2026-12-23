@@ -28,14 +28,33 @@ final class AppModel {
     private(set) var chats: [ChatSummary] = []
     private(set) var status = ConnectionStatus()
     private(set) var nodes: [String] = []
-    private(set) var typing = Set<String>()
+    /// Schalter „Mesh-Nodes“ aus: die Liste, die beim Einschalten wiederkommt (sonst nil).
+    private(set) var pausedNodes: [String]? = AppGroup.defaults.stringArray(forKey: "nodes.paused")
+    /// Wer gerade tippt bzw. aufnimmt, je Chat (nur Chats, in denen es jemand tut).
+    private(set) var typing: [String: [Messenger.Typist]] = [:]
 
-    /// Offener Chat und sein Verlauf.
+    /// Offener Chat und sein Verlauf: die neuesten Nachrichten, älteste zuerst; beim Hochscrollen kommen ältere dazu (AppModel+History).
     private(set) var openChat: String?
     private(set) var messages: [ChatMessage] = []
+    /// Es gibt noch ältere, die nicht geladen sind.
+    private(set) var hasOlder = false
+    /// Zitierte Nachrichten, die älter sind als das Geladene, je ID.
+    private(set) var quoted: [String: ChatMessage] = [:]
+    /// Beim Öffnen Ungelesenes der Haupt-Timeline (Trenner).
+    private(set) var openUnread: (count: Int, oldest: String)?
+    /// Zählt hoch, wenn sich am Verlauf etwas geändert hat (Chats/ChatTimeline.swift baut ihn nur dann neu).
+    private(set) var historyVersion = 0
+    /// So viele Nachrichten sind geladen (höchstens).
+    @ObservationIgnored private var window = AppModel.page
+    /// Zählt die Öffnungen: Ein spätes Schließen des vorigen Bildschirms trifft nicht den neuen (close).
+    @ObservationIgnored private var opening = 0
+    /// Nachrichten je Stück (PAGE der App).
+    static let page = 150
     private(set) var openContact: Contact?
     private(set) var openSettings = ChatSettings()
     private(set) var openScheduled: [ScheduledMessage] = []
+    /// Was im offenen Chat geht (Anhänge, Reaktionen, Umfragen … – Chats/ChatAbilities.swift im Kern).
+    private(set) var openAbilities = ChatAbilities()
 
     /// Kontaktkarte aus einem Link (meshup://add?…) – wartet auf Bestätigung.
     var incomingCard: ContactCard?
@@ -58,6 +77,10 @@ final class AppModel {
     /// Lesbar für die Erweiterungen (ProfileModel, StatusModel, Media/AppModel+Media.swift).
     private(set) var messenger: Messenger?
     private var eventTask: Task<Void, Never>?
+    /// Gemeldete Änderungen, noch nicht geladen: einzelne Chats bzw. alles.
+    @ObservationIgnored private var dirtyChats = Set<String>()
+    @ObservationIgnored private var dirtyAll = false
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
     private let secrets = AppGroup.secretStore()
     private let defaults = UserDefaults.standard
     /// Mit den Erweiterungen geteilt: eigene Nodes (die Notification Service Extension holt dort ab).
@@ -158,6 +181,8 @@ final class AppModel {
         guard let m = messenger else { return }
         eventTask?.cancel()
         eventTask = nil
+        refreshTask?.cancel()
+        refreshTask = nil
         await m.stop()
         messenger = nil
     }
@@ -175,6 +200,8 @@ final class AppModel {
         nodes = await m.nodes
         // Hauptgerät übertragen und übernehmen braucht Schlüsselbund und Gerätenamen (Account/HandoverModel.swift).
         await m.setHandoverSecrets(secrets, deviceName: MoveModel.deviceName)
+        // Vom Hintergrundabruf bzw. einem Anruf geweckt oder noch unter der App-Sperre: niemand sieht hin.
+        if locked || UIApplication.shared.applicationState == .background { await m.startUnseen() }
         await m.start()
         phase = .ready
         // Konto umziehen (Account/MoveModel.swift): Ablauf fürs alte Handy, „Konto umgezogen“ nach dem Übernehmen.
@@ -202,29 +229,47 @@ final class AppModel {
     private func handle(_ event: MessengerEvent) async {
         switch event {
         case .changed(let chat):
-            await refreshChats()
-            if chat == nil || chat == openChat { await refreshOpenChat() }
-            await ProfileModel.shared.refresh()
-            await StatusModel.shared.refresh()
-            await AccountModel.shared.refresh()
-            await FeedModel.shared.changed(chat)
-            await CommunityModel.shared.changed(chat)
-            await ChatsModel.shared.changed(chat)
-            await PairModel.shared.changed()
-            await HandoverModel.shared.changed()
+            if let chat { dirtyChats.insert(chat) } else { dirtyAll = true }
+            refreshChanged()
         case .connectivity(let s):
             status = s
         case .incoming(let chat, let messageId, let sender, let preview):
             await notify(chat: chat, messageId: messageId, sender: sender, preview: preview)
-        case .typing(let chat, let isTyping):
-            if isTyping { typing.insert(chat) } else { typing.remove(chat) }
-            if isTyping {
-                Task {
-                    try? await Task.sleep(nanoseconds: 6_000_000_000)
-                    if let m = messenger, await !m.isTyping(chat) { typing.remove(chat) }
-                }
-            }
+        case .typing(let chat, _):
+            // Der Kern meldet auch das Ende von selbst.
+            let list = await messenger?.typists(chat) ?? []
+            typing[chat] = list.isEmpty ? nil : list
         }
+    }
+
+    /// Lädt nach, was sich geändert hat – das Erste sofort, was währenddessen und kurz danach kommt, gebündelt: Beim Abholen des Postfachs
+    /// oder beim Nachholen einer Gruppe meldet der Kern viele Änderungen hintereinander.
+    private func refreshChanged() {
+        guard refreshTask == nil else { return }
+        refreshTask = Task {
+            while !Task.isCancelled, dirtyAll || !dirtyChats.isEmpty {
+                let chats: Set<String>? = dirtyAll ? nil : dirtyChats
+                dirtyAll = false
+                dirtyChats = []
+                await reload(chats)
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+            if !Task.isCancelled { refreshTask = nil }
+        }
+    }
+
+    /// [chats]: nur diese haben sich geändert; nil = alles.
+    private func reload(_ chats: Set<String>?) async {
+        await refreshChats()
+        if let open = openChat, chats?.contains(open) ?? true { await refreshOpenChat() }
+        await ProfileModel.shared.refresh()
+        await StatusModel.shared.refresh()
+        await AccountModel.shared.refresh()
+        await FeedModel.shared.changed(chats)
+        await CommunityModel.shared.changed(chats)
+        await ChatsModel.shared.changed(chats)
+        await PairModel.shared.changed()
+        await HandoverModel.shared.changed()
     }
 
     func refresh() async {
@@ -244,15 +289,34 @@ final class AppModel {
 
     private func refreshChats() async {
         guard let m = messenger else { return }
-        chats = await m.chats()
+        let list = await m.chats()
+        if list != chats { chats = list }
     }
 
     private func refreshOpenChat() async {
         guard let m = messenger, let chat = openChat else { return }
-        messages = await m.messages(chat: chat)
-        openContact = await m.contact(chat)
-        openSettings = await m.chatSettings(chat)
-        openScheduled = await m.scheduled(chat: chat)
+        let limit = window
+        let list = await m.messages(chat: chat, limit: limit)
+        let known = Set(list.lazy.map(\.id))
+        let missing = Set(list.lazy.compactMap(\.replyTo)).subtracting(known)
+        let older = missing.isEmpty ? [] : await m.messages(chat: chat, ids: Array(missing))
+        let contact = await m.contact(chat)
+        let settings = await m.chatSettings(chat)
+        let scheduled = await m.scheduled(chat: chat)
+        let abilities = await m.abilities(chat)
+        // Inzwischen anderer Chat bzw. mehr geladen: Dann ist das hier veraltet, der andere Aufruf bringt den richtigen Stand.
+        guard chat == openChat, limit == window else { return }
+        let quotes = Dictionary(older.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        if list != messages || quotes != quoted {
+            messages = list
+            quoted = quotes
+            historyVersion += 1
+        }
+        if hasOlder != (list.count >= limit) { hasOlder = list.count >= limit }
+        if contact != openContact { openContact = contact }
+        if settings != openSettings { openSettings = settings }
+        if scheduled != openScheduled { openScheduled = scheduled }
+        if abilities != openAbilities { openAbilities = abilities }
         await refreshOpenGroup()
     }
 
@@ -314,22 +378,37 @@ final class AppModel {
         await NotificationContent.add(UNNotificationRequest(identifier: NotificationKeys.message(chat: chat, id: messageId), content: final, trigger: nil))
     }
 
-    /// Direktantwort aus der Benachrichtigung.
-    func reply(_ text: String, to chat: String) async {
+    /// Direktantwort aus der Benachrichtigung zur Nachricht [messageId]: im Thread, wenn sie in einem steht.
+    func reply(_ text: String, to chat: String, about messageId: String?) async {
         if messenger == nil { await load() }
-        _ = try? await messenger?.sendText(text, to: chat)
+        let thread = await thread(of: messageId, in: chat)
+        _ = try? await messenger?.send(OutgoingMessage(text: text, thread: thread), to: chat)
         await messenger?.markRead(chat: chat)
+        if let thread { await messenger?.markThreadRead(chat: chat, root: thread) }
         NotificationCleanup.remove(chat: chat)
         _ = await messenger?.depositNow(beforeSleep: UIApplication.shared.applicationState != .active)
     }
 
     /// „Als gelesen markieren“ aus der Benachrichtigung: gelesen, Lesebestätigung gleich los (bzw. ins Postfach), Benachrichtigungen
     /// des Chats weg.
-    func markReadFromNotification(_ chat: String) async {
+    func markReadFromNotification(_ chat: String, about messageId: String?) async {
         if messenger == nil { await load() }
         await messenger?.markRead(chat: chat)
+        if let thread = await thread(of: messageId, in: chat) { await messenger?.markThreadRead(chat: chat, root: thread) }
         NotificationCleanup.remove(chat: chat)
         _ = await messenger?.depositNow(beforeSleep: UIApplication.shared.applicationState != .active)
+    }
+
+    /// Wurzel des Threads, in dem die Nachricht [messageId] steht; nil = im Hauptchat.
+    private func thread(of messageId: String?, in chat: String) async -> String? {
+        guard let messageId, let m = await messenger?.messages(chat: chat, ids: [messageId]).first, m.thread != m.id else { return nil }
+        return m.thread
+    }
+
+    /// Benachrichtigung zur Nachricht [messageId] angetippt: ihr Chat, bei einer Antwort im Thread gleich dieser.
+    func openFromNotification(_ chat: String, about messageId: String?) async {
+        if let root = await thread(of: messageId, in: chat) { ChatJump.shared.threads[chat] = root }
+        pendingChat = chat
     }
 
     func fetchNow() async {
@@ -340,12 +419,13 @@ final class AppModel {
     func backgroundRefresh() async {
         if phase == .loading { await load() }
         guard let m = messenger else { return }
-        await m.didWake()
+        await m.reconnect()
         try? await Task.sleep(nanoseconds: 3_000_000_000)
         await m.fetchMailboxes()
         await m.sendDueScheduled()
         try? await Task.sleep(nanoseconds: 10_000_000_000)
-        _ = await m.willSleep()
+        // Inzwischen geöffnet: dann ist die App wach und bleibt es.
+        if UIApplication.shared.applicationState != .active { _ = await m.willSleep() }
     }
 
     // ---------------------------------------------------------------- Lebenszyklus
@@ -367,7 +447,8 @@ final class AppModel {
                     if !Task.isCancelled { AppGroup.setAppActive(true) }
                 }
             }
-            await m.didWake()
+            // Unter der App-Sperre nur verbinden: gelesen und online erst nach dem Entsperren (unlock).
+            if locked { await m.reconnect() } else { await m.didWake() }
             await m.fetchMailboxes()
             await refresh()
             // Fälliges automatisches Backup nachholen (Account/AutoBackup.swift).
@@ -384,28 +465,108 @@ final class AppModel {
 
     // ---------------------------------------------------------------- App-Sperre
 
-    /// Entsperren mit Face ID/Touch ID bzw. Gerätecode; ohne eingerichtete Sperre am Gerät bleibt die App offen.
+    /// Entsperren mit Face ID/Touch ID bzw. Gerätecode. Hat das Gerät keine Sperre mehr, gibt es nichts zu prüfen: Die App-Sperre geht aus
+    /// (sichtbar in den Einstellungen), statt nur so zu tun.
+    /// App-Sperre einschalten: erst, wenn man sich einmal ausgewiesen hat – sonst sperrt man sich womöglich selbst aus. false =
+    /// das iPhone hat keinen Code, die Sperre wäre wirkungslos (PrivacyScreen der App).
+    func enableAppLock() async -> Bool {
+        #if targetEnvironment(simulator)
+        // Der Simulator hat keinen Gerätecode (UI-Tests).
+        appLock = true
+        return true
+        #else
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return false }
+        if (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "App-Sperre einschalten"))) == true { appLock = true }
+        return true
+        #endif
+    }
+
     func unlock() async {
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
-            locked = false
+            // Nur, wenn wirklich kein Code eingerichtet ist – nicht bei einem vorübergehenden Fehler.
+            guard error?.code == LAError.passcodeNotSet.rawValue else { return }
+            appLock = false
+            await opened()
             return
         }
         let ok = (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "MeshUp entsperren"))) ?? false
-        if ok { locked = false }
+        if ok { await opened() }
+    }
+
+    /// Entsperrt: Jetzt sieht jemand hin – online, und der offene Chat gilt als gelesen.
+    private func opened() async {
+        locked = false
+        if UIApplication.shared.applicationState != .background { await messenger?.didWake() }
     }
 
     // ---------------------------------------------------------------- Chats
 
-    func open(chat: String?) async {
+    /// Öffnet einen Chat; der Rückgabewert gehört zu [close].
+    @discardableResult
+    func open(chat: String) async -> Int {
+        opening += 1
+        let token = opening
+        if openChat != chat { forgetOpenChat() }
         openChat = chat
-        messages = []
-        openContact = nil
+        // Vor setOpenChat: das liest die Ungelesenen.
+        let unread = await messenger?.unreadInMain(chat: chat)
+        guard token == opening else { return token }
+        openUnread = unread
         await messenger?.setOpenChat(chat)
+        guard token == opening else { return token }
         await refreshOpenChat()
+        guard token == opening else { return token }
         await ChatsModel.shared.open(chat)
+        return token
     }
+
+    /// Schließt den Chat aus [open] – nur, wenn seither kein Chat (auch nicht derselbe noch einmal) geöffnet wurde.
+    func close(_ token: Int) async {
+        guard token == opening, openChat != nil else { return }
+        openChat = nil
+        forgetOpenChat()
+        await messenger?.setOpenChat(nil)
+        await ChatsModel.shared.open(nil)
+    }
+
+    private func forgetOpenChat() {
+        messages = []
+        quoted = [:]
+        openUnread = nil
+        openContact = nil
+        openSettings = ChatSettings()
+        openScheduled = []
+        openAbilities = ChatAbilities()
+        hasOlder = false
+        window = Self.page
+        historyVersion += 1
+        groups.reset()
+    }
+
+    // ---------------------------------------------------------------- Verlauf in Stücken
+
+    /// Nächstes Stück älterer Nachrichten; false = alles Lokale ist geladen.
+    func loadOlder() async -> Bool {
+        guard hasOlder else { return false }
+        window += Self.page
+        await refreshOpenChat()
+        return true
+    }
+
+    /// Lädt so weit zurück, dass [id] mit etwas Verlauf darüber dabei ist; false = gibt es im offenen Chat nicht (mehr).
+    func ensureLoaded(_ id: String) async -> Bool {
+        if messages.contains(where: { $0.id == id }) { return true }
+        guard let m = messenger, let chat = openChat, let position = await m.position(of: id, chat: chat), chat == openChat else { return false }
+        window = max(window, position + Self.page / 2)
+        await refreshOpenChat()
+        return messages.contains { $0.id == id }
+    }
+
+    /// Nachricht des offenen Chats – auch eine zitierte, die älter ist als das Geladene.
+    func message(_ id: String) -> ChatMessage? { messages.last { $0.id == id } ?? quoted[id] }
 
     /// Senden mit Antwort bzw. Thread; enthält der Text einen Link, holt die App vorher eine Vorschau (wie die Android-App: vom
     /// Absender erzeugt, höchstens ein paar Sekunden).
@@ -422,22 +583,7 @@ final class AppModel {
         _ = try? await m.send(draft, to: chat)
     }
 
-    /// Foto senden wie die App: längste Seite höchstens 1600 px, JPEG, höchstens 350 KiB (MediaFiles.MAX_IMAGE_BYTES).
-    func sendPhoto(_ data: Data, caption: String) async {
-        guard let m = messenger, let chat = openChat, let encoded = await Task.detached(operation: { PhotoEncoder.encode(data) }).value else { return }
-        var draft = OutgoingMessage(text: caption)
-        draft.image = encoded.jpeg
-        draft.imageWidth = encoded.width
-        draft.imageHeight = encoded.height
-        _ = try? await m.send(draft, to: chat)
-    }
-
     func imageData(_ message: ChatMessage) async -> Data? { await messenger?.image(of: message) }
-
-    func sendPoll(question: String, options: [String], multiple: Bool) async {
-        guard let m = messenger, let chat = openChat else { return }
-        _ = try? await m.send(OutgoingMessage(text: question, poll: PollInfo(options: options, multiple: multiple)), to: chat)
-    }
 
     func react(_ emoji: String, to message: ChatMessage) async {
         let mine = message.reactions[chatSelfKey(message.chat)]?.emoji
@@ -445,11 +591,13 @@ final class AppModel {
     }
 
     func edit(_ message: ChatMessage, text: String, mentions: [Mention] = []) async {
-        try? await messenger?.edit(message.id, in: message.chat, text: text, mentions: mentions)
+        do {
+            try await messenger?.edit(message.id, in: message.chat, text: text, mentions: mentions)
+        } catch is EditTooLate {
+            MediaModel.shared.error = message.chat.isNetChat ? String(localized: "Nicht geändert – die Frist zum Bearbeiten ist abgelaufen.")
+                : String(localized: "Nicht geändert – Bearbeiten geht nur 15 Minuten lang")
+        } catch {}
     }
-    func deleteForAll(_ message: ChatMessage) async { try? await messenger?.deleteForAll([message.id], in: message.chat) }
-    func deleteForMe(_ message: ChatMessage) async { await messenger?.deleteForMe([message.id], in: message.chat) }
-    func forward(_ message: ChatMessage, to chats: [String]) async { try? await messenger?.forward(message.id, from: message.chat, to: chats) }
     func vote(_ message: ChatMessage, choices: [Int]) async { try? await messenger?.vote(choices, poll: message.id, in: message.chat) }
     func closePoll(_ message: ChatMessage) async { try? await messenger?.closePoll(message.id, in: message.chat) }
 
@@ -467,14 +615,6 @@ final class AppModel {
         await refresh()
     }
 
-    func saveDraft(_ text: String, chat: String) async { await messenger?.saveDraft(text, chat: chat) }
-
-    func schedule(_ text: String, at date: Date) async {
-        guard let chat = openChat else { return }
-        await messenger?.schedule(text, to: chat, at: Int64(date.timeIntervalSince1970 * 1000))
-        await refreshOpenChat()
-    }
-
     func cancelScheduled(_ id: String) async {
         await messenger?.cancelScheduled(id)
         await refreshOpenChat()
@@ -490,7 +630,19 @@ final class AppModel {
         return chats.first { $0.contact.key == key }?.contact.displayName ?? String(key.prefix(8))
     }
 
-    func isOnline(_ key: String) -> Bool { status.linked.contains(key) }
+    /// Zeile im Kopf der offenen Gruppe („Anna, Bea nehmen Sprachnachrichten auf …“) bzw. im Einzelchat; Aufnehmen vor Tippen. nil = niemand.
+    func typingText(_ chat: String) -> String? {
+        guard let list = typing[chat], !list.isEmpty else { return nil }
+        let recorders = list.filter(\.recording)
+        guard openGroup(chat) != nil || NetworksModel.shared.showsSenders(chat) else {
+            return recorders.isEmpty ? String(localized: "schreibt …") : String(localized: "nimmt Sprachnachricht auf …")
+        }
+        let names = (recorders.isEmpty ? list : recorders).map { groups.names[$0.key] ?? String(localized: "Jemand") }.joined(separator: ", ")
+        if recorders.isEmpty { return String(localized: "\(names) schreibt …") }
+        return recorders.count == 1 ? String(localized: "\(names) nimmt eine Sprachnachricht auf …") : String(localized: "\(names) nehmen Sprachnachrichten auf …")
+    }
+
+    func isOnline(_ key: String) -> Bool { status.online.contains(key) }
 
     // ---------------------------------------------------------------- Kontakte
 
@@ -525,6 +677,11 @@ final class AppModel {
         await refresh()
     }
 
+    func unblock(_ key: String) async {
+        await messenger?.setBlocked(key, false)
+        await refresh()
+    }
+
     func markVerified(_ key: String) async {
         await messenger?.markVerified(key)
         await refresh()
@@ -547,6 +704,15 @@ final class AppModel {
         await messenger?.setNodes(clean)
         nodes = clean
         await refresh()
+    }
+
+    /// Verbindung über das Internet ganz aus bzw. wieder an (settings_mesh_nodes der App) – die Liste bleibt gemerkt.
+    func setNodesEnabled(_ on: Bool) async {
+        guard on == (pausedNodes != nil) else { return }
+        let list = pausedNodes ?? nodes
+        pausedNodes = on ? nil : list
+        if on { shared.removeObject(forKey: "nodes.paused") } else { shared.set(list, forKey: "nodes.paused") }
+        await setNodes(on ? list : [])
     }
 }
 

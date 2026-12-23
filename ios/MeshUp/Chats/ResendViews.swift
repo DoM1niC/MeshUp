@@ -30,7 +30,7 @@ struct FailedMarker: View {
             .alert(Self.title(failed.count), isPresented: $asking) {
                 Button("Erneut senden") { Task { await Self.resend(failed) } }
                 Button("Löschen", role: .destructive) {
-                    Task { for m in failed { await AppModel.shared.deleteForMe(m) } }
+                    Task { await AppModel.shared.deleteForMe(failed) }
                 }
                 Button("Abbrechen", role: .cancel) {}
             } message: {

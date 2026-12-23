@@ -11,6 +11,7 @@ struct MessageInfoView: View {
     @Environment(\.dismiss) private var dismiss
     let message: ChatMessage
     @State private var info: MessageInfo?
+    @State private var net: NetReceiptInfo?
 
     private var extraLabel: (single: LocalizedStringKey, group: LocalizedStringKey)? {
         if message.media?.viewOnce != nil { return ("Geöffnet", "Geöffnet von") }
@@ -22,12 +23,14 @@ struct MessageInfoView: View {
         NavigationStack {
             List {
                 Section {
-                    MessageRow(message: message, quoted: nil, myKey: model.myKey) { _ in }
+                    MessageRow(preview: message, myKey: model.myKey)
                         .allowsHitTesting(false)
                         .padding(.vertical, 8)
                         .listRowBackground(ChatWallpaperView(chat: message.chat))
                 }
-                if let info {
+                if let net {
+                    NetReceiptSections(message: message, info: net)
+                } else if let info {
                     if info.group { groupSections(info) } else if let e = info.entries.first { singleSection(e, waiting: info.waitingForPrimary.contains(e.peer)) }
                 } else {
                     ProgressView()
@@ -36,7 +39,10 @@ struct MessageInfoView: View {
             .navigationTitle("Nachrichteninfo")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
-            .task(id: message.status) { info = await ChatsModel.shared.info(message) }
+            .task(id: message.status) {
+                net = await ChatsModel.shared.netReceiptInfo(message)
+                if net == nil { info = await ChatsModel.shared.info(message) }
+            }
         }
     }
 
@@ -173,13 +179,19 @@ struct StarredMessagesView: View {
     var jump: ((ChatMessage) -> Void)?
     @State private var messages: [ChatMessage] = []
     @State private var loaded = false
+    @State private var clearing = false
 
     var body: some View {
         List {
             ForEach(messages) { m in
                 Button {
-                    if let jump { jump(m) } else { model.pendingChat = m.chat }
-                    dismiss()
+                    if let jump {
+                        jump(m)
+                        dismiss()
+                    } else {
+                        ChatJump.shared.pending[m.chat] = m.id
+                        ChatJump.open(m.chat) { dismiss() }
+                    }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
@@ -213,6 +225,26 @@ struct StarredMessagesView: View {
         }
         .navigationTitle("Markierte Nachrichten")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !messages.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Alle Markierungen entfernen", systemImage: "star.slash", role: .destructive) { clearing = true }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                        .accessibilityLabel("Mehr")
+                        .accessibilityIdentifier("starred.menu")
+                }
+            }
+        }
+        .confirmationDialog("Alle Markierungen entfernen?", isPresented: $clearing, titleVisibility: .visible) {
+            Button("Alle Markierungen entfernen", role: .destructive) {
+                let all = messages
+                messages = []
+                Task { await ChatsModel.shared.clearStars(all) }
+            }
+        } message: {
+            Text("Die Nachrichten selbst bleiben erhalten.")
+        }
         .task {
             messages = await ChatsModel.shared.starredMessages(chat: chat)
             loaded = true
@@ -220,45 +252,6 @@ struct StarredMessagesView: View {
     }
 }
 
-
-/// Weitere Emojis für eine Reaktion (über die sechs schnellen hinaus).
-struct ReactionPicker: View {
-    @Environment(\.dismiss) private var dismiss
-    let pick: (String) -> Void
-    @State private var text = ""
-    private static let emojis = ["👍", "❤️", "😂", "😮", "😢", "🙏", "👏", "🔥", "🎉", "😍", "🤔", "😅", "😊", "🙌", "💯", "😎", "🤣", "😘",
-                                 "👎", "😡", "😱", "🥳", "🤝", "💪", "✅", "❌", "👀", "🙈", "🤗", "😴", "🤯", "🥺", "😬", "🤷", "💔", "⭐"]
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 14) {
-                    ForEach(Self.emojis, id: \.self) { e in
-                        Button(e) {
-                            pick(e)
-                            dismiss()
-                        }
-                        .font(.largeTitle)
-                    }
-                }
-                .padding()
-                TextField("Anderes Emoji", text: $text)
-                    .textFieldStyle(.roundedBorder)
-                    .padding(.horizontal)
-                    .onSubmit {
-                        let e = text.trimmingCharacters(in: .whitespaces)
-                        guard EmojiOnly.count(e, max: 1) == 1 else { return }
-                        pick(e)
-                        dismiss()
-                    }
-            }
-            .navigationTitle("Reagieren")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
-        }
-        .presentationDetents([.medium])
-    }
-}
 
 // ---------------------------------------------------------------- Threads
 
@@ -269,6 +262,8 @@ struct ThreadsListView: View {
     let chat: String
     let open: (String) -> Void
     @State private var threads: [ThreadSummary] = []
+    /// Wurzeln je ID, auch aus dem noch nicht geladenen Verlauf.
+    @State private var roots: [String: ChatMessage] = [:]
     @State private var mine = false
 
     var body: some View {
@@ -286,7 +281,7 @@ struct ThreadsListView: View {
                         dismiss()
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            if let root = model.messages.first(where: { $0.id == t.root }) {
+                            if let root = roots[t.root] {
                                 Text(ChatText.plain(root.summaryText)).font(.subheadline.bold()).lineLimit(2)
                             } else {
                                 Text("Ursprüngliche Nachricht nicht verfügbar").font(.subheadline).italic().foregroundStyle(.secondary)
@@ -306,7 +301,12 @@ struct ThreadsListView: View {
             .navigationTitle("Threads")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
-            .task { threads = await ChatsModel.shared.allThreads(chat) }
+            .task {
+                let all = await ChatsModel.shared.allThreads(chat)
+                let found = await model.messenger?.messages(chat: chat, ids: all.map(\.root)) ?? []
+                roots = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                threads = all
+            }
         }
     }
 
@@ -315,46 +315,87 @@ struct ThreadsListView: View {
 
 // ---------------------------------------------------------------- Suche im Chat
 
-/// Suche im offenen Chat mit Treffer-Navigation (▲▼, „3 von 12“); Treffer sind in den Blasen hervorgehoben.
+/// Suche im offenen Chat mit Treffer-Navigation (▲▼, „3 von 12“) über den ganzen Verlauf, auch den noch nicht geladenen; Treffer sind in
+/// den Blasen hervorgehoben.
 struct ChatSearchBar: View {
-    @Binding var query: String
-    let hits: [String]
-    @Binding var index: Int
-    let jump: (String) -> Void
-    let close: () -> Void
+    @Environment(AppModel.self) private var model
+    let chat: String
+    var thread: String?
+    @Bindable var extras: ChatExtras
     @FocusState private var focused: Bool
 
+    private struct Key: Equatable {
+        let query: String
+        let version: Int
+    }
+
     var body: some View {
+        let hits = extras.hits
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Im Chat suchen", text: $query)
-                .focused($focused)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .onSubmit { step(-1) }
-                .accessibilityIdentifier("chat.search")
-            if !query.isEmpty {
-                Text(hits.isEmpty ? String(localized: "Keine Treffer") : String(localized: "\(index + 1) von \(hits.count)"))
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Im Chat suchen", text: $extras.query)
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .onSubmit { step(-1) }
+                    .accessibilityIdentifier("chat.search")
+                if !extras.query.isEmpty {
+                    Text(hits.isEmpty ? String(localized: "Keine Treffer") : String(localized: "\(min(extras.hitIndex, hits.count - 1) + 1) von \(hits.count)"))
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+                }
             }
-            Button { step(-1) } label: { Image(systemName: "chevron.up") }.disabled(hits.isEmpty).accessibilityLabel("Vorheriger Treffer")
-            Button { step(1) } label: { Image(systemName: "chevron.down") }.disabled(hits.isEmpty).accessibilityLabel("Nächster Treffer")
-            Button("Fertig", action: close)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .glassSurface(Capsule())
+            HStack(spacing: 0) {
+                Button { step(-1) } label: { Image(systemName: "chevron.up").frame(width: 40, height: 44).contentShape(Rectangle()) }
+                    .disabled(hits.isEmpty).accessibilityLabel("Vorheriger Treffer")
+                Button { step(1) } label: { Image(systemName: "chevron.down").frame(width: 40, height: 44).contentShape(Rectangle()) }
+                    .disabled(hits.isEmpty).accessibilityLabel("Nächster Treffer")
+            }
+            .glassSurface(Capsule(), interactive: true)
+            Button(action: close) { Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Circle()) }
+                .glassSurface(Circle(), interactive: true)
+                .accessibilityLabel("Fertig")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .buttonStyle(.plain)
+        .fontWeight(.medium)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
         .onAppear { focused = true }
-        .onChange(of: hits) { _, h in
-            index = max(0, h.count - 1)
-            if let last = h.last { jump(last) }
+        .task(id: Key(query: extras.query, version: model.historyVersion)) { await search() }
+    }
+
+    private func search() async {
+        let q = extras.query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { extras.hits = []; return }
+        try? await Task.sleep(for: .milliseconds(200))
+        guard !Task.isCancelled, let m = model.messenger else { return }
+        let hits = Array(await m.searchIds(q, chat: chat, thread: thread).reversed())
+        guard !Task.isCancelled, hits != extras.hits else { return }
+        // Neue Nachricht im Chat: beim gezeigten Treffer bleiben, sonst zum neuesten.
+        let shown = extras.hits.indices.contains(extras.hitIndex) ? extras.hits[extras.hitIndex] : nil
+        extras.hits = hits
+        if let shown, let i = hits.firstIndex(of: shown) {
+            extras.hitIndex = i
+        } else {
+            extras.hitIndex = max(0, hits.count - 1)
+            if let last = hits.last { extras.jump = last }
         }
+    }
+
+    private func close() {
+        extras.searching = false
+        extras.query = ""
+        extras.hits = []
     }
 
     /// Treffer sind älteste zuerst; ▲ geht zu älteren.
     private func step(_ d: Int) {
-        guard !hits.isEmpty else { return }
-        index = (index + d + hits.count) % hits.count
-        jump(hits[index])
+        let n = extras.hits.count
+        guard n > 0 else { return }
+        extras.hitIndex = (extras.hitIndex + d + n) % n
+        extras.jump = extras.hits[extras.hitIndex]
     }
 }
