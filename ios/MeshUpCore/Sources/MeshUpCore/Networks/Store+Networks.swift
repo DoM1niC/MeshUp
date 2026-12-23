@@ -390,7 +390,9 @@ extension Store {
                                             [.text(c.id)]))?.first?.int("n") ?? 0)
             var contact = Contact(key: c.id, name: c.title, saved: true, createdAt: c.createdAt)
             contact.blocked = c.blocked
-            out.append(ChatSummary(contact: contact, last: last, unread: unread, settings: settings[c.id] ?? ChatSettings()))
+            var summary = ChatSummary(contact: contact, last: last, unread: unread, settings: settings[c.id] ?? ChatSettings())
+            if !c.isDirect, let last, !last.outgoing, last.kind != .system { summary.netSender = last.sender.flatMap(netGhost)?.name }
+            out.append(summary)
         }
         return out
     }

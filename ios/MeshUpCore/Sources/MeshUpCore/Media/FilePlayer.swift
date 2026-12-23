@@ -20,16 +20,18 @@ public final class FilePlayer {
     }
 
     @ObservationIgnored public let player = AVPlayer()
-    public private(set) var problem: Problem?
+    public private(set) var problem: Problem? { didSet { if problem != oldValue { changed?() } } }
     /// Soll laufen – auch während sie auf Daten wartet.
-    public private(set) var playing = false
+    public private(set) var playing = false { didSet { if playing != oldValue { changed?() } } }
     /// Wartet auf Daten.
-    public private(set) var buffering = false
+    public private(set) var buffering = false { didSet { if buffering != oldValue { changed?() } } }
     /// Stelle und Länge in Sekunden (Länge 0 = noch unbekannt).
     public private(set) var position = 0.0
-    public private(set) var duration = 0.0
+    public private(set) var duration = 0.0 { didSet { if duration != oldValue { changed?() } } }
     /// Bis zum Ende gespielt.
     @ObservationIgnored public var ended: (() -> Void)?
+    /// Beginnt, hält an, wartet, kennt die Länge oder scheitert.
+    @ObservationIgnored public var changed: (() -> Void)?
 
     @ObservationIgnored private let stream: FileStream?
     @ObservationIgnored private let url: URL?

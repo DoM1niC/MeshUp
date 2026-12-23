@@ -64,6 +64,11 @@ public enum ChatTargets {
         return true
     }
 
+    /// Ziel für „Status teilen“ (forStoryShare): nur, wo man mit dem eigenen Konto auftritt – keine Netz-Chats, Pseudonyme und Bridges.
+    public static func takesStory(_ chat: ChatSummary, bridges: Set<String> = []) -> Bool {
+        !chat.id.isNetChat && chat.group?.anonymous != true && !bridges.contains(chat.id)
+    }
+
     /// Abschnitte für [chats] (Reihenfolge der Chatliste egal); [lastOwn] = Chat → letzte eigene Nachricht (ms).
     public static func sections(_ chats: [ChatSummary], lastOwn: [String: Int64], locked: Set<String> = [], inactiveNet: Set<String> = [],
                                 limit: Int = recentLimit) -> [TargetGroup] {

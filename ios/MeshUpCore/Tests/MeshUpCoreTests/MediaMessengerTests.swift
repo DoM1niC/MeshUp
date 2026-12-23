@@ -141,7 +141,11 @@ final class MediaMessengerTests: XCTestCase {
         XCTAssertEqual(Cards.singleEvent(received?.media?.card?.ics ?? "")?.location, "Garten")
 
         // Bitte um den Live-Standort: Bob lehnt ab.
+        var check = await a.checkLocationRequest(in: b.myKey)
+        XCTAssertEqual(check, .ok)
         let requestId = try await a.requestLiveLocation(in: b.myKey)
+        check = await a.checkLocationRequest(in: b.myKey)
+        XCTAssertEqual(check, .alreadyOpen(id: requestId), "höchstens eine offene Bitte je Chat")
         try await eventually("Bitte bei Bob") { await at(b, a.myKey, requestId)?.media?.locationRequest != nil }
         await b.declineLocationRequest(requestId, in: a.myKey)
         try await eventually("abgelehnt bei Ada") { await at(a, b.myKey, requestId)?.media?.locationRequest?.answer == MessageMedia.LocationRequest.declined }
@@ -149,6 +153,8 @@ final class MediaMessengerTests: XCTestCase {
         // Live-Standort: Aktualisierung, dann Ende.
         let liveId = try await b.sendLocation(lat: 52.52, lon: 13.405, accuracy: 5, to: a.myKey, liveForMs: 15 * 60_000)
         try await eventually("Live-Standort bei Ada") { await at(a, b.myKey, liveId)?.media?.location?.isLive == true }
+        check = await a.checkLocationRequest(in: b.myKey)
+        XCTAssertEqual(check, .alreadySharing)
         await b.updateLiveLocation(liveId, in: a.myKey, lat: 52.53, lon: 13.41, accuracy: 7)
         try await eventually("neue Position bei Ada") { await at(a, b.myKey, liveId)?.media?.location?.lat == 52.53 }
         let active = await b.activeLiveLocations()

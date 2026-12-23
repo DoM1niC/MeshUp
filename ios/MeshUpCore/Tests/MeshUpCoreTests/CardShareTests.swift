@@ -122,8 +122,8 @@ final class CardShareTests: XCTestCase {
         XCTAssertTrue(text.contains("\r\nTEL;TYPE=CELL:+49 170 1234567\r\nTEL;TYPE=WORK:+49 30 1234\r\nEMAIL;TYPE=INTERNET,HOME:erika@example.org\r\n"))
         XCTAssertTrue(text.contains("\r\nADR;TYPE=HOME:;;Hauptstr. 1;Berlin;;10115;Deutschland\r\nURL:https://example.org\r\nBDAY:--05-17\r\nPHOTO;ENCODING=b;TYPE=JPEG:/9j/AQID\r\nEND:VCARD\r\n"))
         let read = Cards.contacts(text)
-        XCTAssertEqual(read.map(\.name), ["Erika Musterfrau", "Erika Musterfrau"])
-        XCTAssertEqual(read[1].phones, ["+49 30 1234"])
+        XCTAssertEqual(read.map(\.formattedName), ["Erika Musterfrau", "Erika Musterfrau"])
+        XCTAssertEqual(read[1].phones.map(\.value), ["+49 30 1234"])
         XCTAssertNil(read[1].organization)
         // Ohne Aufteilung steht der ganze Name als Vorname da; eigene Bezeichnungen als X-ABLabel.
         let plain = ContactShare.write([ContactShare.Card(formattedName: "Max", phones: [.init("110", label: "Notruf")])])
@@ -179,6 +179,81 @@ final class CardShareTests: XCTestCase {
         let theirs = try XCTUnwrap(Cards.singleEvent(v.str("ics")))
         XCTAssertEqual(theirs.start, event.start)
         XCTAssertEqual(theirs.timeZone, berlin)
+    }
+
+    /// VCard.parse der App: vCard 2.1 (Quoted-Printable), 3.0, 4.0, Apple-Bezeichnungen, Windows-1252, eingebettete Karten, Netzfotos.
+    func testReadsVcardsLikeTheApp() throws {
+        let list = try v.list("readVcards")
+        XCTAssertEqual(list.count, 11)
+        for (i, o) in list.enumerated() {
+            let ours = VCardReader.parse(ContentLines.decode(hex(o.str("file")))).map { c -> [String: Any] in
+                func fields(_ list: [ContactShare.Field]) -> [String] { list.map { "\($0.value)|\($0.types.sorted().joined(separator: ","))|\($0.label ?? "")" } }
+                let addresses = c.addresses.map { "\($0.lines.joined(separator: "/"))|\($0.types.sorted().joined(separator: ","))|\($0.label ?? "")" }
+                var d: [String: Any] = ["fn": c.formattedName, "tel": fields(c.phones), "mail": fields(c.emails), "url": fields(c.urls), "adr": addresses, "more": c.moreCount]
+                let texts: [String: String?] = [
+                    "n": c.name.map { [$0.family, $0.given, $0.additional, $0.prefix, $0.suffix].joined(separator: "|") }, "org": c.organization,
+                    "department": c.department, "title": c.title, "bday": c.birthday, "note": c.note, "photo": c.photo?.hex, "primary": c.primary,
+                ]
+                for (key, text) in texts { if let text { d[key] = text } }
+                return d
+            }
+            let theirs = o.list("cards").map { $0.filter { !($0.value is NSNull) } }
+            XCTAssertEqual(ours.count, theirs.count, "Karte \(i)")
+            for (a, b) in zip(ours, theirs) { XCTAssertEqual(a as NSDictionary, b as NSDictionary, "Karte \(i)") }
+        }
+    }
+
+    /// ICal.parse der App: Zonen (IANA, Outlook, VTIMEZONE), UTC, schwebend, ganztägig, Dauer, Serien, Kaputtes.
+    func testReadsEventsLikeTheApp() throws {
+        let utc = TimeZone(identifier: "UTC")!
+        let list = try v.list("readEvents")
+        XCTAssertGreaterThan(list.count, 30)
+        for o in list {
+            let text = o.str("ics")
+            let ours = ICalReader.parse(text, here: utc)
+            let theirs = o.list("events")
+            XCTAssertEqual(ours.count, theirs.count, text)
+            for (a, b) in zip(ours, theirs) {
+                XCTAssertEqual(a.title, b.str("title"), text)
+                XCTAssertEqual(a.allDay, b["allDay"] as? Bool, text)
+                XCTAssertEqual(a.start.map { Int64($0.timeIntervalSince1970) }, b.int("start"), text)
+                XCTAssertEqual(a.effectiveEnd.map { Int64($0.timeIntervalSince1970) }, b.int("end"), text)
+                XCTAssertEqual(a.floating, b["floating"] as? Bool, text)
+                if let offset = b["offset"] as? Int { XCTAssertEqual(a.start.map { (a.timeZone ?? utc).secondsFromGMT(for: $0) }, offset, text) } else { XCTAssertNil(a.timeZone, text) }
+                XCTAssertEqual(a.location, b["location"] as? String, text)
+                XCTAssertEqual(a.description, b["description"] as? String, text)
+                XCTAssertEqual(a.url, b["url"] as? String, text)
+                XCTAssertEqual(a.rrule, b["rrule"] as? String, text)
+            }
+        }
+    }
+
+    /// EventFormat.kt: Kalenderblatt, „Wann“ kurz und lang, Hinweis auf eine andere Zone – deutsch und englisch.
+    func testEventTextsLikeTheApp() throws {
+        for o in try v.list("eventTexts") {
+            let event = try XCTUnwrap(Cards.singleEvent(o.str("ics")))
+            let f = EventFormat(locale: Locale(identifier: o.str("language")), zone: berlin, now: date("2026-10-01 12:00", berlin))
+            let tile = f.tile(event)
+            XCTAssertEqual("\(tile.month)|\(tile.day)|\(tile.weekday)", o.str("tile"))
+            XCTAssertEqual(f.whenText(event), o.str("short"))
+            XCTAssertEqual(f.whenText(event, long: true, withYear: true), o.str("long"))
+            XCTAssertEqual(f.zoneHint(event).map { "\($0.times)|\($0.place)" }, o["hint"] as? String)
+        }
+    }
+
+    /// .vcf-/.ics-Dateien: Inhalt muss zur Endung passen, Größe begrenzt; große und mehrere Termine bleiben Dateien.
+    func testCardFiles() throws {
+        let vcf = Data("BEGIN:VCARD\nFN:Max Mustermann\nEND:VCARD\nBEGIN:VCARD\nFN:Erika\nEND:VCARD\nBEGIN:VCARD\nFN:Zoë\nEND:VCARD".utf8)
+        XCTAssertEqual(Cards.file(vcf, name: "alle.vcf", mime: "")?.summary, "Max Mustermann\nErika\nZoë")
+        XCTAssertNil(Cards.file(vcf, name: "alle.ics", mime: ""), "Inhalt passt nicht")
+        XCTAssertNil(Cards.file(vcf, name: "alle.txt", mime: "text/plain"))
+        XCTAssertNil(Cards.file(Data(count: Cards.maxFileBytes + 1), name: "a.vcf", mime: ""))
+        let ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Teamtreffen\nDTSTART:20261006T120000Z\nEND:VEVENT\nEND:VCALENDAR"
+        XCTAssertEqual(Cards.file(Data(ics.utf8), name: "x", mime: "text/calendar; charset=utf-8")?.summary, "Teamtreffen")
+        XCTAssertNil(Cards.file(Data((ics + "\n" + ics).utf8), name: "x.ics", mime: ""))
+        XCTAssertTrue(Cards.isCardFile(name: "kontakt.vcf", mime: "", size: 2000))
+        XCTAssertFalse(Cards.isCardFile(name: "kontakt.vcf", mime: "", size: 600_000))
+        XCTAssertFalse(Cards.isCardFile(name: "a.pdf", mime: "application/pdf", size: 2000))
     }
 
     /// Schreibt Vectors/ios-cards.json (MESHUP_WRITE_IOS_VECTORS=1): vCard und Termine des iOS-Cores, die

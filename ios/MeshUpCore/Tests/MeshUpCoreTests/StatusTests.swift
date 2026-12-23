@@ -134,7 +134,12 @@ final class StatusTests: XCTestCase {
 
         // Antwort: gewöhnliche Nachricht mit der ID des Status; geteilt: nur die ID, die Vorschau baut der Empfänger selbst.
         try await b.replyToStory(id, text: "😍")
-        try await b.shareStory(id, to: [a.myKey], text: "Hat einen Status geteilt")
+        // Netz-Chats bekommen ihn nicht, und ein Fehlschlag hält die übrigen nicht auf; doppelt gewählt zählt einmal.
+        let shared = await b.shareStory(id, to: ["x:bridge:1", a.myKey, a.myKey], text: "Hat einen Status geteilt")
+        XCTAssertEqual([shared.sent, shared.skipped], [1, 1])
+        XCTAssertTrue(shared.available)
+        let unknown = await b.shareStory("weg", to: [a.myKey], text: "x")
+        XCTAssertFalse(unknown.available)
         try await deliver(b, bKeys, to: a, aKeys)
         let messages = await a.messages(chat: b.myKey)
         XCTAssertEqual(messages.map(\.text), ["😍", "Hat einen Status geteilt"])

@@ -271,10 +271,10 @@ final class MediaPrimitiveTests: XCTestCase {
         let vcards = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Musterfrau;Erika;;;\r\nTEL;TYPE=CELL:+49 170 1\r\n 234567\r\nEMAIL:erika@example.org\r\nEND:VCARD\r\n"
             + "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Zoë Weiß\r\nORG:3DNS\r\nEND:VCARD\r\nBEGIN:VCARD\r\nVERSION:3.0\r\nEND:VCARD\r\n"
         let cards = Cards.contacts(vcards)
-        XCTAssertEqual(cards.map(\.name), ["Erika Musterfrau", "Zoë Weiß"])
-        XCTAssertEqual(cards.first?.phones, ["+49 170 1234567"], "gefaltete Zeile")
+        XCTAssertEqual(cards.map(\.formattedName), ["Erika Musterfrau", "Zoë Weiß"])
+        XCTAssertEqual(cards.first?.phones.map(\.value), ["+49 170 1234567"], "gefaltete Zeile")
         XCTAssertEqual(Cards.contactSummary(cards), "Erika Musterfrau\nZoë Weiß")
-        XCTAssertEqual(Cards.contactsFallback(cards), "👤 Erika Musterfrau\n📞 +49 170 1234567\n✉️ erika@example.org\n\n👤 Zoë Weiß\n3DNS")
+        XCTAssertEqual(Cards.contactsFallback(cards), "👤 Erika Musterfrau\n📞 +49 170 1234567 (Mobil)\n✉️ erika@example.org\n\n👤 Zoë Weiß\n3DNS")
         XCTAssertNil(Cards.receive(vcard: "BEGIN:VCARD\r\nEND:VCARD", ics: nil))
         var media = MessageMedia()
         media.card = .init(vcard: vcards)
@@ -292,10 +292,10 @@ final class MediaPrimitiveTests: XCTestCase {
         XCTAssertEqual(parsed.location, event.location)
         XCTAssertNil(Cards.singleEvent(ics + ics), "zwei Kalender, zwei Termine")
         let berlin = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
-        XCTAssertEqual(Cards.eventFallback(parsed, timeZone: berlin), "📅 Grillen; mit Freunden\n🕒 So. 4. Okt. 2026, 07:00–09:00 (MESZ)\n📍 Garten, hinten\n\nBitte Salat mitbringen")
+        XCTAssertEqual(Cards.eventFallback(parsed, timeZone: berlin, locale: Locale(identifier: "de_DE")), "📅 Grillen; mit Freunden\n🕒 So., 4. Okt. 2026 · 07:00–09:00 (MESZ)\n📍 Garten, hinten\n\nBitte Salat mitbringen")
         let allDay = try XCTUnwrap(Cards.singleEvent("BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Urlaub\nDTSTART;VALUE=DATE:20261012\nDTEND;VALUE=DATE:20261014\nEND:VEVENT\nEND:VCALENDAR"))
         XCTAssertTrue(allDay.allDay)
-        XCTAssertEqual(Cards.eventFallback(allDay, timeZone: berlin), "📅 Urlaub\n🕒 Mo. 12. Okt. 2026 – Di. 13. Okt. 2026 (ganztägig)")
+        XCTAssertEqual(Cards.eventFallback(allDay, timeZone: berlin, locale: Locale(identifier: "de_DE")), "📅 Urlaub\n🕒 Mo., 12. Okt. 2026 – Di., 13. Okt. 2026 (ganztägig)")
     }
 
     /// Vorschauzeilen wie Notifier/WidgetTexts der App.
@@ -329,5 +329,74 @@ final class MediaPrimitiveTests: XCTestCase {
         m.sticker = StickerInfo(emoji: "🎉✨")
         XCTAssertEqual(m.preview(text: "", outgoing: false), "🎉 Sticker")
         XCTAssertEqual(MessageMedia.duration(3_723_000), "1:02:03")
+    }
+
+    /// FilePreviewTest.kt: Musik heißt nach ihren Tags, eine .vcf/.ics nach ihrem Inhalt; eine Bildunterschrift geht vor.
+    func testPreviewFromFileDetails() {
+        var m = MessageMedia()
+        m.file = .init(fileId: "x", name: "track01.mp3", mime: "audio/mpeg", size: 1)
+        let queen = FileDetails(title: "Bohemian  Rhapsody", artist: " Queen ")
+        XCTAssertEqual(m.preview(text: "", outgoing: false, details: queen), "🎵 Bohemian Rhapsody – Queen")
+        XCTAssertEqual(m.preview(text: "", outgoing: false, details: .init(title: "Bohemian Rhapsody")), "🎵 Bohemian Rhapsody")
+        XCTAssertEqual(m.preview(text: "", outgoing: false, details: .init(artist: "Queen")), "🎵 track01 – Queen")
+        XCTAssertEqual(m.preview(text: " Hör mal! ", outgoing: false, details: queen), "🎵 Hör mal!")
+        XCTAssertTrue(m.file!.readsDetails)
+        m.file = .init(fileId: "x", name: "Lied.flac", mime: "application/octet-stream", size: 1)
+        XCTAssertEqual(m.preview(text: "", outgoing: false), "🎵 Lied")
+        m.file = .init(fileId: "x", name: "Liste.m3u", mime: "audio/x-mpegurl", size: 1)
+        XCTAssertEqual(m.preview(text: "", outgoing: false), "📎 Liste.m3u")
+        m.file = .init(fileId: "x", name: "kontakt.vcf", mime: "text/x-vcard", size: 2000)
+        XCTAssertEqual(m.preview(text: "", outgoing: false), "📎 kontakt.vcf")
+        XCTAssertEqual(m.preview(text: "", outgoing: false, details: .init(contact: true, cardText: "Max Mustermann")), "👤 Max Mustermann")
+        XCTAssertEqual(m.preview(text: "", outgoing: false, details: .init(contact: true, cardText: "Max Mustermann\nErika\nZoë")), "👤 Max Mustermann und 2 weitere")
+        XCTAssertEqual(m.preview(text: "Für dich", outgoing: false, details: .init(contact: true, cardText: "Max")), "👤 Für dich")
+        XCTAssertEqual(m.preview(text: "", outgoing: false, details: .init(contact: false, cardText: "Teamtreffen")), "📅 Teamtreffen")
+        XCTAssertTrue(m.file!.readsDetails)
+        m.file?.size = 600_000
+        XCTAssertFalse(m.file!.readsDetails)
+        m.file = .init(fileId: "x", name: "film.mp4", mime: "video/mp4", size: 1)
+        XCTAssertFalse(m.file!.readsDetails)
+    }
+
+    // ---------------------------------------------------------------- VoiceChainTest.kt
+
+    private func voice(_ id: String, sender: String = "anna", outgoing: Bool = false, voice: Bool = true, opened: Bool = false) -> ChatMessage {
+        var m = ChatMessage(id: id, chat: "c", outgoing: outgoing, kind: .text, text: voice ? "" : "Text", sentAt: 1, receivedAt: 1, status: .delivered, read: true,
+                            replyTo: nil, expiresAt: 0, edited: false, deleted: false)
+        m.sender = outgoing ? nil : sender
+        if voice {
+            m.media = MessageMedia()
+            m.media?.voice = .init(durationMs: 1000, waveform: Data())
+            m.media?.opened = opened
+        }
+        return m
+    }
+
+    /// Weiterspielen: nur die direkt folgende desselben Absenders, gehört oder nicht; alles dazwischen beendet die Kette.
+    func testVoiceChainLikeTheApp() {
+        let same = [voice("1", opened: true), voice("2", opened: true), voice("3")]
+        XCTAssertEqual(VoiceChain.next(same, after: "1")?.id, "2")
+        XCTAssertEqual(VoiceChain.next(same, after: "2")?.id, "3")
+        XCTAssertNil(VoiceChain.next(same, after: "3"))
+        XCTAssertNil(VoiceChain.next(same, after: "x"))
+        XCTAssertEqual(VoiceChain.next([voice("1", outgoing: true), voice("2", outgoing: true)], after: "1")?.id, "2", "eigene ebenso")
+        let reply = [voice("1"), voice("2", outgoing: true), voice("3")]
+        XCTAssertNil(VoiceChain.next(reply, after: "1"))
+        XCTAssertNil(VoiceChain.next(reply, after: "2"))
+        XCTAssertNil(VoiceChain.next([voice("1"), voice("2", voice: false), voice("3")], after: "1"), "Text dazwischen")
+        XCTAssertNil(VoiceChain.next([voice("1"), voice("2", sender: "ben")], after: "1"), "jemand anderes in der Gruppe")
+        var once = voice("2"), gone = voice("2")
+        once.media?.viewOnce = .init(kind: .voice)
+        gone.deleted = true
+        XCTAssertNil(VoiceChain.next([voice("1"), once], after: "1"))
+        XCTAssertNil(VoiceChain.next([voice("1"), gone], after: "1"))
+        // Threads: Antworten stehen im Haupt-Verlauf nicht dazwischen; im Thread zählen nur seine.
+        var inThread = voice("t1"), second = voice("t2")
+        inThread.thread = "w"
+        second.thread = "w"
+        let mixed = [voice("1"), inThread, voice("2"), second]
+        XCTAssertEqual(VoiceChain.next(mixed, after: "1")?.id, "2")
+        XCTAssertEqual(VoiceChain.next(mixed, after: "t1", thread: "w")?.id, "t2")
+        XCTAssertNil(VoiceChain.next(mixed, after: "t2", thread: "w"))
     }
 }

@@ -64,12 +64,17 @@ public struct MessageMedia: Codable, Equatable, Sendable {
 
         public var isVideo: Bool { mime.hasPrefix("video/") }
         public var isImage: Bool { mime.hasPrefix("image/") }
-        /// Musik bzw. andere Tondatei (AudioFiles.isAudio: nach MIME-Typ oder Endung).
+        /// Eine Tondatei? Am MIME-Typ; sagt der nichts („application/octet-stream“, leer), an der Endung. Wiedergabelisten sind keine Musik
+        /// (AudioFiles.isAudio).
         public var isAudio: Bool {
-            if mime.hasPrefix("audio/") { return true }
-            let ext = (name as NSString).pathExtension.lowercased()
-            return ["mp3", "m4a", "aac", "flac", "ogg", "oga", "opus", "wav", "wma", "aiff", "aif", "alac", "mka"].contains(ext)
+            let m = mime.lowercased().split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            if ["audio/x-mpegurl", "audio/mpegurl", "audio/x-scpls", "audio/scpls"].contains(m) { return false }
+            if m.hasPrefix("audio/") || m == "application/ogg" || m == "application/x-ogg" { return true }
+            guard m.isEmpty || m.hasSuffix("octet-stream") || m.contains("*") || m == "application/unknown" else { return false }
+            return Self.audioExtensions.contains((name as NSString).pathExtension.lowercased())
         }
+
+        static let audioExtensions: Set<String> = ["mp3", "mp2", "mpga", "wav", "wave", "m4a", "m4b", "aac", "ogg", "oga", "opus", "flac", "amr", "awb", "3ga", "mka", "weba", "aiff", "aif"]
     }
 
     public struct Location: Codable, Equatable, Sendable {
@@ -189,43 +194,35 @@ public struct MessageMedia: Codable, Equatable, Sendable {
 
     /// Zeile für Chatliste und Benachrichtigung wie Notifier/WidgetTexts der App („🎤 Sprachnachricht (0:12)“, „🎬 Name“ …);
     /// nil = keine Medien, dann der Text. [text] ist der gespeicherte Text der Nachricht (Bildunterschrift, Kartenzusammenfassung).
-    public func preview(text: String, outgoing: Bool) -> String? {
+    /// [details]: was das Gerät aus der fertigen Datei gelesen hat – Musik heißt dann „🎵 Titel – Interpret“, eine .vcf „👤 Max
+    /// Mustermann“, eine .ics „📅 Titel“ (FilePreview.kt).
+    public func preview(text: String, outgoing: Bool, details: FileDetails? = nil) -> String? {
         let caption = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let viewOnce {
             switch viewOnce.kind {
-            case .photo: return "📷 Foto zum einmaligen Ansehen"
-            case .video: return "🎬 Video zum einmaligen Ansehen"
-            case .voice: return "🎤 Sprachnachricht zum einmaligen Anhören"
+            case .photo: return String(localized: "📷 Foto zum einmaligen Ansehen")
+            case .video: return String(localized: "🎬 Video zum einmaligen Ansehen")
+            case .voice: return String(localized: "🎤 Sprachnachricht zum einmaligen Anhören")
             }
         }
         if let sticker { return MessageMedia.stickerLabel(sticker) }
         if let voice {
             let duration = MessageMedia.duration(Int64(voice.durationMs))
-            return voice.radio ? "📻 Funkspruch (\(duration))" : "🎤 Sprachnachricht (\(duration))"
+            return voice.radio ? String(localized: "📻 Funkspruch (\(duration))") : String(localized: "🎤 Sprachnachricht (\(duration))")
         }
         if let file {
-            if file.videoNote { return "📹 Videonotiz (\(MessageMedia.duration(Int64(file.durationMs) + 500)))" }
-            let label = caption.isEmpty ? nil : caption
+            if file.videoNote { return String(localized: "📹 Videonotiz (\(MessageMedia.duration(Int64(file.durationMs) + 500)))") }
+            let label = caption.nilIfEmpty
             if file.isVideo { return "🎬 " + (label ?? file.name) }
-            if file.isImage { return "📷 " + (label ?? "Foto") }
-            if file.isAudio { return "🎵 " + (label ?? MessageMedia.musicTitle(file.name)) }
+            if file.isImage { return "📷 " + (label ?? String(localized: "Foto")) }
+            if let contact = details?.contact { return (contact ? "👤 " : "📅 ") + (label ?? Cards.label(contact: contact, details?.cardText ?? "")) }
+            if file.isAudio { return "🎵 " + (label ?? MessageMedia.musicLabel(title: details?.title, artist: details?.artist, name: file.name)) }
             return "📎 " + (label ?? file.name)
         }
-        if let stickerPack { return "Sticker-Paket „\(stickerPack.name)“" }
-        if let card {
-            if card.isContact {
-                let names = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                switch names.count {
-                case 0: return "👤 Kontakt"
-                case 1: return "👤 " + names[0]
-                case 2: return "👤 \(names[0]) und 1 weiterer"
-                default: return "👤 \(names[0]) und \(names.count - 1) weitere"
-                }
-            }
-            return "📅 " + (caption.isEmpty ? "Termin" : caption)
-        }
-        if let location { return location.isLive ? "📍 Live-Standort" : "📍 Standort" }
-        if locationRequest != nil { return outgoing ? "📍 Live-Standort angefragt" : "📍 bittet um deinen Live-Standort" }
+        if let stickerPack { return String(localized: "Sticker-Paket „\(stickerPack.name)“") }
+        if let card { return (card.isContact ? "👤 " : "📅 ") + Cards.label(contact: card.isContact, text) }
+        if let location { return location.isLive ? String(localized: "📍 Live-Standort") : String(localized: "📍 Standort") }
+        if locationRequest != nil { return outgoing ? String(localized: "📍 Live-Standort angefragt") : String(localized: "📍 bittet um deinen Live-Standort") }
         return nil
     }
 
@@ -241,6 +238,14 @@ public struct MessageMedia: Codable, Equatable, Sendable {
         return "\(first) Sticker"
     }
 
+    /// „Titel – Interpret“; ohne Interpret nur der Titel, ohne Tags der Dateiname ohne Endung (AudioFiles.label).
+    public static func musicLabel(title: String?, artist: String?, name: String) -> String {
+        func clean(_ s: String?) -> String? { s?.split(whereSeparator: \.isWhitespace).joined(separator: " ").nilIfEmpty }
+        let title = clean(title) ?? musicTitle(name)
+        guard let by = clean(artist) else { return title }
+        return title.isEmpty ? by : "\(title) – \(by)"
+    }
+
     /// Musik ohne Tags: der Dateiname ohne Endung (AudioFiles.title).
     public static func musicTitle(_ name: String) -> String {
         let base = (name as NSString).deletingPathExtension.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
@@ -248,7 +253,26 @@ public struct MessageMedia: Codable, Equatable, Sendable {
     }
 }
 
+/// Aus der fertigen Datei gelesen (FilePreview.Details): Titel und Interpret von Musik bzw. eine als Karte erkannte .vcf/.ics –
+/// [contact] true = Kontakte ([cardText] = Namen je Zeile), false = Termin (Titel), nil = keine Karte.
+public struct FileDetails: Equatable, Sendable {
+    public var title: String?
+    public var artist: String?
+    public var contact: Bool?
+    public var cardText: String?
+
+    public init(title: String? = nil, artist: String? = nil, contact: Bool? = nil, cardText: String? = nil) {
+        self.title = title
+        self.artist = artist
+        self.contact = contact
+        self.cardText = cardText
+    }
+}
+
 extension MessageMedia.FileRef {
+    /// Musik und kleine .vcf/.ics bekommen ihre Zeile aus der Datei selbst (Tags, Namen) – lohnt es sich, sie zu lesen?
+    public var readsDetails: Bool { !isVideo && !videoNote && (isAudio || Cards.isCardFile(name: name, mime: mime, size: size)) }
+
     init(_ offer: FileOffer, thumbnail: Bool) {
         self.init(fileId: offer.idHex, name: FileCrypto.sanitizeName(offer.name), mime: FileTransfers.cleanMime(offer.mime), size: offer.size,
                   width: max(0, offer.width), height: max(0, offer.height), durationMs: max(0, offer.durationMs),

@@ -10,6 +10,8 @@ final class NetRuntime {
     var early = [String: NetResult]()
     var logins = [String: NetLoginView]()
     var sync = [String: NetSync]()
+    /// Nachladen älterer Nachrichten je Chat.
+    var backfills = [String: NetBackfillView]()
     var presence = [String: NetPresence]()
     var fetchingAvatars = Set<String>()
     var avatarBackoff = NetAvatarBackoff()
@@ -106,6 +108,7 @@ extension Messenger {
     public func netLogins(of bridge: String) -> [NetLogin] { store.netLogins(bridge) }
     public func netLoginView(_ bridge: String) -> NetLoginView? { net.logins[bridge] }
     public func netSync(_ bridge: String) -> NetSync? { net.sync[bridge] }
+    public func netBackfills() -> [String: NetBackfillView] { net.backfills }
     public func netChat(_ id: String) -> NetChatInfo? { store.netChat(id) }
     public func netGhost(_ id: String) -> NetGhostInfo? { store.netGhost(id) }
     public func netInvite(chat: String, id: String) -> NetGroupInvite? { store.netInvite(chat: chat, id: id) }
@@ -215,6 +218,9 @@ extension Messenger {
         store.deleteNetBridge(key)
         net.logins[key] = nil
         net.sync[key] = nil
+        let mine = "x:\(NetIds.bridgeTag(key)):"
+        net.presence = net.presence.filter { !$0.key.hasPrefix(mine) }
+        net.backfills = net.backfills.filter { !$0.key.hasPrefix(mine) }
         if var c = store.contact(key) {
             c.saved = false
             c.verified = false
@@ -348,10 +354,35 @@ extension Messenger {
         return .joined(chat: id)
     }
 
-    /// Älteren Verlauf eines Chats bei der Bridge anfordern.
+    /// Ältere Nachrichten eines Chats bei der Bridge anfordern (beim Hochscrollen). Kommen als NetBackfill, bei WhatsApp erst, wenn das
+    /// Handy geantwortet hat. Gibt es nichts Älteres, fragt die App eine Stunde lang nicht mehr.
     public func requestNetBackfill(_ chat: String) async {
         guard let c = store.netChat(chat) else { return }
-        _ = await netCommand(c.bridge, "backfill", ["chatId": c.remoteId])
+        let now = Store.now()
+        if let s = net.backfills[chat], now - s.at < (s.loading ? NetBackfillView.loadingMs : NetBackfillView.doneMs) { return }
+        net.backfills[chat] = NetBackfillView(loading: true, at: now)
+        emit(.changed(chat: chat))
+        let r = await netCommand(c.bridge, "backfill", ["chatId": c.remoteId], timeout: Double(NetBackfillView.loadingMs) / 1000)
+        // Inzwischen kam der Verlauf schon (NetBackfill) oder jemand hat neu gefragt.
+        guard net.backfills[chat]?.at == now else { return }
+        if NetBackfillView.isDone(r) {
+            net.backfills[chat] = NetBackfillView(done: true, at: Store.now())
+        } else if NetBackfillView.isPending(r) {
+            // Läuft beim Handy weiter: Die Anzeige bleibt, bis der Verlauf kommt oder die Frist abläuft.
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(NetBackfillView.loadingMs))
+                await self?.endNetBackfill(chat, startedAt: now)
+            }
+        } else {
+            net.backfills[chat] = nil
+        }
+        emit(.changed(chat: chat))
+    }
+
+    private func endNetBackfill(_ chat: String, startedAt: Int64) {
+        guard let s = net.backfills[chat], s.loading, s.at == startedAt else { return }
+        net.backfills[chat] = nil
+        emit(.changed(chat: chat))
     }
 
     // ---------------------------------------------------------------- Eingang
@@ -401,6 +432,9 @@ extension Messenger {
                 e.chatId = bf.chatId
                 try await onNetEvent(b, e, backfill: true)
             }
+            // Ältere Nachrichten auf Abruf (rückwärts): Der Chat lädt nicht mehr.
+            let id = NetIds.chat(b.key, bf.chatId)
+            if !bf.forward, !bf.more, net.backfills.removeValue(forKey: id) != nil { emit(.changed(chat: id)) }
         case .receipt(let r): onNetReceipt(b, r)
         case .ack(let a): onNetAck(b, a)
         case .sync(let s):

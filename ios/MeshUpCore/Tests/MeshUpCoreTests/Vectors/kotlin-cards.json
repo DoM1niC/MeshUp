@@ -12,5 +12,1121 @@
     "ics": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//3DNS//MeshUp//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:DAYLIGHT\r\nDTSTART:19700329T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nDTSTART:19701025T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:vector@meshup\r\nDTSTAMP:20260921T141320Z\r\nDTSTART;TZID=Europe/Berlin:20261005T093000\r\nDTEND;TZID=Europe/Berlin:20261005T101500\r\nSUMMARY:Teamtreffen\\, wöchentlich\r\nLOCATION:Raum 3\r\nDESCRIPTION:Agenda:\\nPunkt 1\\; Punkt 2\r\nRRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=4\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
     "now": 1790000000,
     "start": 1791185400,
-    "end": 1791188100
+    "end": 1791188100,
+    "readVcards": [
+        {
+            "file": "424547494e3a56434152440d0a56455253494f4e3a332e300d0a4e3a4dc3bc6c6c65723b4ac3bc7267656e3b50657465723b44722e3b0d0a464e3a44722e204ac3bc7267656e204dc3bc6c6c65720d0a4f52473a42c3a4636b65726569204dc3bc6c6c65725c2c2053c3b6686e6520476d62483b56657274726965620d0a5449544c453a4765736368c3a466747366c3bc687265720d0a54454c3b545950453d43454c4c3a2b34392031373020313233343536370d0a54454c3b545950453d574f524b2c564f4943453a2b3439203330203938373635340d0a54454c3b545950453d43454c4c3a2b34392031373020313233343536370d0a54454c3b545950453d484f4d452c4641583a303330203131310d0a454d41494c3b545950453d494e5445524e45542c574f524b3a6a75657267656e40626165636b657265692e6578616d706c650d0a4144523b545950453d574f524b3a3b3b486175707473747261c39f6520355c2c2048696e746572686175733b4265726c696e3b3b31303131353b446575747363686c616e640d0a55524c3a68747470733a2f2f62c3a4636b657265692e6578616d706c650d0a424441593a313937312d30322d32380d0a4e4f54453a4572737465205a65696c655c6e5a7765697465205a65696c65206d6974205c3b2053656d696b6f6c6f6e20756e64204261636b736c617368205c5c20e28093206c616e6765204e6f740d0a20697a2e0d0a454e443a56434152440d0a",
+            "cards": [
+                {
+                    "fn": "Dr. Jürgen Müller",
+                    "n": "Müller|Jürgen|Peter|Dr.|",
+                    "org": "Bäckerei Müller, Söhne GmbH",
+                    "department": "Vertrieb",
+                    "title": "Geschäftsführer",
+                    "tel": [
+                        "+49 170 1234567|cell|",
+                        "+49 30 987654|work|",
+                        "030 111|fax,home|"
+                    ],
+                    "mail": [
+                        "juergen@baeckerei.example|work|"
+                    ],
+                    "url": [
+                        "https://bäckerei.example||"
+                    ],
+                    "adr": [
+                        "Hauptstraße 5, Hinterhaus/10115 Berlin/Deutschland|work|"
+                    ],
+                    "bday": "1971-02-28",
+                    "note": "Erste Zeile\nZweite Zeile mit ; Semikolon und Backslash \\ – lange Notiz.",
+                    "photo": null,
+                    "primary": "+49 170 1234567",
+                    "more": 5
+                }
+            ]
+        },
+        {
+            "file": "424547494e3a56434152440d0a56455253494f4e3a322e310d0a4e3b434841525345543d5554462d383b454e434f44494e473d51554f5445442d5052494e5441424c453a5363683d43333d42366e3b473d43333d42436e7465723b3b3b0d0a54454c3b43454c4c3b564f4943453a2b343931353131323334353637380d0a54454c3b574f524b3a2b3439203839203132330d0a4e4f54453b454e434f44494e473d51554f5445442d5052494e5441424c453b434841525345543d5554462d383a47723d43333d42433d43333d39466520617573204d3d43333d42436e6368656e3d30413d0d0a7a7765697465205a65696c650d0a454e443a56434152440d0a",
+            "cards": [
+                {
+                    "fn": "Günter Schön",
+                    "n": "Schön|Günter|||",
+                    "org": null,
+                    "department": null,
+                    "title": null,
+                    "tel": [
+                        "+4915112345678|cell|",
+                        "+49 89 123|work|"
+                    ],
+                    "mail": [],
+                    "url": [],
+                    "adr": [],
+                    "bday": null,
+                    "note": "Grüße aus München\nzweite Zeile",
+                    "photo": null,
+                    "primary": "+4915112345678",
+                    "more": 1
+                }
+            ]
+        },
+        {
+            "file": "424547494e3a56434152440a56455253494f4e3a322e310a464e3b434841525345543d49534f2d383835392d313b51554f5445442d5052494e5441424c453a4a3d46367267203d5a5a205765693d44460a54454c3b505245463b43454c4c3a310a54454c3b50414745523a320a454e443a5643415244",
+            "cards": [
+                {
+                    "fn": "Jörg ZZ Weiß",
+                    "org": null,
+                    "department": null,
+                    "title": null,
+                    "tel": [
+                        "1|cell|",
+                        "2|pager|"
+                    ],
+                    "mail": [],
+                    "url": [],
+                    "adr": [],
+                    "bday": null,
+                    "note": null,
+                    "photo": null,
+                    "primary": "1",
+                    "more": 1
+                }
+            ]
+        },
+        {
+            "file": "424547494e3a56434152440a56455253494f4e3a342e300a464e3a4572696b61204d7573746572667261750a54454c3b56414c55453d7572693b545950453d22766f6963652c686f6d65223a74656c3a2b34392d33302d3535350a54454c3b56414c55453d7572693b505245463d313b545950453d2263656c6c2c766f696365223a74656c3a2b34392d3137302d3535353b6578743d31320a454d41494c3b505245463d313a6572696b61406578616d706c652e6f72670a454d41494c3a4552494b41406578616d706c652e6f72670a50484f544f3a646174613a696d6167652f6a7065673b6261736536342c2f396a2f4141634f4652776a4b6a453450305a4e5646746961584233666f574d6b357168714b2b327663544c30746e67352b37312f414d4b455267664a6930304f304a4a554664655a57787a656f47496a356164704b7579756344487a745863342b72782b5038474452516249696b774e7a354654464e6159576876646e324569354b5a6f4b657574627a4479744859332b62743950734343524158486955734d7a70420a424441593a2d2d303431320a454e443a56434152440a",
+            "cards": [
+                {
+                    "fn": "Erika Musterfrau",
+                    "org": null,
+                    "department": null,
+                    "title": null,
+                    "tel": [
+                        "+49-170-555 ext. 12|cell|",
+                        "+49-30-555|home|"
+                    ],
+                    "mail": [
+                        "erika@example.org||"
+                    ],
+                    "url": [],
+                    "adr": [],
+                    "bday": "--04-12",
+                    "note": null,
+                    "photo": "ffd8ff00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41",
+                    "primary": "+49-170-555 ext. 12",
+                    "more": 2
+                }
+            ]
+        },
+        {
+            "file": "424547494e3a56434152440a56455253494f4e3a332e300a464e3a54696d0a6974656d312e54454c3a2b312035353520303130300a6974656d312e582d41424c6162656c3a5f24213c4d6f62696c653e21245f0a6974656d322e54454c3a2b312035353520303130310a6974656d322e582d41424c6162656c3a42c3bc726f2048616d627572670a6974656d332e4144523a3b3b3120496e66696e697465204c6f6f703b437570657274696e6f3b43413b39353031343b5553410a6974656d332e582d41424c6162656c3a5f24213c576f726b3e21245f0a6974656d342e55524c3a68747470733a2f2f612e6578616d706c650a6974656d342e582d41424c6162656c3a5f24213c486f6d65506167653e21245f0a424441593a313630342d30332d30310a454e443a56434152440a",
+            "cards": [
+                {
+                    "fn": "Tim",
+                    "org": null,
+                    "department": null,
+                    "title": null,
+                    "tel": [
+                        "+1 555 0100|cell|",
+                        "+1 555 0101||Büro Hamburg"
+                    ],
+                    "mail": [],
+                    "url": [
+                        "https://a.example|home|"
+                    ],
+                    "adr": [
+                        "1 Infinite Loop/95014 Cupertino/CA/USA|work|"
+                    ],
+                    "bday": "--03-01",
+                    "note": null,
+                    "photo": null,
+                    "primary": "+1 555 0100",
+                    "more": 3
+                }
+            ]
+        },
+        {
+            "file": "48616c6c6f0a424547494e3a56434152440a56455253494f4e3a322e310a464e3a45696e730a4147454e543a0a424547494e3a56434152440a464e3a4167656e740a454e443a56434152440a54454c3a310a454e443a56434152440a6b617075747465205a65696c65206f686e6520446f7070656c70756e6b740a424547494e3a56434152440a56455253494f4e3a332e300a464e3a5a7765690a454d41494c3a6d61696c746f3a7a776569406578616d706c652e636f6d0a454e443a56434152440a",
+            "cards": [
+                {
+                    "fn": "Eins",
+                    "org": null,
+                    "department": null,
+                    "title": null,
+                    "tel": [
+                        "1||"
+                    ],
+                    "mail": [],
+                    "url": [],
+                    "adr": [],
+                    "bday": null,
+                    "note": null,
+                    "photo": null,
+                    "primary": "1",
+                    "more": 0
+                },
+                {
+                    "fn": "Zwei",
+                    "org": null,
+                    "department": null,
+                    "title": null,
+                    "tel": [],
+                    "mail": [
+                        "zwei@example.com||"
+                    ],
+                    "url": [],
+                    "adr": [],
+                    "bday": null,
+                    "note": null,
+                    "photo": null,
+                    "primary": "zwei@example.com",
+                    "more": 0
+                }
+            ]
+        },
+        {
+            "file": "424547494e3a56434152440a4f52473a4e7572204669726d613b41627465696c756e673b5465616d0a524f4c453a43686566696e0a424441593a3139393030313331543030303030305a0a454e443a56434152440a424547494e3a56434152440a4e49434b4e414d453a4d696d692c4d690a454e443a56434152440a424547494e3a56434152440a54454c3a2b343920283137302920310a454e443a56434152440a424547494e3a56434152440a56455253494f4e3a332e300a454e443a56434152440a424547494e3a56434152440a464e3a446174756d0a424441593a313939302d31332d30310a454e443a5643415244",
+            "cards": [
+                {
+                    "fn": "Nur Firma",
+                    "org": "Nur Firma",
+                    "department": "Abteilung, Team",
+                    "title": "Chefin",
+                    "tel": [],
+                    "mail": [],
+                    "url": [],
+                    "adr": [],
+                    "bday": "1990-01-31",
+                    "note": null,
+                    "photo": null,
+                    "primary": null,
+                    "more": 0
+                },
+                {
+                    "fn": "Mimi",
+                    "org": null,
+                    "department": null,
+                    "title": null,
+                    "tel": [],
+                    "mail": [],
+                    "url": [],
+                    "adr": [],
+                    "bday": null,
+                    "note": null,
+                    "photo": null,
+                    "primary": null,
+                    "more": 0
+                },
+                {
+                    "fn": "+49 (170) 1",
+                    "org": null,
+                    "department": null,
+                    "title": null,
+                    "tel": [
+                        "+49 (170) 1||"
+                    ],
+                    "mail": [],
+                    "url": [],
+                    "adr": [],
+                    "bday": null,
+                    "note": null,
+                    "photo": null,
+                    "primary": "+49 (170) 1",
+                    "more": 0
+                },
+                {
+                    "fn": "Datum",
+                    "org": null,
+                    "department": null,
+                    "title": null,
+                    "tel": [],
+                    "mail": [],
+                    "url": [],
+                    "adr": [],
+                    "bday": null,
+                    "note": null,
+                    "photo": null,
+                    "primary": null,
+                    "more": 0
+                }
+            ]
+        },
+        {
+            "file": "424547494e3a56434152440a56455253494f4e3a332e300a464e3a4e65747a666f746f0a50484f544f3b56414c55453d5552493a68747470733a2f2f6578616d706c652e636f6d2f612e6a70670a454e443a56434152440a424547494e3a56434152440a464e3a4b65696e2042696c640a50484f544f3b454e434f44494e473d623b545950453d4a5045473a626d396a614342725a576c7549454a706247513d0a454e443a5643415244",
+            "cards": [
+                {
+                    "fn": "Netzfoto",
+                    "org": null,
+                    "department": null,
+                    "title": null,
+                    "tel": [],
+                    "mail": [],
+                    "url": [],
+                    "adr": [],
+                    "bday": null,
+                    "note": null,
+                    "photo": null,
+                    "primary": null,
+                    "more": 0
+                },
+                {
+                    "fn": "Kein Bild",
+                    "org": null,
+                    "department": null,
+                    "title": null,
+                    "tel": [],
+                    "mail": [],
+                    "url": [],
+                    "adr": [],
+                    "bday": null,
+                    "note": null,
+                    "photo": null,
+                    "primary": null,
+                    "more": 0
+                }
+            ]
+        },
+        {
+            "file": "424547494e3a5643414c454e4441520a454e443a5643414c454e444152",
+            "cards": []
+        },
+        {
+            "file": "424547494e3a56434152440d0a56455253494f4e3a322e310d0a464e3a4af6726720576569df0d0a454e443a56434152440d0a",
+            "cards": [
+                {
+                    "fn": "Jörg Weiß",
+                    "org": null,
+                    "department": null,
+                    "title": null,
+                    "tel": [],
+                    "mail": [],
+                    "url": [],
+                    "adr": [],
+                    "bday": null,
+                    "note": null,
+                    "photo": null,
+                    "primary": null,
+                    "more": 0
+                }
+            ]
+        },
+        {
+            "file": "efbbbf424547494e3a56434152440a464e3ac3966c660a454e443a5643415244",
+            "cards": [
+                {
+                    "fn": "Ölf",
+                    "org": null,
+                    "department": null,
+                    "title": null,
+                    "tel": [],
+                    "mail": [],
+                    "url": [],
+                    "adr": [],
+                    "bday": null,
+                    "note": null,
+                    "photo": null,
+                    "primary": null,
+                    "more": 0
+                }
+            ]
+        }
+    ],
+    "readEvents": [
+        {
+            "ics": "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:abc\nDTSTART;TZID=Europe/Berlin:20261006T140000\nDTEND;TZID=Europe/Berlin:20261006T153000\nSUMMARY:Teamtreffen\\, Raum 3\\; Kaffee ☕\nLOCATION:Büro Köln\nDESCRIPTION:Agenda:\\n1. Zahlen\\n2. Ausblick, d\n ie gefaltet wurde.\nURL:https://example.com/a\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20261231T225959Z\nBEGIN:VALARM\nDESCRIPTION:Erinnerung\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "Teamtreffen, Raum 3; Kaffee ☕",
+                    "allDay": false,
+                    "start": 1791288000,
+                    "end": 1791293400,
+                    "floating": false,
+                    "offset": 7200,
+                    "location": "Büro Köln",
+                    "description": "Agenda:\n1. Zahlen\n2. Ausblick, die gefaltet wurde.",
+                    "url": "https://example.com/a",
+                    "rrule": "FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20261231T225959Z"
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:20261006T120000Z\nDTEND:20261006T130000Z\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1791288000,
+                    "end": 1791291600,
+                    "floating": false,
+                    "offset": 0,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:20261006T090000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1791277200,
+                    "end": 1791277200,
+                    "floating": true,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:2026-10-06T14:00\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1791295200,
+                    "end": 1791295200,
+                    "floating": true,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;VALUE=DATE:20261224\nDTEND;VALUE=DATE:20261227\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": true,
+                    "start": 1798070400,
+                    "end": 1798329600,
+                    "floating": false,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;VALUE=DATE:20261224\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": true,
+                    "start": 1798070400,
+                    "end": 1798156800,
+                    "floating": false,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:20261224\nDTEND:20261224T100000Z\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": true,
+                    "start": 1798070400,
+                    "end": 1798156800,
+                    "floating": false,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Europe/Berlin:20261006T230000\nDURATION:PT1H30M\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1791320400,
+                    "end": 1791325800,
+                    "floating": false,
+                    "offset": 7200,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;VALUE=DATE:20261001\nDURATION:P1W\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": true,
+                    "start": 1790812800,
+                    "end": 1791417600,
+                    "floating": false,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:20260101T100000Z\nDURATION:P99999999999999999999D\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1767261600,
+                    "end": 1767261600,
+                    "floating": false,
+                    "offset": 0,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;VALUE=DATE:20260101\nDURATION:P999999999999D\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": true,
+                    "start": 1767225600,
+                    "end": 1767312000,
+                    "floating": false,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:20260101T100000Z\nDURATION:-PT1H\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1767261600,
+                    "end": 1767261600,
+                    "floating": false,
+                    "offset": 0,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:20260101T100000Z\nDTEND:20251231T100000Z\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1767261600,
+                    "end": 1767261600,
+                    "floating": false,
+                    "offset": 0,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:W. Europe Standard Time\nBEGIN:STANDARD\nDTSTART:16010101T030000\nTZOFFSETFROM:+0200\nTZOFFSETTO:+0100\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\nEND:STANDARD\nBEGIN:DAYLIGHT\nDTSTART:16010101T020000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0200\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\nEND:DAYLIGHT\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:Outlook\nDTSTART;TZID=W. Europe Standard Time:20260715T100000\nDTEND;TZID=W. Europe Standard Time:20260715T110000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "Outlook",
+                    "allDay": false,
+                    "start": 1784102400,
+                    "end": 1784106000,
+                    "floating": false,
+                    "offset": 7200,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Meine Firmenzeit\nBEGIN:STANDARD\nDTSTART:16010101T030000\nTZOFFSETFROM:+0200\nTZOFFSETTO:+0100\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\nEND:STANDARD\nBEGIN:DAYLIGHT\nDTSTART:16010101T020000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0200\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\nEND:DAYLIGHT\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:Outlook\nDTSTART;TZID=Meine Firmenzeit:20260715T100000\nDTEND;TZID=Meine Firmenzeit:20260715T110000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "Outlook",
+                    "allDay": false,
+                    "start": 1784102400,
+                    "end": 1784106000,
+                    "floating": false,
+                    "offset": 7200,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Meine Firmenzeit\nBEGIN:STANDARD\nDTSTART:16010101T030000\nTZOFFSETFROM:+0200\nTZOFFSETTO:+0100\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\nEND:STANDARD\nBEGIN:DAYLIGHT\nDTSTART:16010101T020000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0200\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\nEND:DAYLIGHT\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:Outlook\nDTSTART;TZID=Meine Firmenzeit:20260115T100000\nDTEND;TZID=Meine Firmenzeit:20260115T110000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "Outlook",
+                    "allDay": false,
+                    "start": 1768467600,
+                    "end": 1768471200,
+                    "floating": false,
+                    "offset": 3600,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Meine Firmenzeit\nBEGIN:STANDARD\nDTSTART:16010101T030000\nTZOFFSETFROM:+0200\nTZOFFSETTO:+0100\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\nEND:STANDARD\nBEGIN:DAYLIGHT\nDTSTART:16010101T020000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0200\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\nEND:DAYLIGHT\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:Outlook\nDTSTART;TZID=Meine Firmenzeit:20261025T040000\nDTEND;TZID=Meine Firmenzeit:20260715T110000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "Outlook",
+                    "allDay": false,
+                    "start": 1792897200,
+                    "end": 1792897200,
+                    "floating": false,
+                    "offset": 3600,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Meine Firmenzeit\nBEGIN:STANDARD\nDTSTART:16010101T030000\nTZOFFSETFROM:+0200\nTZOFFSETTO:+0100\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\nEND:STANDARD\nBEGIN:DAYLIGHT\nDTSTART:16010101T020000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0200\nRRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\nEND:DAYLIGHT\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:Outlook\nDTSTART;TZID=Meine Firmenzeit:20261024T120000\nDTEND;TZID=Meine Firmenzeit:20260715T110000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "Outlook",
+                    "allDay": false,
+                    "start": 1792836000,
+                    "end": 1792836000,
+                    "floating": false,
+                    "offset": 7200,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VEVENT\nSUMMARY:M\nDTSTART;TZID=/mozilla.org/20050126_1/Europe/Berlin:20261006T140000\nEND:VEVENT",
+            "events": [
+                {
+                    "title": "M",
+                    "allDay": false,
+                    "start": 1791288000,
+                    "end": 1791288000,
+                    "floating": false,
+                    "offset": 7200,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VEVENT\nSUMMARY:?\nDTSTART;TZID=Nirgendwo:20261006T140000\nEND:VEVENT",
+            "events": [
+                {
+                    "title": "?",
+                    "allDay": false,
+                    "start": 1791295200,
+                    "end": 1791295200,
+                    "floating": true,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:s\nSUMMARY:Serie\nDTSTART:20261005T090000Z\nRRULE:FREQ=DAILY;COUNT=5\nEND:VEVENT\nBEGIN:VEVENT\nUID:s\nRECURRENCE-ID:20261006T090000Z\nSUMMARY:Verschoben\nDTSTART:20261006T110000Z\nEND:VEVENT\nBEGIN:VEVENT\nSUMMARY:Ohne Beginn\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "Serie",
+                    "allDay": false,
+                    "start": 1791190800,
+                    "end": 1791190800,
+                    "floating": false,
+                    "offset": 0,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": "FREQ=DAILY;COUNT=5"
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:20261005T090000Z\nRRULE:FREQ=DAILY;X=<script>\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1791190800,
+                    "end": 1791190800,
+                    "floating": false,
+                    "offset": 0,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:20261305T090000Z\nEND:VEVENT\nEND:VCALENDAR",
+            "events": []
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:20261005T090000Z\nEND:VEVENT\nEND:VCALENDAR\nBEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:20261006T090000Z\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1791190800,
+                    "end": 1791190800,
+                    "floating": false,
+                    "offset": 0,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                },
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1791277200,
+                    "end": 1791277200,
+                    "floating": false,
+                    "offset": 0,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Fremd\nBEGIN:DAYLIGHT\nDTSTART:19700308T020000\nTZOFFSETFROM:-0500\nTZOFFSETTO:-0400\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\nEND:DAYLIGHT\nBEGIN:STANDARD\nDTSTART:19701101T020000\nTZOFFSETFROM:-0400\nTZOFFSETTO:-0500\nRRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Fremd:20260110T120000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1768064400,
+                    "end": 1768064400,
+                    "floating": false,
+                    "offset": -18000,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Fremd\nBEGIN:DAYLIGHT\nDTSTART:19700308T020000\nTZOFFSETFROM:-0500\nTZOFFSETTO:-0400\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\nEND:DAYLIGHT\nBEGIN:STANDARD\nDTSTART:19701101T020000\nTZOFFSETFROM:-0400\nTZOFFSETTO:-0500\nRRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Fremd:20260404T120000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1775318400,
+                    "end": 1775318400,
+                    "floating": false,
+                    "offset": -14400,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Fremd\nBEGIN:DAYLIGHT\nDTSTART:19700308T020000\nTZOFFSETFROM:-0500\nTZOFFSETTO:-0400\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\nEND:DAYLIGHT\nBEGIN:STANDARD\nDTSTART:19701101T020000\nTZOFFSETFROM:-0400\nTZOFFSETTO:-0500\nRRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Fremd:20261010T120000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1791648000,
+                    "end": 1791648000,
+                    "floating": false,
+                    "offset": -14400,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Fremd\nBEGIN:STANDARD\nDTSTART:19700405T030000\nTZOFFSETFROM:+1100\nTZOFFSETTO:+1000\nRRULE:FREQ=YEARLY;BYMONTH=4;BYDAY=1SU\nEND:STANDARD\nBEGIN:DAYLIGHT\nDTSTART:19701004T020000\nTZOFFSETFROM:+1000\nTZOFFSETTO:+1100\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=1SU\nEND:DAYLIGHT\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Fremd:20260110T120000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1768006800,
+                    "end": 1768006800,
+                    "floating": false,
+                    "offset": 39600,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Fremd\nBEGIN:STANDARD\nDTSTART:19700405T030000\nTZOFFSETFROM:+1100\nTZOFFSETTO:+1000\nRRULE:FREQ=YEARLY;BYMONTH=4;BYDAY=1SU\nEND:STANDARD\nBEGIN:DAYLIGHT\nDTSTART:19701004T020000\nTZOFFSETFROM:+1000\nTZOFFSETTO:+1100\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=1SU\nEND:DAYLIGHT\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Fremd:20260404T120000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1775264400,
+                    "end": 1775264400,
+                    "floating": false,
+                    "offset": 39600,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Fremd\nBEGIN:STANDARD\nDTSTART:19700405T030000\nTZOFFSETFROM:+1100\nTZOFFSETTO:+1000\nRRULE:FREQ=YEARLY;BYMONTH=4;BYDAY=1SU\nEND:STANDARD\nBEGIN:DAYLIGHT\nDTSTART:19701004T020000\nTZOFFSETFROM:+1000\nTZOFFSETTO:+1100\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=1SU\nEND:DAYLIGHT\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Fremd:20261010T120000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1791594000,
+                    "end": 1791594000,
+                    "floating": false,
+                    "offset": 39600,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Fremd\nBEGIN:DAYLIGHT\nDTSTART:19700329T010000\nTZOFFSETFROM:+0000\nTZOFFSETTO:+0100\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\nEND:DAYLIGHT\nBEGIN:STANDARD\nDTSTART:19701025T020000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0000\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Fremd:20260110T120000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1768046400,
+                    "end": 1768046400,
+                    "floating": false,
+                    "offset": 0,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Fremd\nBEGIN:DAYLIGHT\nDTSTART:19700329T010000\nTZOFFSETFROM:+0000\nTZOFFSETTO:+0100\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\nEND:DAYLIGHT\nBEGIN:STANDARD\nDTSTART:19701025T020000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0000\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Fremd:20260404T120000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1775300400,
+                    "end": 1775300400,
+                    "floating": false,
+                    "offset": 3600,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Fremd\nBEGIN:DAYLIGHT\nDTSTART:19700329T010000\nTZOFFSETFROM:+0000\nTZOFFSETTO:+0100\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\nEND:DAYLIGHT\nBEGIN:STANDARD\nDTSTART:19701025T020000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0000\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Fremd:20261010T120000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1791630000,
+                    "end": 1791630000,
+                    "floating": false,
+                    "offset": 3600,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Fremd\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:-0300\nTZOFFSETTO:-0300\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Fremd:20260110T120000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1768057200,
+                    "end": 1768057200,
+                    "floating": false,
+                    "offset": -10800,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Fremd\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:-0300\nTZOFFSETTO:-0300\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Fremd:20260404T120000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1775314800,
+                    "end": 1775314800,
+                    "floating": false,
+                    "offset": -10800,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        },
+        {
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Fremd\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:-0300\nTZOFFSETTO:-0300\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Fremd:20261010T120000\nEND:VEVENT\nEND:VCALENDAR",
+            "events": [
+                {
+                    "title": "x",
+                    "allDay": false,
+                    "start": 1791644400,
+                    "end": 1791644400,
+                    "floating": false,
+                    "offset": -10800,
+                    "location": null,
+                    "description": null,
+                    "url": null,
+                    "rrule": null
+                }
+            ]
+        }
+    ],
+    "eventTexts": [
+        {
+            "language": "de",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Europe/Berlin:20261006T140000\nDTEND;TZID=Europe/Berlin:20261006T153000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OKT|6|Di.",
+            "short": "Di., 6. Okt. · 14:00–15:30",
+            "long": "Dienstag, 6. Oktober 2026 · 14:00–15:30",
+            "hint": null
+        },
+        {
+            "language": "de",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Europe/Berlin:20261006T140000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OKT|6|Di.",
+            "short": "Di., 6. Okt. · 14:00",
+            "long": "Dienstag, 6. Oktober 2026 · 14:00",
+            "hint": null
+        },
+        {
+            "language": "de",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Europe/Berlin:20261006T220000\nDTEND;TZID=Europe/Berlin:20261007T020000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OKT|6|Di.",
+            "short": "Di., 6. Okt., 22:00 – Mi., 7. Okt., 02:00",
+            "long": "Dienstag, 6. Oktober 2026, 22:00 – Mittwoch, 7. Oktober 2026, 02:00",
+            "hint": null
+        },
+        {
+            "language": "de",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Europe/Berlin:20261006T220000\nDTEND;TZID=Europe/Berlin:20261007T000000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OKT|6|Di.",
+            "short": "Di., 6. Okt. · 22:00–00:00",
+            "long": "Dienstag, 6. Oktober 2026 · 22:00–00:00",
+            "hint": null
+        },
+        {
+            "language": "de",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Europe/Berlin:20270306T100000\nDURATION:PT1H\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "MÄRZ|6|Sa.",
+            "short": "Sa., 6. März 2027 · 10:00–11:00",
+            "long": "Samstag, 6. März 2027 · 10:00–11:00",
+            "hint": null
+        },
+        {
+            "language": "de",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;VALUE=DATE:20261224\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "DEZ|24|Do.",
+            "short": "Do., 24. Dez.",
+            "long": "Donnerstag, 24. Dezember 2026",
+            "hint": null
+        },
+        {
+            "language": "de",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;VALUE=DATE:20261224\nDTEND;VALUE=DATE:20261227\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "DEZ|24|Do.",
+            "short": "Do., 24. Dez. – Sa., 26. Dez.",
+            "long": "Donnerstag, 24. Dezember 2026 – Samstag, 26. Dezember 2026",
+            "hint": null
+        },
+        {
+            "language": "de",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;VALUE=DATE:20261230\nDTEND;VALUE=DATE:20270103\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "DEZ|30|Mi.",
+            "short": "Mi., 30. Dez. 2026 – Sa., 2. Jan. 2027",
+            "long": "Mittwoch, 30. Dezember 2026 – Samstag, 2. Januar 2027",
+            "hint": null
+        },
+        {
+            "language": "de",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:20261006T120000Z\nDTEND:20261006T130000Z\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OKT|6|Di.",
+            "short": "Di., 6. Okt. · 14:00–15:00",
+            "long": "Dienstag, 6. Oktober 2026 · 14:00–15:00",
+            "hint": null
+        },
+        {
+            "language": "de",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=America/New_York:20261006T140000\nDTEND;TZID=America/New_York:20261006T153000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OKT|6|Di.",
+            "short": "Di., 6. Okt. · 20:00–21:30",
+            "long": "Dienstag, 6. Oktober 2026 · 20:00–21:30",
+            "hint": "14:00–15:30|New York"
+        },
+        {
+            "language": "de",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=America/New_York:20261006T200000\nDTEND;TZID=America/New_York:20261006T213000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OKT|7|Mi.",
+            "short": "Mi., 7. Okt. · 02:00–03:30",
+            "long": "Mittwoch, 7. Oktober 2026 · 02:00–03:30",
+            "hint": "Di. 20:00–21:30|New York"
+        },
+        {
+            "language": "de",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Europe/Paris:20260706T140000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "JULI|6|Mo.",
+            "short": "Mo., 6. Juli · 14:00",
+            "long": "Montag, 6. Juli 2026 · 14:00",
+            "hint": null
+        },
+        {
+            "language": "en",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Europe/Berlin:20261006T140000\nDTEND;TZID=Europe/Berlin:20261006T153000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OCT|6|Tue",
+            "short": "Tue, Oct 6 · 14:00–15:30",
+            "long": "Tuesday, October 6, 2026 · 14:00–15:30",
+            "hint": null
+        },
+        {
+            "language": "en",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Europe/Berlin:20261006T140000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OCT|6|Tue",
+            "short": "Tue, Oct 6 · 14:00",
+            "long": "Tuesday, October 6, 2026 · 14:00",
+            "hint": null
+        },
+        {
+            "language": "en",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Europe/Berlin:20261006T220000\nDTEND;TZID=Europe/Berlin:20261007T020000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OCT|6|Tue",
+            "short": "Tue, Oct 6, 22:00 – Wed, Oct 7, 02:00",
+            "long": "Tuesday, October 6, 2026, 22:00 – Wednesday, October 7, 2026, 02:00",
+            "hint": null
+        },
+        {
+            "language": "en",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Europe/Berlin:20261006T220000\nDTEND;TZID=Europe/Berlin:20261007T000000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OCT|6|Tue",
+            "short": "Tue, Oct 6 · 22:00–00:00",
+            "long": "Tuesday, October 6, 2026 · 22:00–00:00",
+            "hint": null
+        },
+        {
+            "language": "en",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Europe/Berlin:20270306T100000\nDURATION:PT1H\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "MAR|6|Sat",
+            "short": "Sat, Mar 6, 2027 · 10:00–11:00",
+            "long": "Saturday, March 6, 2027 · 10:00–11:00",
+            "hint": null
+        },
+        {
+            "language": "en",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;VALUE=DATE:20261224\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "DEC|24|Thu",
+            "short": "Thu, Dec 24",
+            "long": "Thursday, December 24, 2026",
+            "hint": null
+        },
+        {
+            "language": "en",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;VALUE=DATE:20261224\nDTEND;VALUE=DATE:20261227\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "DEC|24|Thu",
+            "short": "Thu, Dec 24 – Sat, Dec 26",
+            "long": "Thursday, December 24, 2026 – Saturday, December 26, 2026",
+            "hint": null
+        },
+        {
+            "language": "en",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;VALUE=DATE:20261230\nDTEND;VALUE=DATE:20270103\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "DEC|30|Wed",
+            "short": "Wed, Dec 30, 2026 – Sat, Jan 2, 2027",
+            "long": "Wednesday, December 30, 2026 – Saturday, January 2, 2027",
+            "hint": null
+        },
+        {
+            "language": "en",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:20261006T120000Z\nDTEND:20261006T130000Z\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OCT|6|Tue",
+            "short": "Tue, Oct 6 · 14:00–15:00",
+            "long": "Tuesday, October 6, 2026 · 14:00–15:00",
+            "hint": null
+        },
+        {
+            "language": "en",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=America/New_York:20261006T140000\nDTEND;TZID=America/New_York:20261006T153000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OCT|6|Tue",
+            "short": "Tue, Oct 6 · 20:00–21:30",
+            "long": "Tuesday, October 6, 2026 · 20:00–21:30",
+            "hint": "14:00–15:30|New York"
+        },
+        {
+            "language": "en",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=America/New_York:20261006T200000\nDTEND;TZID=America/New_York:20261006T213000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "OCT|7|Wed",
+            "short": "Wed, Oct 7 · 02:00–03:30",
+            "long": "Wednesday, October 7, 2026 · 02:00–03:30",
+            "hint": "Tue 20:00–21:30|New York"
+        },
+        {
+            "language": "en",
+            "ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART;TZID=Europe/Paris:20260706T140000\nEND:VEVENT\nEND:VCALENDAR",
+            "tile": "JUL|6|Mon",
+            "short": "Mon, Jul 6 · 14:00",
+            "long": "Monday, July 6, 2026 · 14:00",
+            "hint": null
+        }
+    ]
 }

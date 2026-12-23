@@ -254,13 +254,27 @@ extension Messenger {
 
     /// Status in Chats teilen (SharedStories): Die Nachricht trägt nur die ID (Message.sharedStory) und [text] als Hinweis für
     /// ältere Versionen – die Vorschau baut jedes Gerät aus dem Status, der bei ihm liegt.
-    public func shareStory(_ id: String, to chats: [String], text: String) async throws {
-        guard let s = store.story(id) else { return }
-        for chat in chats {
+    /// Nur in Chats mit dem eigenen Konto (canShareIn); was in einem Chat scheitert, hält die übrigen nicht auf. [available] false = der
+    /// Status ist weg, abgelaufen oder aus einem Netz.
+    @discardableResult
+    public func shareStory(_ id: String, to chats: [String], text: String) async -> (sent: Int, skipped: Int, available: Bool) {
+        var seen = Set<String>()
+        let targets = chats.filter { seen.insert($0).inserted }
+        guard let s = store.story(id), store.netStory(s.id) == nil, s.expiresAt > Store.now() else { return (0, targets.count, false) }
+        var sent = 0
+        for chat in targets where canShareStory(in: chat) {
             var draft = OutgoingMessage(text: text)
             draft.sharedStory = s.originalId
-            try await send(draft, to: chat)
+            if (try? await send(draft, to: chat)) != nil { sent += 1 }
         }
+        return (sent, targets.count - sent, true)
+    }
+
+    /// Einzelchats, Gruppen und Broadcast-Listen mit dem eigenen Konto – kein Netz, kein Pseudonym (SharedStories.canShareIn).
+    func canShareStory(in chat: String) -> Bool {
+        if chat.isNetChat { return false }
+        if let g = store.group(chat) { return g.active && !g.anonymous }
+        return true
     }
 
     // ---------------------------------------------------------------- Verteilen

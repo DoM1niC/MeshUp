@@ -48,6 +48,15 @@ final class ChatTargetsTests: XCTestCase {
         XCTAssertEqual(found[0].chats.map(\.id), ["g"])
     }
 
+    /// „Status teilen“ (forStoryShare): keine Netz-Chats, keine Bridges, keine Pseudonyme.
+    func testStoryTargets() {
+        var hidden = summary("anon", name: "Anonym", at: 1, group: true)
+        hidden.group?.selfKey = "p"
+        let chats = [summary("a", name: "Anna", at: 1), summary("x:bridge:1", name: "WhatsApp", at: 1), summary("g", name: "Gruppe", at: 1, group: true),
+                     summary("bridge", name: "Bridge", at: 1), hidden]
+        XCTAssertEqual(chats.filter { ChatTargets.takesStory($0, bridges: ["bridge"]) }.map(\.id), ["a", "g"])
+    }
+
     /// Kontakte der Netze ohne Chat: je Netz ein Abschnitt, nur beim Suchen, auch über die Nummer (netPeopleWithoutChat der App).
     func testNetworkPeopleOnlyWhileSearching() {
         func person(_ id: String, _ name: String, phone: String? = nil, favorite: Bool = false) -> NetPerson {

@@ -185,6 +185,49 @@ final class NetworksMessengerTests: XCTestCase {
         XCTAssertFalse(after.contains { $0.id == chatId })
     }
 
+    /// Ältere Nachrichten anfordern: „wird geladen“, bis der Verlauf kommt; „nichts Älteres“ hält eine Stunde.
+    func testBackfillState() async throws {
+        let phone = try await peer("Dominic"), bridge = try await peer("Bridge")
+        _ = await phone.core.pairBridge(link(bridge, secret: Crypto.randomBytes(16)))
+        try await deliver(phone, bridge, open: false)
+        var hello = NetHello()
+        hello.owner = Self.owner
+        hello.networks = [NetNetwork(id: "whatsapp", displayName: "WhatsApp")]
+        let dm = NetChat(chatId: "!alt:bridge.meshup.invalid", network: "whatsapp", kind: "dm")
+        try await bridgeSends(bridge, phone, [.hello(hello), .chat(dm)])
+        let chat = NetIds.chat(bridge.key, dm.chatId)
+
+        func request(_ answer: (String) -> [NetPayload]) async throws -> NetBackfillView? {
+            let asked = Task { await phone.core.requestNetBackfill(chat) }
+            var id: String?
+            for _ in 0..<100 where id == nil {
+                try await Task.sleep(for: .milliseconds(20))
+                for case .net(.command(let c, "backfill", _)) in try await deliver(phone, bridge, open: false) { id = c }
+            }
+            let loading = await phone.core.netBackfills()[chat]
+            XCTAssertEqual(loading?.loading, true)
+            try await bridgeSends(bridge, phone, answer(try XCTUnwrap(id)))
+            await asked.value
+            return await phone.core.netBackfills()[chat]
+        }
+
+        let failed = try await request { [.result(NetResult(id: $0, ok: false, error: nil))] }
+        XCTAssertNil(failed, "Fehler: gleich wieder möglich")
+        let pending = try await request { [.result(NetResult(id: $0, ok: true, data: #"{"pending":"true"}"#))] }
+        XCTAssertEqual(pending?.loading, true, "das Handy muss erst antworten")
+        var ev = NetEvent(chatId: dm.chatId, eventId: "$alt:bridge.meshup.invalid", sender: "@whatsapp_1:bridge.meshup.invalid", at: 5)
+        ev.inner = try Payload.message(MessagePayload(id: ev.eventId, sentAt: ev.at, text: "früher")).encode()
+        try await bridgeSends(bridge, phone, [.backfill(try XCTUnwrap(backfill(ev)))])
+        let after = await phone.core.netBackfills()[chat]
+        XCTAssertNil(after)
+        let done = try await request { [.result(NetResult(id: $0, ok: true, data: #"{"done":true}"#))] }
+        XCTAssertEqual(done?.done, true)
+        // Danach fragt die App eine Weile nicht mehr.
+        await phone.core.requestNetBackfill(chat)
+        let still = try await deliver(phone, bridge, open: false)
+        XCTAssertFalse(still.contains { if case .net(.command(_, "backfill", _)) = $0 { true } else { false } })
+    }
+
     private func backfill(_ ev: NetEvent) throws -> NetBackfill? {
         var w = CBORWriter()
         w.startArray()

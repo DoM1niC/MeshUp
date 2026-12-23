@@ -191,10 +191,18 @@ extension Messenger {
     @discardableResult
     public func sendFile(_ draft: FileDraft, to chat: String, replyTo: String? = nil, album: AlbumInfo? = nil, sentAt: Int64? = nil,
                          viewOnce: Bool = false) async throws -> String {
-        if album == nil, !viewOnce, let contact = Cards.kindOfFile(name: draft.name, mime: draft.mime),
-           let data = try? Data(contentsOf: draft.url), data.count <= Cards.maxFileBytes, let text = String(data: data, encoding: .utf8) {
-            if contact, !Cards.contacts(text).isEmpty, data.count <= Cards.maxCardBytes { return try await sendContacts(vcard: text, to: chat) }
-            if !contact, let event = Cards.singleEvent(text), data.count <= Cards.maxCardBytes { return try await sendEvent(ics: text, event: event, to: chat) }
+        if album == nil, !viewOnce, Cards.kindOfFile(name: draft.name, mime: draft.mime) != nil, let data = try? Data(contentsOf: draft.url),
+           let (_, card) = Cards.file(data, name: draft.name, mime: draft.mime) {
+            // Mehrere Termine, zu viele Kontakte oder zu groß: eine gewöhnliche Datei (Cards.fromFile).
+            if let text = card.vcard {
+                let cards = Cards.contacts(text)
+                if cards.count <= Cards.maxContacts {
+                    if text.utf8.count <= Cards.maxCardBytes { return try await sendContacts(vcard: text, to: chat) }
+                    if let small = ContactShare.prepare(cards) { return try await sendContacts(vcard: small, to: chat) }
+                }
+            } else if let text = card.ics, text.utf8.count <= Cards.maxCardBytes, let event = Cards.singleEvent(text) {
+                return try await sendEvent(ics: text, event: event, to: chat)
+            }
         }
         let files = self.files
         let url = draft.url
@@ -516,7 +524,25 @@ extension Messenger {
         await refreshWanted()
     }
 
-    /// Um den Live-Standort bitten (LocationRequests): Text für Ältere und locationRequest bis jetzt + 24 h.
+    /// Ob man hier um den Live-Standort bitten kann – und wenn nicht, warum (LocationRequests.Check der App).
+    public enum LocationRequestCheck: Equatable, Sendable {
+        case ok, notDirect, blocked
+        /// Die eigene Bitte [id] läuft noch.
+        case alreadyOpen(id: String)
+        /// Der Kontakt teilt seinen Live-Standort schon.
+        case alreadySharing
+    }
+
+    public func checkLocationRequest(in chat: String, now: Int64 = Store.now()) -> LocationRequestCheck {
+        guard !isGroupChat(chat), !chat.isNetChat, !BroadcastRules.isListId(chat), chat != myKey else { return .notDirect }
+        if store.contact(chat)?.blocked == true { return .blocked }
+        let open = store.messagesWithMedia(chat: chat, outgoing: true) { $0.locationRequest.map { $0.answer == MessageMedia.LocationRequest.open && $0.until > now } ?? false }
+        if let id = open.first?.id { return .alreadyOpen(id: id) }
+        return store.messagesWithMedia(chat: chat, outgoing: false, where: { $0.location?.isActive(now: now) == true }).isEmpty ? .ok : .alreadySharing
+    }
+
+    /// Um den Live-Standort bitten (LocationRequests): Text für Ältere und locationRequest bis jetzt + 24 h. Je Chat höchstens eine
+    /// offene Bitte (vorher [checkLocationRequest]).
     @discardableResult
     public func requestLiveLocation(in chat: String) async throws -> String {
         let now = Store.now()

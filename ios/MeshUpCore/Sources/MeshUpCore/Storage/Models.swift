@@ -199,6 +199,8 @@ public struct ChatSummary: Sendable, Equatable, Identifiable {
     public var group: GroupInfo?
     /// Broadcast-Liste (Broadcast/): [contact] ist dann nur eine Attrappe mit Listen-ID und -Namen.
     public var broadcast: BroadcastInfo?
+    /// Gruppe in einem Netz: Name dessen, von dem [last] kommt.
+    public var netSender: String?
     public var id: String { contact.key }
 }
 

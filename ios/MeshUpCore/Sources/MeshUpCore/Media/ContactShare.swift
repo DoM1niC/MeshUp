@@ -72,6 +72,11 @@ public enum ContactShare {
             self.prefix = prefix
             self.suffix = suffix
         }
+
+        /// „Dr. Max Peter Mustermann jr.“
+        public var display: String {
+            [prefix, given, additional, family, suffix].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " ")
+        }
     }
 
     /// Ein Kontakt zum Teilen (ContactCard der App).
@@ -113,6 +118,12 @@ public enum ContactShare {
             let s = [organization, department].compactMap { $0 }.joined(separator: ", ")
             return s.trimmingCharacters(in: .whitespaces).isEmpty ? nil : s
         }
+
+        /// Erste Nummer bzw. E-Mail-Adresse – für die Karte im Chat.
+        public var primary: String? { (phones.first ?? emails.first)?.value }
+
+        /// Wie viele Nummern, Adressen und Webseiten außer [primary] noch darin stecken („+2 weitere“).
+        public var moreCount: Int { max(0, phones.count + emails.count + addresses.count + urls.count - (primary != nil ? 1 : 0)) }
 
         /// Ohne die abgewählten Felder ([off]: „photo“, „p0“ = erste Nummer, „e0“, „a0“, „u0“, „org“, „bday“).
         public func filtered(_ off: Set<String>) -> Card {
