@@ -288,7 +288,7 @@ struct MessageBubble: View {
     private var edgeToEdge: Bool {
         guard !message.deleted, !message.forwarded, !quotes, message.storyId == nil, message.poll == nil, message.link == nil,
               message.media?.viewOnce == nil else { return false }
-        if album { return row.parts.allSatisfy { $0.text.isEmpty } }
+        if album { return true }
         guard message.text.isEmpty else { return false }
         if message.hasImage { return true }
         guard let f = message.media?.file else { return false }
@@ -339,8 +339,8 @@ struct MessageBubble: View {
         }
     }
 
-    /// Nachricht, deren Text darunter steht; beim Album der erste Teil mit Bildunterschrift.
-    private var caption: ChatMessage? { album ? row.parts.first { !$0.text.isEmpty } : message.text.isEmpty ? nil : message }
+    /// Nachricht, deren Text darunter steht (Teile eines Albums haben keinen, ChatItems.albumPart).
+    private var caption: ChatMessage? { message.text.isEmpty ? nil : message }
 }
 
 /// Abstand des Texts zum Rand der Blase.
@@ -673,6 +673,7 @@ struct MessageImage: View {
         .frame(width: frame.width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: frame.corner, style: .continuous))
         .contentShape(Rectangle())
+        .lightboxSource(message.id)
         // Im Chat: Großansicht mit allen Medien (Chats/MediaLightbox.swift).
         .onTapGesture { if image != nil { if let lightbox { lightbox(message) } else { full = true } } }
         .accessibilityElement()
@@ -740,6 +741,14 @@ final class ChatImages {
         guard let image = await Task.detached(priority: .userInitiated, operation: { ChatImages.decode(data, pixel: size) }).value else { return nil }
         cache.setObject(image, forKey: k, cost: Int(image.size.width * image.size.height * image.scale * image.scale) * 4)
         return image
+    }
+
+    /// Bilddatei, längste Seite [side] Punkte.
+    static func file(_ url: URL, side: CGFloat) async -> UIImage? {
+        let pixel = side * UIScreen.main.scale
+        return await Task.detached(priority: .userInitiated) {
+            (try? Data(contentsOf: url, options: .mappedIfSafe)).flatMap { ChatImages.decode($0, pixel: pixel) }
+        }.value
     }
 
     nonisolated static func decode(_ data: Data, pixel: CGFloat) -> UIImage? {

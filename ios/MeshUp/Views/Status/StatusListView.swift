@@ -16,15 +16,12 @@ struct StatusListView: View {
     /// Kamera für einen Status (Status/StoryEditorApp.swift) und was sie aufgenommen hat.
     @State private var camera: CameraMode?
     @State private var shot: Shot?
+    /// Aufnahme, bis die Kamera ganz zu ist – dann öffnet der Editor.
+    @State private var taken: Shot?
     /// „Layout“: mehrere Fotos zu einer Collage (Status/StoryCollageView.swift).
     @State private var layoutItems: [PhotosPickerItem] = []
     @State private var collage: CollageItems?
     @State private var filter = StoryFilter.all
-
-    private enum CameraMode: String, Identifiable {
-        case photo, video
-        var id: String { rawValue }
-    }
 
     private struct Shot: Identifiable {
         let id = UUID()
@@ -68,7 +65,7 @@ struct StatusListView: View {
                         Label("Foto- oder Videostatus", systemImage: "photo")
                     }
                     .accessibilityIdentifier("status.newPhoto")
-                    if StoryCameraPicker.available {
+                    if ChatCameraFlow.available {
                         Button { camera = .photo } label: { Label("Kamera", systemImage: "camera") }
                             .accessibilityIdentifier("status.camera")
                         Button { camera = .video } label: { Label("Video", systemImage: "video") }
@@ -130,8 +127,11 @@ struct StatusListView: View {
             .fullScreenCover(item: $photo) { PhotoStoryComposer(data: $0.data) }
             // Videostatus (Status/StoryVideo.swift).
             .fullScreenCover(item: $video) { VideoStoryComposer(url: $0.url) }
-            .fullScreenCover(item: $camera) { mode in
-                StoryCameraPicker(video: mode == .video) { shot = Shot(media: $0) }.ignoresSafeArea()
+            .fullScreenCover(item: $camera, onDismiss: {
+                shot = taken
+                taken = nil
+            }) { mode in
+                CameraScreen(modes: CameraModes.status, start: mode) { taken = Shot(media: $0) }
             }
             .fullScreenCover(item: $shot) { s in
                 switch s.media {
@@ -210,12 +210,7 @@ struct StatusListView: View {
 
     private func chip(_ label: String, _ selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label)
-                .font(.subheadline.weight(.medium))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .foregroundStyle(selected ? MeshTheme.onAccent : Color.primary)
-                .background(selected ? MeshTheme.accent : Color(.secondarySystemFill), in: Capsule())
+            FilterChipLabel(title: Text(label), selected: selected)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

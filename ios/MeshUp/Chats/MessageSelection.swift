@@ -148,7 +148,8 @@ struct MessageSelectionBar: View {
         let closable = one.map { abilities.pollEnd && $0.outgoing && $0.poll != nil && !$0.pollClosed && !$0.deleted } ?? false
         let info = one.map { $0.outgoing && !$0.deleted && $0.kind != .system } ?? false
         let savable = selected.filter(MediaSave.canSave)
-        if target != nil || pinnable || shareable || !savable.isEmpty || closable || info {
+        let posts = MessagePostItems.offered(selected)
+        if target != nil || pinnable || shareable || posts || !savable.isEmpty || closable || info {
             Menu {
                 if let target {
                     Button {
@@ -191,6 +192,7 @@ struct MessageSelectionBar: View {
                         }
                     } label: { Label("Speichern", systemImage: "square.and.arrow.down") }
                 }
+                if posts { MessagePostItems(messages: selected, extras: extras, done: done) }
                 if closable, let m = one {
                     Button { done(); extras.closingPoll = m } label: { Label("Umfrage beenden", systemImage: "checkmark.circle") }
                 }

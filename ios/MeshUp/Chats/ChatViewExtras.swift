@@ -103,23 +103,6 @@ final class ChatExtras {
 
 // ---------------------------------------------------------------- Menüs
 
-/// Foto bzw. Video einer Nachricht für den Status-Editor (wie ui/stories/StoryFromChat.kt) – nur, was ganz auf dem Gerät liegt.
-struct StoryFromChat: Identifiable {
-    let id = UUID()
-    var photo: Data?
-    var video: URL?
-
-    @MainActor
-    static func make(_ m: ChatMessage) async -> StoryFromChat? {
-        if GalleryMedia.isVideo(m) {
-            guard let url = await AppModel.shared.fileURL(m) else { MediaModel.shared.error = String(localized: "Das Video ist noch nicht geladen"); return nil }
-            return StoryFromChat(video: url)
-        }
-        guard let data = await GalleryMedia.imageData(m) else { MediaModel.shared.error = String(localized: "Das Foto ist noch nicht geladen"); return nil }
-        return StoryFromChat(photo: data)
-    }
-}
-
 /// Zusätzliche Einträge im ⋮-Menü des Chats: Suchen, Medien, Markierte, Threads (mit Zahl ungelesener), Hintergrund.
 struct ChatMenuExtras: View {
     let chat: String
@@ -145,6 +128,7 @@ struct ChatExtrasSheets: ViewModifier {
     let chat: String
     let title: String
     @Bindable var extras: ChatExtras
+    @Namespace private var lightboxSpace
 
     func body(content: Content) -> some View {
         content
@@ -156,7 +140,10 @@ struct ChatExtrasSheets: ViewModifier {
                     extras.jump = m.id
                 }
             }
+            .environment(\.lightboxSpace, lightboxSpace)
             .sheet(item: $extras.info) { m in MessageInfoView(message: m) }
+            // Eigene Sticker-Pakete für „Zu Sticker-Paket hinzufügen“ im Menü einer Nachricht.
+            .task { if StickerModel.shared.packs.isEmpty { await StickerModel.shared.reload() } }
             // Wer reagiert hat – in Ankündigungsgruppen mit „N weitere Mitglieder“ (Views/Social/TallyViews.swift).
             .sheet(item: $extras.reactions) { m in MessageDetailsSheet(details: .reactions(m.id), chat: m.chat) }
             .sheet(item: $extras.picker) { m in
@@ -196,9 +183,7 @@ struct ChatExtrasSheets: ViewModifier {
                 }
             }
             .fullScreenCover(item: $extras.cutout) { c in StickerCreatorView(image: c.image, chat: chat) }
-            .fullScreenCover(item: $extras.story) { s in
-                if let url = s.video { VideoStoryComposer(url: url) } else if let data = s.photo { PhotoStoryComposer(data: data) }
-            }
+            .fullScreenCover(item: $extras.story) { StoryQueueComposer(items: $0.items) }
             .onDisappear { extras.stopTyping(chat) }
     }
 }

@@ -56,7 +56,7 @@ struct MessageMenu: View {
                 if !m.reactions.isEmpty {
                     Button { extras.reactions = m } label: { Label("Reaktionen ansehen", systemImage: "heart.text.square") }
                 }
-                more
+                more(parts)
             }
         }
         Section {
@@ -84,36 +84,31 @@ struct MessageMenu: View {
         }
     }
 
-    /// Seltenes: Teilen, Feed, Status, Sticker.
+    /// Seltenes: Teilen, Speichern, Feed, Status, Sticker – ein Album mit allen Teilen.
     @ViewBuilder
-    private var more: some View {
-        let visual = GalleryMedia.isVisual(message)
-        let sticker = message.media?.sticker != nil
-        if visual || sticker || ShareOut.canShare(message) || FeedFromChatButton.eligible(message) {
+    private func more(_ parts: [ChatMessage]) -> some View {
+        let shareable = parts.allSatisfy(ShareOut.canShare)
+        if shareable || MessagePostItems.offered(parts) {
             Menu {
-                ShareOutButton(message: message)
-                if MediaSave.canSave(message) {
+                if shareable {
                     Button {
                         Task { @MainActor in
-                            // Das Menü erst schließen lassen, sonst kann iOS die Dateiauswahl nicht zeigen.
+                            // Das Menü erst schließen lassen, sonst kann iOS das Teilen-Menü nicht zeigen.
                             try? await Task.sleep(nanoseconds: 350_000_000)
-                            await MediaSave.save([message])
+                            if await !ShareOut.share(parts) { ShareOutFailure.shared.show() }
+                        }
+                    } label: { Label("Teilen", systemImage: "square.and.arrow.up") }
+                }
+                if parts.contains(where: MediaSave.canSave) {
+                    Button {
+                        Task { @MainActor in
+                            // Wie beim Teilen: erst muss das Menü zu sein.
+                            try? await Task.sleep(nanoseconds: 350_000_000)
+                            await MediaSave.save(parts)
                         }
                     } label: { Label("Speichern", systemImage: "square.and.arrow.down") }
                 }
-                // „Im Feed posten“ (Views/Social/FeedFromChat.swift).
-                FeedFromChatButton(message: message)
-                if sticker {
-                    Button { Task { await StickerModel.shared.addFavorite(message) } } label: { Label("Zu Favoriten", systemImage: "star.circle") }
-                }
-                if visual {
-                    Button { Task { extras.story = await StoryFromChat.make(message) } } label: { Label("Als Status posten", systemImage: "circle.dashed") }
-                    if !GalleryMedia.isVideo(message) {
-                        Button { Task { if let i = await GalleryMedia.image(message) { extras.cutout = IdentifiedImage(image: i) } } } label: {
-                            Label("Motiv ausschneiden", systemImage: "scissors")
-                        }
-                    }
-                }
+                MessagePostItems(messages: parts, extras: extras)
             } label: { Label("Teilen und mehr", systemImage: "square.and.arrow.up") }
         }
     }

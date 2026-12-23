@@ -20,6 +20,18 @@ extension View {
         }
     }
 
+    /// Hinweis unter dem Kopf eines Chats: ab iOS 26 eine schwebende Glasfläche, davor über die ganze Breite auf Material.
+    @ViewBuilder
+    func floatingBar() -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+        } else {
+            background(.bar)
+        }
+    }
+
     /// Hauptknopf eines Bildschirms in der Akzentfarbe, mit darauf lesbarer Schrift (helle Akzente im dunklen Design: dunkle Schrift).
     @ViewBuilder
     func prominentButton() -> some View {

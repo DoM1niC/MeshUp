@@ -14,19 +14,21 @@ struct ChatWallpaperView: View {
 
     var body: some View {
         let w = preview ?? prefs.wallpaper(for: chat)
-        let base = w.color != 0 ? Color(argb: w.color) : Color(.systemGroupedBackground)
+        let own = w.color != 0 && !w.image
+        let base = own ? Color(argb: w.color) : MeshTheme.chat.wallpaper
+        let dim = scheme == .dark && (w.image || own) ? Double(min(80, w.dim)) / 100 : 0
         ZStack {
             base
+            if own { Color.black.opacity(dim) }
             if w.image, let img = previewImage ?? image {
                 GeometryReader { geo in
                     Image(uiImage: img).resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height).clipped()
                 }
             } else if w.pattern {
-                WallpaperPattern(dark: scheme == .dark || (w.color != 0 && Color(argb: w.color).isDark))
+                // Auf eigener Farbe: dunkles Muster auf hellem Grund, helles auf dunklem – so dezent wie im Design.
+                WallpaperPattern(color: !own ? MeshTheme.chat.doodle : base.isDark || dim > 0.4 ? .white.opacity(0.05) : .black.opacity(0.07))
             }
-            if scheme == .dark && w.dim > 0 && (w.image || w.color != 0) {
-                Color.black.opacity(Double(min(80, w.dim)) / 100)
-            }
+            if w.image { Color.black.opacity(dim) }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -41,33 +43,37 @@ struct ChatWallpaperView: View {
     }
 }
 
-/// Dezentes Muster aus Symbolen (wie das Doodle-Muster der App), gekachelt.
+/// Dezentes Kritzelmuster der App (chatWallpaper): Symbole in versetzten Reihen, je Zelle fest „zufällig“ gedreht und verschoben.
 struct WallpaperPattern: View {
-    let dark: Bool
-    private static let symbols = ["bubble.left", "heart", "star", "paperplane", "camera", "music.note", "leaf", "moon", "cloud", "bolt",
-                                  "face.smiling", "location", "phone", "gift", "sun.max", "bicycle"]
+    let color: Color
+    private static let symbols = ["bubble.left", "heart", "star", "camera", "music.note", "cloud", "pawprint", "birthday.cake", "cup.and.saucer",
+                                  "face.smiling", "camera.macro", "sun.max", "headphones"]
 
     var body: some View {
         Canvas { ctx, size in
-            let step: CGFloat = 54
-            var i = 0
-            var y: CGFloat = 10
-            var row = 0
-            while y < size.height + step {
-                var x: CGFloat = row % 2 == 0 ? 10 : 10 + step / 2
-                while x < size.width + step {
-                    if let sym = ctx.resolveSymbol(id: i % Self.symbols.count) {
-                        ctx.draw(sym, at: CGPoint(x: x, y: y))
+            let cell: CGFloat = 58, half: CGFloat = 11
+            var row: Int32 = 0
+            var y = -cell / 2
+            while y < size.height + cell {
+                var col: Int32 = 0
+                var x = row % 2 == 0 ? -cell / 2 : 0
+                while x < size.width + cell {
+                    let seed = Int(((row &* 73_856_093) ^ (col &* 19_349_663)).magnitude)
+                    if let symbol = ctx.resolveSymbol(id: seed % Self.symbols.count) {
+                        var place = ctx
+                        place.translateBy(x: x + CGFloat(seed / 13 % 14) - 7 + half, y: y + CGFloat(seed / 17 % 14) - 7 + half)
+                        place.rotate(by: .degrees(Double(seed / 7 % 50) - 25))
+                        place.draw(symbol, at: .zero)
                     }
-                    i += 7
-                    x += step
+                    x += cell
+                    col += 1
                 }
-                y += step * 0.8
+                y += cell * 0.86
                 row += 1
             }
         } symbols: {
             ForEach(Self.symbols.indices, id: \.self) { i in
-                Image(systemName: Self.symbols[i]).font(.system(size: 17)).foregroundStyle(dark ? Color.white.opacity(0.06) : Color.black.opacity(0.05)).tag(i)
+                Image(systemName: Self.symbols[i]).font(.system(size: 18)).foregroundStyle(color).tag(i)
             }
         }
     }
@@ -131,7 +137,7 @@ struct WallpaperEditorView: View {
                             newImage = nil
                         } label: {
                             Circle()
-                                .fill(c == 0 ? Color(.systemGroupedBackground) : Color(argb: c))
+                                .fill(c == 0 ? MeshTheme.chat.wallpaper : Color(argb: c))
                                 .overlay(Circle().strokeBorder(draft.color == c && !draft.image ? MeshTheme.accent : Color.secondary.opacity(0.3), lineWidth: draft.color == c && !draft.image ? 3 : 1))
                                 .overlay { if c == 0 { Text("Std").font(.caption2).foregroundStyle(.secondary) } }
                                 .frame(width: 38, height: 38)
@@ -141,7 +147,7 @@ struct WallpaperEditorView: View {
                     }
                 }
                 ColorPicker("Eigene Farbe", selection: Binding(
-                    get: { draft.color == 0 ? Color(.systemGroupedBackground) : Color(argb: draft.color) },
+                    get: { draft.color == 0 ? MeshTheme.chat.wallpaper : Color(argb: draft.color) },
                     set: { draft.color = $0.argb | 0xFF00_0000; draft.image = false; newImage = nil }
                 ), supportsOpacity: false)
             }

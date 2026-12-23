@@ -47,6 +47,17 @@ final class StickerModel {
         await reload()
     }
 
+    /// Sticker einer Nachricht in ein eigenes Paket (nil = neues); Name des Pakets, nil = der Sticker ist nicht auf dem Gerät.
+    func add(_ message: ChatMessage, to pack: String?) async -> String? {
+        guard let messenger, let data = await messenger.stickerData(of: message), !data.isEmpty else { return nil }
+        let fresh = String(localized: "Meine Sticker")
+        var target = pack
+        if target == nil { target = await messenger.createStickerPack(fresh) }
+        guard let target, await messenger.saveSticker(from: message, favorite: false, pack: target) != nil else { return nil }
+        await reload()
+        return packs.first { $0.id == target }?.name ?? fresh
+    }
+
     /// „Zu Favoriten“ aus einer Nachricht (Langdruck-Menü).
     func addFavorite(_ message: ChatMessage) async {
         if await messenger?.saveSticker(from: message, favorite: true) == nil {
@@ -337,9 +348,9 @@ struct StickerDetailSheet: View {
                         .accessibilityIdentifier("sticker.favorite")
                         Menu {
                             ForEach(stickers.packs) { p in
-                                Button(p.name) { Task { await add(to: p.id, name: p.name) } }
+                                Button(p.name) { Task { await add(to: p.id) } }
                             }
-                            Button { Task { await addToNewPack() } } label: { Label("Neues Paket", systemImage: "plus") }
+                            Button { Task { await add(to: nil) } } label: { Label("Neues Paket", systemImage: "plus") }
                         } label: {
                             Label("Zu Sticker-Paket hinzufügen", systemImage: "plus.square.on.square").frame(maxWidth: .infinity)
                         }
@@ -371,15 +382,9 @@ struct StickerDetailSheet: View {
         await stickers.reload()
     }
 
-    private func add(to pack: String, name: String) async {
-        let saved = await model.messenger?.saveSticker(from: message, favorite: false, pack: pack)
-        note = saved == nil ? String(localized: "Sticker lässt sich nicht speichern") : String(localized: "Zu „\(name)“ hinzugefügt")
-        await stickers.reload()
-    }
-
-    private func addToNewPack() async {
-        guard let id = await model.messenger?.createStickerPack(String(localized: "Meine Sticker")) else { return }
-        await add(to: id, name: String(localized: "Meine Sticker"))
+    private func add(to pack: String?) async {
+        let name = await stickers.add(message, to: pack)
+        note = name.map { String(localized: "Zu „\($0)“ hinzugefügt") } ?? String(localized: "Sticker lässt sich nicht speichern")
     }
 }
 

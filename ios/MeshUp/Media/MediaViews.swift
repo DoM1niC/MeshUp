@@ -60,84 +60,146 @@ extension ChatMessage {
 
 // ---------------------------------------------------------------- Alben
 
-/// Alben im Verlauf: Teile hintereinander (gleiche ID, gleiche Richtung) als ein Raster am ersten Teil.
+/// Alle geladenen Teile des Albums, zu dem eine Nachricht gehört, der Reihe nach – sonst nur sie selbst. Dieselbe Regel wie im Verlauf
+/// (ChatItems): Teile mit eigener Bildunterschrift stehen für sich.
 enum AlbumLayout {
     static func parts(of m: ChatMessage, in all: [ChatMessage]) -> [ChatMessage] {
-        guard let id = m.media?.album?.id else { return [m] }
-        return all.filter { $0.media?.album?.id == id && $0.outgoing == m.outgoing && !$0.deleted }
-            .sorted { ($0.media?.album?.index ?? 0) < ($1.media?.album?.index ?? 0) }
-    }
-
-    /// Wird dieser Teil im Raster eines anderen gezeigt?
-    static func hidden(_ m: ChatMessage, in all: [ChatMessage]) -> Bool {
-        guard m.media?.album != nil, !m.deleted else { return false }
-        return parts(of: m, in: all).first?.id != m.id
-    }
-
-    /// Zeile, in der [id] zu sehen ist (bei Albumteilen der erste Teil) – Ziel fürs Rollen.
-    static func visibleId(of id: String, in all: [ChatMessage]) -> String {
-        guard let m = all.last(where: { $0.id == id }), hidden(m, in: all) else { return id }
-        return parts(of: m, in: all).first?.id ?? id
+        guard ChatItems.albumPart(m), let id = m.media?.album?.id else { return [m] }
+        let parts = all.filter { $0.media?.album?.id == id && $0.sender == m.sender && $0.outgoing == m.outgoing && ChatItems.albumPart($0) }
+        return parts.isEmpty ? [m] : parts.sorted { ($0.media?.album?.index ?? 0) < ($1.media?.album?.index ?? 0) }
     }
 }
 
+/// Album in der Blase (Album.kt der App): zwei Teile nebeneinander, drei als einer breit plus zwei, ab vier ein 2×2-Raster mit „+N“
+/// auf der letzten Kachel.
 struct AlbumGrid: View {
-    @Environment(AppModel.self) private var model
+    @Environment(\.bubbleMedia) private var frame
+    @Environment(\.colorScheme) private var scheme
     let parts: [ChatMessage]
+    private let gap: CGFloat = 2
 
     var body: some View {
-        let columns = [GridItem(.flexible(), spacing: 3), GridItem(.flexible(), spacing: 3)]
-        LazyVGrid(columns: columns, spacing: 3) {
-            ForEach(parts) { p in
-                Group {
-                    if p.hasImage {
-                        AlbumPhotoCell(message: p)
-                    } else if let f = p.media?.file {
-                        if f.isVideo { VideoView(message: p, file: f, compact: true) } else { ImageFileView(message: p, file: f, compact: true) }
-                    }
-                }
-                .frame(height: 120)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+        let half = (frame.width - gap) / 2
+        let square = CGSize(width: half, height: half)
+        VStack(spacing: gap) {
+            switch parts.count {
+            case 0: EmptyView()
+            case 1: AlbumTile(message: parts[0], size: CGSize(width: frame.width, height: frame.width * 0.75))
+            case 2: row(0, 1, CGSize(width: half, height: half / 0.75))
+            case 3:
+                AlbumTile(message: parts[0], size: CGSize(width: frame.width, height: frame.width / 1.6))
+                row(1, 2, square)
+            default:
+                row(0, 1, square)
+                row(2, 3, square, more: parts.count - 4)
             }
         }
-        .frame(width: 250)
-        if let caption = parts.compactMap({ $0.text.isEmpty ? nil : $0.text }).first, parts.count > 1 {
-            Text(caption)
+        .frame(width: frame.width)
+        // Lücken: dunkel schwarz, hell in der Farbe des Chats – nicht in der Blasenfarbe, die sonst als Linien durchschiene.
+        .background(scheme == .dark ? Color.black : MeshTheme.chat.wallpaper)
+        .clipShape(RoundedRectangle(cornerRadius: frame.corner, style: .continuous))
+    }
+
+    private func row(_ a: Int, _ b: Int, _ size: CGSize, more: Int = 0) -> some View {
+        HStack(spacing: gap) {
+            AlbumTile(message: parts[a], size: size)
+            AlbumTile(message: parts[b], size: size, more: more)
         }
     }
 }
 
-/// Foto im Album: füllt die Zelle, antippen zeigt es groß.
-struct AlbumPhotoCell: View {
+/// Eine Kachel des Albums: füllt ihre Fläche, antippen öffnet die Großansicht. [more] weitere Teile stehen nicht mehr da („+N“).
+struct AlbumTile: View {
     @Environment(AppModel.self) private var model
     @Environment(\.chatLightbox) private var lightbox
     let message: ChatMessage
+    let size: CGSize
+    var more = 0
     @State private var image: UIImage?
+    @State private var missing = false
+    @State private var progress: FileProgress?
+    @State private var url: URL?
     @State private var full = false
 
+    private var file: MessageMedia.FileRef? { message.media?.file }
+    private var video: Bool { file?.isVideo == true }
+    private var side: CGFloat { max(size.width, size.height) / 1.5 }
+
     var body: some View {
-        Color(.tertiarySystemFill)
+        // Nur Dateien (Videos, Fotos in Originalqualität) laden nach; ein Foto steckt in der Nachricht.
+        if file != nil { tile.fileProgress(message, $progress, $url) } else { tile }
+    }
+
+    private var tile: some View {
+        Color.black.opacity(0.08)
             .overlay {
-                if let image { Image(uiImage: image).resizable().scaledToFill() }
-            }
-            .clipped()
-            .contentShape(Rectangle())
-            // Im Chat: Großansicht mit allen Medien (Chats/MediaLightbox.swift).
-            .onTapGesture { if image != nil { if let lightbox { lightbox(message) } else { full = true } } }
-            .accessibilityLabel("Foto")
-            .task(id: message.id) {
-                if let data = await model.imageData(message) { image = UIImage(data: data) }
-            }
-            .fullScreenCover(isPresented: $full) {
-                ZStack(alignment: .topTrailing) {
-                    Color.black.ignoresSafeArea()
-                    if let image { Image(uiImage: image).resizable().scaledToFit() }
-                    SharePhotoButton(message: message).frame(maxWidth: .infinity, alignment: .leading)
-                    Button { full = false } label: { Image(systemName: "xmark.circle.fill").font(.largeTitle).foregroundStyle(.white) }
-                        .padding()
-                        .accessibilityLabel("Schließen")
+                if let image = image ?? ChatImages.shared.cached(message, side: side) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else if missing, !video {
+                    Image(systemName: "photo").font(.title2).foregroundStyle(MeshTheme.chat.metaIn)
                 }
             }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+            .overlay {
+                if more > 0 {
+                    Color.black.opacity(0.45).overlay { Text(verbatim: "+\(more)").font(.system(size: 28, weight: .semibold)).foregroundStyle(.white) }
+                } else if video {
+                    Image(systemName: "play.circle.fill").font(.system(size: 40)).foregroundStyle(.white.opacity(0.9)).shadow(radius: 3)
+                } else if progress?.complete == false {
+                    DownloadButton(message: message, progress: progress).background(.ultraThinMaterial, in: Circle())
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if more == 0, video, let ms = file?.durationMs, ms > 0 { MediaPill(text: MessageMedia.duration(Int64(ms)), symbol: "video.fill").padding(6) }
+            }
+            .overlay(alignment: .topTrailing) {
+                if more == 0 {
+                    if ResendRules.isFailed(message) {
+                        // Fehlgeschlagener Teil; das große Ausrufezeichen steht neben dem Album.
+                        Image(systemName: "exclamationmark.circle.fill").font(.system(size: 20)).foregroundStyle(.white, MeshTheme.chat.missed).padding(4)
+                    } else if video, progress?.complete == false {
+                        DownloadButton(message: message, progress: progress).background(.ultraThinMaterial, in: Circle()).padding(6)
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+            .lightboxSource(message.id)
+            .onTapGesture { if let lightbox { lightbox(message) } else { full = true } }
+            .accessibilityElement()
+            .accessibilityLabel(video ? Text("Video") : Text("Foto"))
+            .accessibilityValue(more > 0 ? Text(verbatim: "+\(more)") : Text(verbatim: ""))
+            .accessibilityAddTraits([.isImage, .isButton])
+            .accessibilityIdentifier("message.album.tile")
+            .task(id: message.id) {
+                if let found = await ChatImages.shared.preview(message, side: side) { image = found } else { missing = true }
+            }
+            .task(id: url) {
+                // Foto in Originalqualität ist da: statt der kleinen Vorschau zeigen.
+                guard !video, let url, let sharp = await ChatImages.file(url, side: side * 2) else { return }
+                image = sharp
+            }
+            .fullScreenCover(isPresented: $full) {
+                if video { VideoScreen(video: .chat(message, model)) } else { SinglePhotoView(message: message, preview: image) { full = false } }
+            }
+    }
+}
+
+/// Dauer bzw. „GIF“ auf einem Bild: auf einer dunklen Pille, auch auf hellen Bildern lesbar.
+struct MediaPill: View {
+    let text: String
+    var symbol: String?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let symbol { Image(systemName: symbol).font(.system(size: 10)) }
+            Text(verbatim: text).monospacedDigit()
+        }
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(.black.opacity(0.5), in: Capsule())
     }
 }
 
@@ -330,9 +392,9 @@ struct FileView: View {
 struct ImageFileView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.chatLightbox) private var lightbox
+    @Environment(\.bubbleMedia) private var frame
     let message: ChatMessage
     let file: MessageMedia.FileRef
-    var compact = false
     @State private var progress: FileProgress?
     @State private var url: URL?
     @State private var thumb: UIImage?
@@ -356,8 +418,10 @@ struct ImageFileView: View {
             DownloadButton(message: message, progress: progress).background(.ultraThinMaterial, in: Circle())
             if isGif, url != nil, !plays { GifPlayBadge() }
         }
-        .frame(width: compact ? nil : 240, height: compact ? 120 : 240 * aspect)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .frame(width: frame.width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: frame.corner, style: .continuous))
+        .contentShape(Rectangle())
+        .lightboxSource(message.id)
         // Im Chat: Foto in Originalqualität in der Großansicht (lädt dort weiter); GIFs wie bisher.
         .onTapGesture {
             if isGif, url != nil, !plays { tapped = true } else if let lightbox, !file.gif { lightbox(message) } else if let url { preview = url }
@@ -366,9 +430,7 @@ struct ImageFileView: View {
         .quickLookPreview($preview)
         .task(id: url) {
             if thumb == nil, let data = await model.thumbnail(message) { thumb = UIImage(data: data) }
-            if let path = url?.path, let image = await Task.detached(operation: { UIImage(contentsOfFile: path)?.preparingThumbnail(of: CGSize(width: 720, height: 720)) }).value {
-                thumb = image
-            }
+            if let url, let image = await ChatImages.file(url, side: max(frame.width, height)) { thumb = image }
         }
         .task(id: isGif && plays ? url : nil) {
             guard isGif, plays, animation == nil, let url, file.size <= ImageFileView.maxAnimated else { return }
@@ -380,10 +442,7 @@ struct ImageFileView: View {
     /// Größere GIFs bleiben ein Standbild (GifMedia.MAX_ANIMATED_BYTES der App).
     private static let maxAnimated: Int64 = 24 * 1024 * 1024
 
-    private var aspect: CGFloat {
-        guard file.width > 0, file.height > 0 else { return 0.75 }
-        return min(1.4, max(0.5, CGFloat(file.height) / CGFloat(file.width)))
-    }
+    private var height: CGFloat { frame.width / BubbleMetrics.ratio(file.width, file.height, fallback: 4 / 3) }
 }
 
 // ---------------------------------------------------------------- Videos
@@ -402,7 +461,7 @@ struct VideoView: View {
     @Environment(AppModel.self) private var model
     let message: ChatMessage
     let file: MessageMedia.FileRef
-    var compact = false
+    @Environment(\.bubbleMedia) private var frame
     @State private var progress: FileProgress?
     @State private var url: URL?
     @State private var thumb: UIImage?
@@ -435,21 +494,12 @@ struct VideoView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 }
             }
-            if !compact {
-                VStack {
-                    Spacer()
-                    HStack {
-                        Text(file.gif ? "GIF" : MessageMedia.duration(Int64(file.durationMs)))
-                            .font(.caption2.bold()).padding(.horizontal, 5).padding(.vertical, 2)
-                            .background(.black.opacity(0.5), in: Capsule()).foregroundStyle(.white)
-                        Spacer()
-                    }
-                    .padding(6)
-                }
-            }
         }
-        .frame(width: compact ? nil : 240, height: compact ? 120 : 240 * aspect)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .frame(width: frame.width, height: height)
+        .overlay(alignment: .bottomLeading) {
+            MediaPill(text: file.gif ? "GIF" : MessageMedia.duration(Int64(file.durationMs)), symbol: file.gif ? nil : "video.fill").padding(8)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: frame.corner, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { if file.gif { tapped = url != nil } else if progress != nil { playing = true } }
         .fileProgress(message, $progress, $url)
@@ -458,10 +508,7 @@ struct VideoView: View {
         .accessibilityLabel(file.gif ? "GIF" : "Video")
     }
 
-    private var aspect: CGFloat {
-        guard file.width > 0, file.height > 0 else { return 0.5625 }
-        return min(1.4, max(0.5, CGFloat(file.height) / CGFloat(file.width)))
-    }
+    private var height: CGFloat { frame.width / BubbleMetrics.ratio(file.width, file.height, fallback: 16 / 9) }
 }
 
 /// Videonotiz: rund, tippen spielt sie im Kreis ab (VideoNote der App).

@@ -41,20 +41,24 @@ struct PhotoStoryComposer: View {
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
     private let caption: String
+    /// Nach dem Posten statt Schließen (StoryQueueComposer).
+    private let posted: (() -> Void)?
 
-    init(data: Data, caption: String = "") {
+    init(data: Data, caption: String = "", posted: (() -> Void)? = nil) {
         _image = State(initialValue: UIImage(data: data))
         self.caption = caption
+        self.posted = posted
     }
 
     init(image: UIImage, caption: String = "") {
         _image = State(initialValue: image)
         self.caption = caption
+        posted = nil
     }
 
     var body: some View {
         if let image {
-            StoryEditorView(source: .photo(image), context: .app(), initialCaption: caption, close: { dismiss() }, done: { dismiss() })
+            StoryEditorView(source: .photo(image), context: .app(), initialCaption: caption, close: { dismiss() }, done: posted ?? { dismiss() })
         } else {
             Color.black.ignoresSafeArea().onAppear { dismiss() }
         }
@@ -66,62 +70,10 @@ struct PhotoStoryComposer: View {
 struct VideoStoryComposer: View {
     let url: URL
     var caption = ""
+    var posted: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        StoryEditorView(source: .video(url), context: .app(), initialCaption: caption, close: { dismiss() }, done: { dismiss() })
-    }
-}
-
-/// Kamera für einen Status (CameraModes.STATUS der App): Foto oder Video, danach der Editor. Annahme (iOS): die Kamera des Systems
-/// wie im Chat (UIImagePickerController) – Videos höchstens so lang wie ein Status-Video.
-struct StoryCameraPicker: UIViewControllerRepresentable {
-    @Environment(\.dismiss) private var dismiss
-    /// Gleich im Videomodus („Video“), sonst Foto („Kamera“).
-    let video: Bool
-    let captured: (CapturedMedia) -> Void
-
-    static var available: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
-        picker.mediaTypes = [UTType.image.identifier, UTType.movie.identifier]
-        picker.cameraCaptureMode = video ? .video : .photo
-        picker.videoMaximumDuration = TimeInterval(StoryRules.maxVideoMs) / 1000
-        picker.videoQuality = .typeHigh
-        if UIImagePickerController.isCameraDeviceAvailable(.rear) { picker.cameraDevice = .rear }
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
-
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let parent: StoryCameraPicker
-
-        init(_ parent: StoryCameraPicker) { self.parent = parent }
-
-        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            // Ein Video liegt nur bis zum Ende dieses Aufrufs bereit: kopieren.
-            var result: CapturedMedia?
-            if let url = info[.mediaURL] as? URL {
-                let target = FileManager.default.temporaryDirectory.appendingPathComponent("status-camera-\(UUID().uuidString).\(url.pathExtension)")
-                if (try? FileManager.default.copyItem(at: url, to: target)) != nil { result = .video(target) }
-            } else if let image = info[.originalImage] as? UIImage {
-                result = .photo(image)
-            }
-            let done = result
-            MainActor.assumeIsolated {
-                parent.dismiss()
-                if let done { parent.captured(done) }
-            }
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            MainActor.assumeIsolated { parent.dismiss() }
-        }
+        StoryEditorView(source: .video(url), context: .app(), initialCaption: caption, close: { dismiss() }, done: posted ?? { dismiss() })
     }
 }

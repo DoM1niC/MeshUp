@@ -2,68 +2,48 @@ import MeshUpCore
 import Observation
 import SwiftUI
 
-/// Was „Im Feed posten“ gerade öffnet: der Inhalt für den Composer bzw. der Hinweis, dass ein Foto oder Video nicht ging.
+/// „Im Feed posten“ aus dem Chat: der Inhalt für den Composer bzw. der Hinweis, dass ein Foto oder Video nicht ging. Öffnet den Composer
+/// über [seed] (siehe feedFromChat).
 @MainActor
 @Observable
 final class FeedFromChat {
     static let shared = FeedFromChat()
     var seed: FeedSeed?
     var failed = false
-}
 
-/// „Im Feed posten“ im Menü einer Nachricht: Text, Foto, Album aus Fotos oder ein geladenes Video. Öffnet den Composer über
-/// FeedFromChat.seed (siehe [feedFromChat]).
-struct FeedFromChatButton: View {
-    @Environment(AppModel.self) private var model
-    let message: ChatMessage
-
-    /// Taugt [m] für einen Beitrag? Nicht: gelöscht, Einmal-Medium, Sticker, Umfrage, Karte, Standort, Sprachnachricht, Datei.
-    static func eligible(_ m: ChatMessage) -> Bool {
-        guard !m.deleted, m.kind == .text, m.poll == nil, m.storyId == nil else { return false }
-        if let media = m.media {
-            if media.viewOnce != nil || media.sticker != nil || media.voice != nil || media.card != nil || media.location != nil
-                || media.locationRequest != nil || media.stickerPack != nil { return false }
-            if let file = media.file { return file.isVideo }
+    /// Taugt das für einen Beitrag? Eine Textnachricht, bis zu vier Fotos (auch ein Album) oder ein Video.
+    static func eligible(_ messages: [ChatMessage]) -> Bool {
+        guard let m = messages.first else { return false }
+        if messages.allSatisfy(StoryFromChat.fits) {
+            return messages.count == 1 || (messages.count <= FeedRules.maxImages && !messages.contains(where: GalleryMedia.isVideo))
         }
-        return m.hasImage || !m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return messages.count == 1 && !m.deleted && m.kind == .text && m.media == nil && m.poll == nil && m.storyId == nil
+            && !m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    var body: some View {
-        if Self.eligible(message) {
-            Button { Task { await seed() } } label: { Label("Im Feed posten", systemImage: "newspaper") }
-        }
-    }
-
-    private func seed() async {
-        let m = message
-        let state = FeedFromChat.shared
-        if m.media?.file?.isVideo == true {
-            // Nur ein ganz geladenes Video (wie die App); die Bildunterschrift wird der Text.
-            guard let url = await model.fileURL(m) else {
-                state.failed = true
+    func open(_ messages: [ChatMessage]) async {
+        let list = messages.sorted { $0.receivedAt < $1.receivedAt }
+        guard let first = list.first else { return }
+        // Bildunterschrift der ersten Nachricht mit Text als Text des Beitrags.
+        let text = list.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? ""
+        if GalleryMedia.isVideo(first) {
+            // Nur ein ganz geladenes Video (wie die App).
+            guard let url = await AppModel.shared.fileURL(first) else {
+                failed = true
                 return
             }
-            state.seed = FeedSeed(text: m.text.trimmingCharacters(in: .whitespacesAndNewlines), videoURL: url)
+            seed = FeedSeed(text: text, videoURL: url)
             return
         }
-        // Album: alle Fotos davon (wie die App höchstens vier).
-        let parts = m.media?.album.map { album in model.messages.filter { $0.media?.album?.id == album.id && $0.hasImage } } ?? []
-        let photos = parts.count > 1 ? Array(parts.prefix(FeedRules.maxImages)) : (m.hasImage ? [m] : [])
-        guard !photos.isEmpty else {
-            state.seed = FeedSeed(text: m.text)
-            return
-        }
-        var data = [Data]()
-        for p in photos {
-            guard let d = await model.imageData(p) else {
-                state.failed = true
+        var photos = [Data]()
+        for m in list where StoryFromChat.fits(m) {
+            guard let data = await GalleryMedia.imageData(m) else {
+                failed = true
                 return
             }
-            data.append(d)
+            photos.append(data)
         }
-        // Bildunterschrift der (ersten) Nachricht als Text des Beitrags.
-        let caption = photos.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? ""
-        state.seed = FeedSeed(text: caption, photos: data)
+        seed = photos.isEmpty ? FeedSeed(text: first.text) : FeedSeed(text: text, photos: photos)
     }
 }
 

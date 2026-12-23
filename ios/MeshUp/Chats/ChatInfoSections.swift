@@ -87,6 +87,7 @@ struct ChatInfoContent: View {
     @State private var strip = [ChatMessage]()
     @State private var sheet: Sheet?
     @State private var lightbox: ChatMediaView.LightboxStart?
+    @Namespace private var lightboxSpace
 
     private enum Sheet: String, Identifiable {
         case media, starred
@@ -117,6 +118,7 @@ struct ChatInfoContent: View {
                     lightbox = nil
                     jump(m.id)
                 }
+                .environment(\.lightboxSpace, lightboxSpace)
             }
             if !strip.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -124,12 +126,14 @@ struct ChatInfoContent: View {
                         ForEach(strip) { m in
                             Button { lightbox = .init(id: m.id) } label: {
                                 GalleryCell(message: m).frame(width: 88, height: 88).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .lightboxSource(m.id)
                             }
                             .buttonStyle(.plain)
                         }
                     }
                     .padding(.horizontal, 16)
                 }
+                .environment(\.lightboxSpace, lightboxSpace)
                 .frame(height: 88)
                 .padding(.vertical, 10)
                 .listRowInsets(EdgeInsets())

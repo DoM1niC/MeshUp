@@ -118,15 +118,7 @@ struct CommunityFilterChips: View {
     private func chip(_ label: String, key: String, action: @escaping () -> Void) -> some View {
         let selected = active == key
         return Button(action: action) {
-            HStack(spacing: 4) {
-                if selected { Image(systemName: "checkmark").font(.caption.bold()) }
-                Text(label)
-            }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary))
-            .background(Capsule().fill(selected ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(Color(.secondarySystemFill))))
+            FilterChipLabel(title: Text(label), selected: selected)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

@@ -84,7 +84,7 @@ struct PinnedBar: View {
         .padding(.leading, 12)
         .padding(.trailing, 6)
         .padding(.vertical, 6)
-        .background(.bar)
+        .floatingBar()
         .task(id: m.id) { thumb = await Self.thumbnail(m) }
     }
 

@@ -134,26 +134,6 @@ enum ShareOut {
     }
 }
 
-/// „Teilen“ im Menü einer Nachricht; bei Nachrichten, die nicht nach außen dürfen, nichts.
-struct ShareOutButton: View {
-    let message: ChatMessage
-    @State private var failed = false
-
-    var body: some View {
-        if ShareOut.canShare(message) {
-            Button {
-                Task { @MainActor in
-                    // Das Menü erst schließen lassen, sonst kann iOS das Teilen-Menü nicht zeigen.
-                    try? await Task.sleep(nanoseconds: 350_000_000)
-                    if await !ShareOut.share(message) { ShareOutFailure.shared.show() }
-                }
-            } label: {
-                Label("Teilen", systemImage: "square.and.arrow.up")
-            }
-        }
-    }
-}
-
 /// Teilen-Knopf in der Großansicht eines Fotos.
 struct SharePhotoButton: View {
     let message: ChatMessage

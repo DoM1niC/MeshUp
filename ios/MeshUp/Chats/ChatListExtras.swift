@@ -256,16 +256,7 @@ struct ChatFilterChips: View {
     }
 
     private func chipLabel(_ title: LocalizedStringKey, count: Int, on: Bool, tint: Color?, icon: String?) -> some View {
-        HStack(spacing: 4) {
-            if on { Image(systemName: "checkmark").font(.caption.bold()) } else if let icon { Image(systemName: icon).font(.caption) }
-            Text(title)
-            if count > 0 { Text("\(count)").font(.caption.bold()) }
-        }
-        .font(.subheadline.weight(.medium))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(Capsule().fill(on ? AnyShapeStyle((tint ?? MeshTheme.accent).opacity(0.25)) : AnyShapeStyle((tint ?? .secondary).opacity(0.12))))
-        .foregroundStyle(on ? AnyShapeStyle(tint ?? MeshTheme.accent) : AnyShapeStyle(.primary))
+        FilterChipLabel(title: Text(title), selected: on, count: count, icon: icon, tint: tint)
     }
 }
 

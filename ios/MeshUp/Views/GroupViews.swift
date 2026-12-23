@@ -239,7 +239,7 @@ struct AnonymousGroupBanner: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(.bar)
+        .floatingBar()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("chat.anonymousBanner")
     }

@@ -78,6 +78,17 @@ final class ChatItemsTests: XCTestCase {
         XCTAssertEqual(build([part(0, .read), part(1, .failed)]).compactMap(\.row).first?.meta.status, .failed)
     }
 
+    /// Bilder mit eigener Bildunterschrift stehen einzeln (albumCandidate der App) – sonst ginge ihr Text unter.
+    func testAlbumPartsWithCaptionStandAlone() {
+        var parts = (0..<4).map { msg("p\($0)", noon + Int64($0), album: .init(id: "a", index: $0, count: 4)) }
+        parts[1].text = "Am See"
+        parts[2].text = " \n"
+        let rows = build(parts).compactMap(\.row)
+        XCTAssertEqual(rows.map(\.id), ["p0", "p1"])
+        XCTAssertEqual(rows.map(\.ids), [["p0", "p2", "p3"], ["p1"]])
+        XCTAssertFalse(ChatItems.albumPart(msg("t", noon)))
+    }
+
     func testThreadViewShowsTheRootOnTopWithTheReplyCount() {
         let all = [msg("root", noon), msg("andere", noon + 1), msg("r1", noon + hour, thread: "root"), msg("r2", noon + 2 * hour, thread: "root")]
         let items = build(all, thread: "root")

@@ -9,16 +9,26 @@ import UIKit
 struct ChatLightbox: View {
     let chat: String
     let startId: String
+    /// Schon bekannte Medien, älteste zuerst (Medienübersicht); sonst alle Fotos und Videos des Chats, auch aus dem noch nicht geladenen
+    /// Verlauf.
+    var known: [ChatMessage]?
     let showInChat: (ChatMessage) -> Void
+    @Environment(\.lightboxSpace) private var space
     @State private var items: [ChatMessage]?
+    @State private var shown: String?
 
-    /// Alle Fotos und Videos des Chats, auch aus dem noch nicht geladenen Verlauf.
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if let items { MediaLightbox(items: items, startId: startId, chat: chat, showInChat: showInChat) }
+            if let items { MediaLightbox(items: items, startId: startId, chat: chat, showInChat: showInChat) { shown = $0 } }
         }
+        // Beim Schließen schrumpft das gerade gezeigte Medium an seinen Platz im Chat zurück.
+        .modifier(LightboxZoom(id: shown ?? startId, space: space))
         .task {
+            if let known {
+                items = known
+                return
+            }
             var all = Array(await ChatsModel.shared.mediaMessages(chat).filter(LightboxRules.shows).reversed())
             // Mehr Medien als die Liste fasst: das Angetippte und seine Umgebung stehen im Geladenen.
             if !all.contains(where: { $0.id == startId }) { all = AppModel.shared.messages.filter(LightboxRules.shows) }
@@ -35,6 +45,7 @@ struct MediaLightbox: View {
     let startId: String
     let chat: String?
     let showInChat: (ChatMessage) -> Void
+    var turned: (String) -> Void = { _ in }
     @State private var current: String = ""
     @State private var details: MediaDetails?
     @State private var choosing = false
@@ -67,15 +78,13 @@ struct MediaLightbox: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let m = message { LightboxCaptionAndReply(message: m, canReply: chat != nil) { dismiss() } }
             }
-            .toolbarBackground(.black, for: .navigationBar, .bottomBar)
-            .toolbarBackground(.visible, for: .navigationBar, .bottomBar)
-            .toolbarColorScheme(.dark, for: .navigationBar, .bottomBar)
+            .modifier(LightboxBars())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             .overlay(alignment: .center) {
                 if let toast {
                     Text(toast).font(.footnote).padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(Capsule().fill(.regularMaterial))
+                        .glassSurface(Capsule())
                         .accessibilityIdentifier("lightbox.toast")
                         .task {
                             try? await Task.sleep(for: .seconds(2))
@@ -106,6 +115,7 @@ struct MediaLightbox: View {
                 }
             }
             .task(id: current) {
+                if !current.isEmpty { turned(current) }
                 guard let m = message else { return }
                 let url = m.media?.file == nil ? nil : await model.fileURL(m)
                 fileReady = m.media?.file == nil || url != nil
@@ -121,7 +131,9 @@ struct MediaLightbox: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } }
+        ToolbarItem(placement: .cancellationAction) {
+            Button { dismiss() } label: { Label("Schließen", systemImage: "xmark").labelStyle(.iconOnly) }
+        }
         ToolbarItem(placement: .principal) {
             if let m = message {
                 VStack(spacing: 0) {
@@ -203,8 +215,9 @@ private struct LightboxCaptionAndReply: View {
                     .lineLimit(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(Color.black.opacity(0.45))
+                    .padding(.vertical, 10)
+                    .glassSurface(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .padding(.horizontal, 10)
                     .accessibilityIdentifier("lightbox.caption")
             }
             if !message.reactions.isEmpty {
@@ -253,11 +266,12 @@ private struct LightboxCaptionAndReply: View {
                 }
                 .padding(.leading, 18)
                 .padding(.trailing, 6)
-                .background(RoundedRectangle(cornerRadius: 26).fill(Color(white: 0.15).opacity(0.92)))
+                .glassSurface(RoundedRectangle(cornerRadius: 26, style: .continuous))
                 .padding(.horizontal, 10)
             }
         }
         .padding(.bottom, 6)
+        .environment(\.colorScheme, .dark)
         .sheet(isPresented: $picker) { EmojiPickerSheet(title: "Reagieren") { e in Task { await model.react(e, to: message) } } }
     }
 
@@ -411,5 +425,56 @@ extension EnvironmentValues {
     var chatLightbox: (@MainActor (ChatMessage) -> Void)? {
         get { self[ChatLightboxKey.self] }
         set { self[ChatLightboxKey.self] = newValue }
+    }
+}
+
+// ---------------------------------------------------------------- Übergang
+
+private struct LightboxSpaceKey: EnvironmentKey {
+    static let defaultValue: Namespace.ID? = nil
+}
+
+extension EnvironmentValues {
+    /// Namensraum des Verlaufs bzw. der Medienübersicht für den Übergang in die Großansicht.
+    var lightboxSpace: Namespace.ID? {
+        get { self[LightboxSpaceKey.self] }
+        set { self[LightboxSpaceKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Das Foto bzw. Video dieser Nachricht: Von hier wächst die Großansicht auf (ab iOS 18, wie in der Fotos-App).
+    func lightboxSource(_ id: String) -> some View { modifier(LightboxSource(id: id)) }
+}
+
+private struct LightboxSource: ViewModifier {
+    @Environment(\.lightboxSpace) private var space
+    let id: String
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), let space { content.matchedTransitionSource(id: id, in: space) } else { content }
+    }
+}
+
+private struct LightboxZoom: ViewModifier {
+    let id: String
+    let space: Namespace.ID?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), let space { content.navigationTransition(.zoom(sourceID: id, in: space)) } else { content }
+    }
+}
+
+/// Leisten der Großansicht: ab iOS 26 schweben die Knöpfe als dunkles Glas über dem Bild, davor stehen sie auf Schwarz.
+private struct LightboxBars: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.toolbarColorScheme(.dark, for: .navigationBar, .bottomBar)
+        } else {
+            content
+                .toolbarBackground(.black, for: .navigationBar, .bottomBar)
+                .toolbarBackground(.visible, for: .navigationBar, .bottomBar)
+                .toolbarColorScheme(.dark, for: .navigationBar, .bottomBar)
+        }
     }
 }

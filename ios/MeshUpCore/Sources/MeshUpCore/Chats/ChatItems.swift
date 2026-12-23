@@ -129,13 +129,19 @@ public enum ChatItems {
         items.first { $0.row.map { $0.id == id || $0.parts.contains { $0.id == id } } ?? false }?.id
     }
 
+    /// Teile, die als Album erscheinen (albumCandidate der App): Fotos und Videos ohne eigene Bildunterschrift – Bilder mit Text stehen
+    /// einzeln, sonst ginge der Text der übrigen Teile unter.
+    public static func albumPart(_ m: ChatMessage) -> Bool {
+        m.media?.album != nil && !m.deleted && m.text.allSatisfy(\.isWhitespace)
+    }
+
     private struct AlbumKey: Hashable {
         let id: String
         let sender: String?
         let outgoing: Bool
 
         init?(_ m: ChatMessage) {
-            guard let album = m.media?.album, !m.deleted else { return nil }
+            guard ChatItems.albumPart(m), let album = m.media?.album else { return nil }
             (id, sender, outgoing) = (album.id, m.sender, m.outgoing)
         }
     }

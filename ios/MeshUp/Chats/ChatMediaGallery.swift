@@ -16,6 +16,7 @@ struct ChatMediaView: View {
     @State private var all: [ChatMessage] = []
     @State private var loaded = false
     @State private var lightbox: LightboxStart?
+    @Namespace private var lightboxSpace
 
     struct LightboxStart: Identifiable {
         let id: String
@@ -31,7 +32,8 @@ struct ChatMediaView: View {
     }
     private var docs: [ChatMessage] {
         all.filter { m in
-            guard let f = m.media?.file, m.media?.viewOnce == nil, m.media?.sticker == nil else { return false }
+            // Lange Sprachnachrichten und Sticker-Pakete kommen als Datei, sind aber keine Dokumente.
+            guard let f = m.media?.file, m.media?.viewOnce == nil, m.media?.sticker == nil, m.media?.voice == nil, m.media?.stickerPack == nil else { return false }
             return !f.isImage && !f.isVideo
         }
     }
@@ -60,12 +62,13 @@ struct ChatMediaView: View {
                 loaded = true
             }
             .fullScreenCover(item: $lightbox) { start in
-                MediaLightbox(items: media.reversed(), startId: start.id, chat: chat) { m in
+                ChatLightbox(chat: chat, startId: start.id, known: media.reversed()) { m in
                     lightbox = nil
                     jump(m)
                     dismiss()
                 }
             }
+            .environment(\.lightboxSpace, lightboxSpace)
         }
     }
 
@@ -79,6 +82,7 @@ struct ChatMediaView: View {
                     Section {
                         ForEach(sections[month] ?? []) { m in
                             GalleryCell(message: m)
+                                .lightboxSource(m.id)
                                 .onTapGesture { lightbox = .init(id: m.id) }
                                 .contextMenu {
                                     Button { jump(m); dismiss() } label: { Label("Im Chat zeigen", systemImage: "text.bubble") }
