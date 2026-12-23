@@ -53,8 +53,8 @@ struct MessageMenu: View {
                 }
                 if thread == nil && abilities.pin && (model.openGroup(m.chat) == nil || model.groups.mayPin) { PinMenu(message: m) }
                 if m.outgoing { Button { extras.info = m } label: { Label("Info", systemImage: "info.circle") } }
-                if !m.reactions.isEmpty {
-                    Button { extras.reactions = m } label: { Label("Reaktionen ansehen", systemImage: "heart.text.square") }
+                if let reacted = parts.first(where: { !$0.reactions.isEmpty }) {
+                    Button { extras.reactions = reacted } label: { Label("Reaktionen ansehen", systemImage: "heart.text.square") }
                 }
                 more(parts)
             }
@@ -65,13 +65,19 @@ struct MessageMenu: View {
         }
     }
 
+    /// Beim Album der Teil, auf dem die eigene Reaktion schon sitzt.
+    private var reactTo: ChatMessage {
+        let me = model.chatSelfKey(message.chat)
+        return AlbumLayout.parts(of: message, in: model.messages).first { $0.reactions[me] != nil } ?? message
+    }
+
     /// In einer Zeile, am Ende „weitere“ mit allen Emojis.
     private var reactions: some View {
         ControlGroup {
             ForEach(Self.quickReactions, id: \.self) { e in
-                Button { Task { await model.react(e, to: message) } } label: { Text(e) }
+                Button { Task { await model.react(e, to: reactTo) } } label: { Text(e) }
             }
-            Button { extras.picker = message } label: { Label("Weitere Reaktionen", systemImage: "plus") }
+            Button { extras.picker = reactTo } label: { Label("Weitere Reaktionen", systemImage: "plus") }
         }
         .controlGroupStyle(.palette)
     }

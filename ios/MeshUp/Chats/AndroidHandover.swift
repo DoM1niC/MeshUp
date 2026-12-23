@@ -31,7 +31,7 @@ extension AndroidHandover {
             MoveAppContent.WallpaperImage(WallpaperHandover(chat: chat, color: w.color == 0 ? nil : w.color, pattern: w.pattern, dim: w.dim),
                                           jpeg: w.image ? try? Data(contentsOf: ChatPreferences.imageURL(chat)) : nil)
         }
-        return MoveAppContent(wallpapers: [item(prefs.wallpaper, nil)] + prefs.chatWallpapers.map { item($0.value, $0.key) }) { MessageText.preview($0) }
+        return MoveAppContent(wallpapers: [item(prefs.wallpaper, nil)] + prefs.chatWallpapers.map { item($0.value, $0.key) }) { MessageText.system($0) }
     }
 }
 

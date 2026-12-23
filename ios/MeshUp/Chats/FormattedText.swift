@@ -55,7 +55,7 @@ enum ChatText {
         for m in mentions where m.start >= 0 && m.length > 0 && m.start + m.length <= rawCount {
             let mine = m.id == myKey || m.id == Mention.all
             mark(m.start, m.start + m.length, mine ? [.mention, .mentionStrong] : .mention)
-            if memberLinks, !mine, m.id.isMeshKey, let url = MemberLink.url(m.id) {
+            if memberLinks, !mine, m.id.isMeshKey || m.id.isNetChat, let url = MemberLink.url(m.id) {
                 let a = parsed.toDisplay(m.start)
                 let b = parsed.toDisplay(m.start + m.length)
                 if a < b { for i in a..<min(b, n) { urls[i] = url.absoluteString } }

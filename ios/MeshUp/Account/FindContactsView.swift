@@ -22,7 +22,7 @@ struct FindContactsView: View {
     @State private var linked = false
     @State private var confirmRemove = false
 
-    private var countryIso: String? { Locale.current.region?.identifier.lowercased() }
+    private var countryIso: String? { AddressBook.countryIso }
 
     var body: some View {
         Form {
@@ -206,7 +206,7 @@ struct FindContactsView: View {
         if status == .notDetermined {
             _ = try? await store.requestAccess(for: .contacts)
         }
-        guard Self.canRead(CNContactStore.authorizationStatus(for: .contacts)) else {
+        guard AddressBook.readable else {
             // Ohne Zugriff kein Abgleich – die Einwilligung gilt dann nicht.
             denied = true
             await m.setContactSync(false)
@@ -214,7 +214,7 @@ struct FindContactsView: View {
             return
         }
         syncing = (0, 0)
-        let entries = await Task.detached(priority: .userInitiated) { Self.addressBook() }.value
+        let entries = await Task.detached(priority: .userInitiated) { AddressBook.read() }.value
         let result = await m.syncAddressBook(entries, countryIso: countryIso) { done, total in
             Task { @MainActor in syncing = (done, total) }
         }
@@ -223,15 +223,37 @@ struct FindContactsView: View {
         await reload()
     }
 
+    private func add(_ match: DirectoryMatch) async {
+        guard let m = model.messenger else { return }
+        do {
+            _ = try await m.addDirectoryMatch(match)
+            note = String(localized: "Anfrage an \(match.name) gesendet.")
+        } catch {
+            note = String(localized: "Anfrage ließ sich nicht senden.")
+        }
+        await AppModel.shared.refresh()
+        await reload()
+    }
+}
+
+/// Adressbuch von iOS für „Kontakte finden“: lesen und – wenn eingeschaltet – höchstens einmal am Tag von selbst abgleichen
+/// (Discovery.syncAddressBook der App).
+enum AddressBook {
+    private static let every: Int64 = 24 * 3600 * 1000
+    @MainActor private static var running = false
+
+    static var countryIso: String? { Locale.current.region?.identifier.lowercased() }
+
     /// Voller oder (ab iOS 18) auf ausgewählte Kontakte beschränkter Zugriff.
-    private static func canRead(_ status: CNAuthorizationStatus) -> Bool {
+    static var readable: Bool {
+        let status = CNContactStore.authorizationStatus(for: .contacts)
         if status == .authorized { return true }
         if #available(iOS 18.0, *), status == .limited { return true }
         return false
     }
 
     /// Namen, Nummern und Adressen aus den Kontakten von iOS.
-    nonisolated private static func addressBook() -> [AddressEntry] {
+    static func read() -> [AddressEntry] {
         let store = CNContactStore()
         let keys: [CNKeyDescriptor] = [CNContactFormatter.descriptorForRequiredKeys(for: .fullName), CNContactPhoneNumbersKey as CNKeyDescriptor,
                                        CNContactEmailAddressesKey as CNKeyDescriptor, CNContactOrganizationNameKey as CNKeyDescriptor]
@@ -246,15 +268,15 @@ struct FindContactsView: View {
         return out
     }
 
-    private func add(_ match: DirectoryMatch) async {
-        guard let m = model.messenger else { return }
-        do {
-            _ = try await m.addDirectoryMatch(match)
-            note = String(localized: "Anfrage an \(match.name) gesendet.")
-        } catch {
-            note = String(localized: "Anfrage ließ sich nicht senden.")
-        }
-        await AppModel.shared.refresh()
-        await reload()
+    /// Beim Öffnen der App: nur mit Einwilligung, Zugriff und einem Node mit Verzeichnis – sonst ohne Meldung später.
+    @MainActor
+    static func syncIfDue(_ m: Messenger) async {
+        guard !running, readable else { return }
+        let s = await m.discoverySettings
+        guard s.contactSync, Store.now() - s.syncedAt >= every, await !m.directoryNodes().isEmpty else { return }
+        running = true
+        defer { running = false }
+        let entries = await Task.detached(priority: .utility) { read() }.value
+        _ = await m.syncAddressBook(entries, countryIso: countryIso)
     }
 }

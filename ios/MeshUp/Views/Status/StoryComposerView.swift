@@ -100,7 +100,8 @@ struct StoryPrivacyView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var privacy = StatusModel.shared.privacy
 
-    private var contacts: [Contact] { AppModel.shared.chats.map(\.contact).filter { $0.saved && !$0.blocked } }
+    /// Nur echte Kontakte: Gruppen, Listen, Netz-Chats und Bridges sehen keinen Status (storyRecipients).
+    @State private var contacts = [Contact]()
 
     var body: some View {
         NavigationStack {
@@ -150,6 +151,11 @@ struct StoryPrivacyView: View {
                 } footer: {
                     Text("Gilt für neue Status-Updates. Bildschirmfotos lassen sich nicht verhindern, und bei WhatsApp und anderen Netzen gelten deren Regeln.")
                 }
+            }
+            .task {
+                let bridges = Set(NetworksModel.shared.bridges.map(\.key))
+                contacts = await AppModel.shared.messenger?.contacts().filter { $0.saved && !$0.blocked && !bridges.contains($0.key) && $0.key != AppModel.shared.myKey }
+                    .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending } ?? []
             }
             .navigationTitle("Status-Datenschutz")
             .navigationBarTitleDisplayMode(.inline)

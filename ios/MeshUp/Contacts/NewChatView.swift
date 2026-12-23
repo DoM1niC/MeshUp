@@ -56,8 +56,8 @@ struct NewChatView: View {
                         self.step = nil
                         if let id { finish(id) }
                     }
-                case .add: AddContactView(scan: true) { finish($0) }
-                case .code: AddContactView { finish($0) }
+                case .add: AddContactView(scan: true, onLeave: leave) { finish($0) }
+                case .code: AddContactView(onLeave: leave) { finish($0) }
                 case .find:
                     NavigationStack {
                         FindContactsView()
@@ -67,6 +67,11 @@ struct NewChatView: View {
             }
             .alert(note ?? "", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("OK", role: .cancel) {} }
         }
+    }
+
+    private func leave() {
+        step = nil
+        dismiss()
     }
 
     /// MeshUp und die verbundenen Netze.

@@ -37,7 +37,8 @@ struct StorageView: View {
                     }
                     // Gesperrte Chats verraten sich nicht: eine Zeile „Gesperrte Chats“, einzeln erst nach dem Entsperren.
                     let hidden = AccountModel.shared.chatsUnlocked ? [] : report.chats.filter { AccountModel.shared.isLocked($0.chat) }
-                    if !hidden.isEmpty {
+                    // Per Geheimcode ausgeblendet: auch diese Zeile verriete sie.
+                    if !hidden.isEmpty, AccountModel.shared.showsLockedEntry {
                         Button {
                             Task { await AccountModel.shared.unlockChats() }
                         } label: {
@@ -158,116 +159,6 @@ private struct StorageBar: View {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 8, height: 8)
             Text(title)
-        }
-    }
-}
-
-/// Medien einer Auswahl: sortieren, mehrere wählen, löschen.
-struct StorageItemsView: View {
-    enum Filter: Equatable {
-        case large
-        case forwarded
-        case chat(String)
-    }
-
-    let title: String
-    let filter: Filter
-    let changed: () async -> Void
-    @Environment(AppModel.self) private var model
-    @State private var items: [StorageItem] = []
-    @State private var sort = StorageSort.newest
-    @State private var selection = Set<String>()
-    @State private var confirm = false
-
-    var body: some View {
-        List(selection: $selection) {
-            if items.isEmpty {
-                Text("Keine Medien auf diesem Gerät").foregroundStyle(.secondary)
-            }
-            ForEach(StorageRules.sort(items, sort)) { item in
-                HStack(spacing: 12) {
-                    Image(systemName: icon(item.kind)).frame(width: 28).foregroundStyle(.tint)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.name ?? label(item.kind)).lineLimit(1)
-                        Text("\(model.name(of: item.chat)) · \(MessageText.time(item.at))").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text(storageBytes(item.bytes)).font(.caption).foregroundStyle(.secondary)
-                }
-                .tag(item.id)
-                .selectionDisabled(!item.deletable)
-            }
-        }
-        .environment(\.editMode, .constant(.active))
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Sortieren", selection: $sort) {
-                        Text("Neueste").tag(StorageSort.newest)
-                        Text("Älteste").tag(StorageSort.oldest)
-                        Text("Größte").tag(StorageSort.largest)
-                    }
-                    Button(selection.isEmpty ? "Alle auswählen" : "Auswahl aufheben") {
-                        selection = selection.isEmpty ? Set(items.filter(\.deletable).map(\.id)) : []
-                    }
-                } label: { Image(systemName: "arrow.up.arrow.down") }
-                .accessibilityLabel("Sortieren")
-            }
-            ToolbarItem(placement: .bottomBar) {
-                Button(role: .destructive) { confirm = true } label: {
-                    Text("Löschen (\(storageBytes(StorageRules.freed(items.filter { selection.contains($0.id) }))))")
-                }
-                .disabled(selection.isEmpty)
-            }
-        }
-        .confirmationDialog("Löschen?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Löschen", role: .destructive) { Task { await delete() } }
-        } message: {
-            Text("\(selection.count) Elemente werden nur auf diesem Gerät gelöscht. Die Nachrichten bleiben im Chat: Fotos als Platzhalter, Videos und Dateien lassen sich von Geräten, die sie noch haben, erneut laden.")
-        }
-        .task { await load() }
-    }
-
-    private func load() async {
-        guard let report = await model.messenger?.storageReport() else { return }
-        switch filter {
-        case .large: items = report.large
-        case .forwarded: items = report.forwarded
-        case .chat(let chat): items = report.items.filter { $0.chat == chat && $0.kind != nil }
-        }
-        selection = selection.intersection(items.map(\.id))
-    }
-
-    private func delete() async {
-        let chosen = items.filter { selection.contains($0.id) }
-        _ = await model.messenger?.deleteStorage(chosen)
-        selection = []
-        await load()
-        await changed()
-        await model.refresh()
-    }
-
-    private func icon(_ kind: StorageItem.Kind?) -> String {
-        switch kind {
-        case .photo: "photo"
-        case .video: "video"
-        case .voice: "waveform"
-        case .audio: "music.note"
-        case .document: "doc"
-        case .other, nil: "paperclip"
-        }
-    }
-
-    private func label(_ kind: StorageItem.Kind?) -> String {
-        switch kind {
-        case .photo: String(localized: "Foto")
-        case .video: String(localized: "Video")
-        case .voice: String(localized: "Sprachnachricht")
-        case .audio: String(localized: "Audio")
-        case .document: String(localized: "Dokument")
-        case .other, nil: String(localized: "Datei")
         }
     }
 }

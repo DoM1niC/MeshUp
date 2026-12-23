@@ -18,10 +18,14 @@ struct AddContactView: View {
     @State private var found: FoundCard?
     @State private var error: String?
     @State private var verifyResult: Bool?
+    @State private var leaving = false
+    /// Schließt auch, was unter diesem Blatt liegt (Neuer Chat).
+    private let onLeave: (() -> Void)?
 
     /// [scan] = gleich mit dem Scanner beginnen (Tab „In der Nähe“: „Kontakt hinzufügen“).
-    init(scan: Bool = false, verifyKey: String? = nil, onAdded: @escaping (String) -> Void) {
+    init(scan: Bool = false, verifyKey: String? = nil, onLeave: (() -> Void)? = nil, onAdded: @escaping (String) -> Void) {
         self.verifyKey = verifyKey
+        self.onLeave = onLeave
         self.onAdded = onAdded
         _mode = State(initialValue: scan || verifyKey != nil ? .scan : .show)
     }
@@ -42,6 +46,31 @@ struct AddContactView: View {
             return
         }
         found = FoundCard(card: card, verified: verified)
+    }
+
+    /// Kontaktkarte, Einladung in eine Gruppe oder Community bzw. Kopplungslink einer Bridge – aus dem QR-Code oder eingefügt
+    /// (AddContactScreen der App). false = nichts davon.
+    private func onText(_ text: String, scanned: Bool) -> Bool {
+        if let card = model.card(from: text) {
+            onCard(card, verified: scanned)
+            return true
+        }
+        guard verifyKey == nil else { return false }
+        let then: @MainActor () -> Void
+        if BridgeLink.parse(text) != nil {
+            then = { NetworksModel.shared.incomingLink = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        } else if let invite = model.groupInvite(from: text) {
+            then = { AppModel.shared.groups.incomingInvite = invite }
+        } else if let link = CommunityLink.find(text) {
+            then = { CommunityModel.shared.open(link) }
+        } else {
+            return false
+        }
+        guard !leaving else { return true }
+        leaving = true
+        // Erst dieses Blatt schließen (und das darunter), die Bestätigung kommt an der Wurzel.
+        ChatJump.after({ if let onLeave { onLeave() } else { dismiss() } }, then)
+        return true
     }
 
     var body: some View {
@@ -95,8 +124,10 @@ struct AddContactView: View {
     private var scanner: some View {
         VStack(spacing: 14) {
             QRScannerView { text in
-                guard found == nil, verifyResult == nil else { return }
-                if let card = model.card(from: text) { onCard(card, verified: true) } else { error = String(localized: "Kein MeshUp-Kontakt in diesem Code.") }
+                guard found == nil, verifyResult == nil, !leaving else { return }
+                if !onText(text, scanned: true) {
+                    error = verifyKey == nil ? String(localized: "Das ist kein MeshUp-Code.") : String(localized: "Kein MeshUp-Kontakt in diesem Code.")
+                }
             }
             .frame(height: 300)
             .clipShape(RoundedRectangle(cornerRadius: 20))
@@ -138,8 +169,17 @@ struct AddContactView: View {
                     .autocorrectionDisabled()
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("add.link")
+                // Einladung aus der Zwischenablage, ohne Nachfrage von iOS.
+                PasteButton(payloadType: String.self) { texts in
+                    let text = texts.joined(separator: "\n")
+                    Task { @MainActor in
+                        if !onText(text, scanned: false) { error = String(localized: "Keine Einladung in der Zwischenablage gefunden.") }
+                    }
+                }
+                .labelStyle(.iconOnly)
+                .buttonBorderShape(.capsule)
                 Button("Prüfen") {
-                    if let card = model.card(from: linkText) { onCard(card, verified: false) } else { error = String(localized: "Kein gültiger Einladungslink.") }
+                    if !onText(linkText, scanned: false) { error = String(localized: "Kein gültiger Einladungslink.") }
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("add.check")

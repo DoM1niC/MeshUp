@@ -41,7 +41,10 @@ struct StoryVideoView: View {
         }
         .accessibilityIdentifier("story.video")
         .task(id: story.id) { await load() }
-        .onChange(of: muted) { _, m in player?.player.isMuted = m }
+        .onChange(of: muted) { _, m in
+            player?.player.isMuted = m
+            if !m, let player, player.playing { SoundSources.shared.claim(player, mode: .moviePlayback) }
+        }
         .onChange(of: paused) { _, p in if p { player?.pause() } else { player?.play() } }
         .onChange(of: player?.position) { _, at in
             guard let at, let player else { return }
@@ -76,16 +79,19 @@ struct StoryVideoView: View {
     }
 
     private func start(_ p: FilePlayer) {
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
         p.player.isMuted = muted
+        p.joinSound()
+        if muted { SoundSources.shared.quiet() }
         p.ended = ended
         player = p
         if !paused { p.play() }
     }
 
     private func stop() {
+        guard player != nil else { return }
         player?.close()
         player = nil
+        SoundSources.shared.release()
     }
 }
 

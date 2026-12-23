@@ -49,5 +49,7 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
 	</dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>MeshUp zeigt gesperrte Chats beim Teilen nach Face ID.</string>
 </dict>
 </plist>

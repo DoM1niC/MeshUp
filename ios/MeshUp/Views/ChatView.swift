@@ -25,7 +25,7 @@ struct ChatView: View {
     private var contact: Contact? { model.openContact }
     /// Gruppen-Chat (GroupInfoView, AppModel+Groups.swift).
     private var group: GroupInfo? { model.openGroup(chat) }
-    private var title: String { group?.name ?? contact?.displayName ?? String(chat.prefix(8)) }
+    private var title: String { group?.name ?? contact?.displayName ?? model.name(of: chat) }
     private var blocked: Bool { !chat.isNetChat && group == nil && contact?.blocked == true }
     /// Absender über der Blase: in Gruppen und in Gruppen eines verbundenen Netzes.
     private var showsSenders: Bool { group != nil || NetworksModel.shared.showsSenders(chat) }
@@ -34,7 +34,7 @@ struct ChatView: View {
         // Verlauf mit Datums-Chips, Ungelesen-Trenner, Threads, Suche (Chats/ChatTimeline.swift).
         ChatTimelineList(chat: chat, extras: extras, showsSenders: showsSenders, menu: { menu(for: $0) }, reply: composer.reply, edit: composer.edit,
                          senderTap: { m in
-                             if group != nil, let key = m.sender { memberTarget = GroupMemberTarget(key: key, group: chat) }
+                             if showsSenders, let key = m.sender { memberTarget = GroupMemberTarget(key: key, group: chat) }
                          },
                          noticeTap: showDetails)
             .chatNotices(bottom: 12)
@@ -74,9 +74,8 @@ struct ChatView: View {
             .mediaErrors()
             .feedFromChat()
             .sheet(isPresented: $showGroupInfo) { GroupInfoView(chat: chat) { dismiss() } }
-            .groupMemberSheets($memberTarget)
-            // Erwähnungen in Blasen (meshup-member:-Links, Chats/FormattedText.swift) öffnen das Mitglied.
-            .mentionTaps(group == nil ? nil : { memberTarget = GroupMemberTarget(key: $0, group: chat) })
+            // Name über der Blase und Erwähnungen (meshup-member:-Links, Chats/FormattedText.swift) öffnen das Mitglied.
+            .chatMembers($memberTarget, chat: chat, title: title, enabled: showsSenders)
             .confirmationDialog("Gruppe „\(title)“ verlassen?", isPresented: $confirmLeaveGroup, titleVisibility: .visible) {
                 Button("Verlassen", role: .destructive) { Task { await model.leaveGroup(chat) } }
             }
@@ -115,13 +114,20 @@ struct ChatView: View {
 
     /// Bild (mit Sanduhr, wenn Nachrichten sich selbst löschen), Name und darunter, was gerade los ist; antippen öffnet die Info.
     private var header: some View {
-        Button(action: showDetails) {
+        let author = StatusModel.shared.author(ofChat: chat)
+        let ring = group == nil ? StatusModel.shared.ring(for: author) : .none
+        return Button(action: showDetails) {
             HStack(spacing: 8) {
                 Group {
                     if let group {
                         GroupAvatarView(id: chat, name: title, hash: group.avatarHash, size: 34, data: model.groups.avatar)
+                    } else if ring != .none {
+                        // Ring antippen öffnet den Status, der Name daneben die Info.
+                        Button { StatusModel.shared.open(author: author) } label: { AvatarView(key: chat, name: title, size: 34, ring: ring) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Status ansehen")
                     } else {
-                        AvatarView(key: chat, name: title, size: 34, ring: StatusModel.shared.ring(for: chat))
+                        AvatarView(key: chat, name: title, size: 34)
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
@@ -131,7 +137,7 @@ struct ChatView: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title).font(.headline).lineLimit(1).foregroundStyle(.primary)
+                    Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.primary)
                     subtitle.font(.caption).lineLimit(1).foregroundStyle(.secondary)
                 }
             }
@@ -173,7 +179,7 @@ struct ChatView: View {
                 } else if !chat.isNetChat {
                     Button { showInfo = true } label: { Label("Kontaktinfo", systemImage: "person.crop.circle") }
                     if !blocked {
-                        Button { Task { await model.requestLiveLocation() } } label: { Label("Live-Standort anfragen", systemImage: "location.circle") }
+                        Button { Task { await model.requestLiveLocation(title: title) } } label: { Label("Live-Standort anfragen", systemImage: "location.circle") }
                     }
                 }
                 ChatMenuExtras(chat: chat, extras: extras)

@@ -100,25 +100,27 @@ struct GroupImageControls: View {
     let hasAvatar: Bool
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack {
-                CroppedPhotoPicker(aspect: 1, title: String(localized: "Gruppenbild zuschneiden")) { image in
-                    Task { await model.setGroupAvatar(group.id, image: image) }
-                } label: { Text("Bild ändern") }
-                if hasAvatar {
-                    Button("Bild entfernen", role: .destructive) { Task { await model.setGroupAvatar(group.id, photo: nil) } }
-                }
-            }
-            HStack {
-                CroppedPhotoPicker(aspect: 3, title: String(localized: "Gruppenbanner zuschneiden")) { image in
-                    Task { await model.setGroupBanner(group.id, image: image) }
-                } label: { Text("Banner ändern") }
-                    .accessibilityIdentifier("group.bannerChange")
-                if group.bannerHash != nil {
-                    Button("Banner entfernen", role: .destructive) { Task { await model.setGroupBanner(group.id, image: nil) } }
-                }
+        HStack(spacing: 8) {
+            CroppedPhotoPicker(aspect: 1, title: String(localized: "Gruppenbild zuschneiden")) { image in
+                Task { await model.setGroupAvatar(group.id, image: image) }
+            } label: { Text("Bild ändern") }
+            CroppedPhotoPicker(aspect: 3, title: String(localized: "Gruppenbanner zuschneiden")) { image in
+                Task { await model.setGroupBanner(group.id, image: image) }
+            } label: { Text("Banner ändern") }
+                .accessibilityIdentifier("group.bannerChange")
+            if hasAvatar || group.bannerHash != nil {
+                Menu {
+                    if hasAvatar {
+                        Button(role: .destructive) { Task { await model.setGroupAvatar(group.id, photo: nil) } } label: { Label("Bild entfernen", systemImage: "trash") }
+                    }
+                    if group.bannerHash != nil {
+                        Button(role: .destructive) { Task { await model.setGroupBanner(group.id, image: nil) } } label: { Label("Banner entfernen", systemImage: "trash") }
+                    }
+                } label: { Image(systemName: "ellipsis").frame(minHeight: 16) }
+                    .accessibilityLabel("Bild oder Banner entfernen")
             }
         }
+        .buttonBorderShape(.capsule)
         .buttonStyle(.bordered)
         .font(.footnote)
     }

@@ -489,6 +489,11 @@ final class AppModel {
             await refresh()
             // Fälliges automatisches Backup nachholen (Account/AutoBackup.swift).
             AutoBackup.shared.appBecameActive()
+            // Adressbuch höchstens einmal am Tag abgleichen (Account/FindContactsView.swift); die Nodes sind erst kurz nach dem Öffnen verbunden.
+            Task {
+                try? await Task.sleep(for: .seconds(8))
+                if UIApplication.shared.applicationState == .active { await AddressBook.syncIfDue(m) }
+            }
         } else {
             heartbeat?.cancel()
             heartbeat = nil
@@ -547,10 +552,15 @@ final class AppModel {
         let token = opening
         if openChat != chat { forgetOpenChat() }
         openChat = chat
+        // Name und Bild sofort aus der Liste, der Rest kommt gleich nach.
+        if openContact == nil { openContact = chats.first { $0.contact.key == chat }?.contact }
         // Vor setOpenChat: das liest die Ungelesenen.
         let unread = await messenger?.unreadInMain(chat: chat)
         guard token == opening else { return token }
         openUnread = unread
+        // Der Verlauf steht, bevor Lesebestätigungen und Netz drankommen.
+        await refreshOpenChat()
+        guard token == opening else { return token }
         await messenger?.setOpenChat(chat)
         guard token == opening else { return token }
         await refreshOpenChat()

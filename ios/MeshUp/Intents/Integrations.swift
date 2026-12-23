@@ -137,7 +137,8 @@ final class Integrations {
         if !c.settings.draft.isEmpty { return String(localized: "Entwurf: \(c.settings.draft)") }
         guard let last = c.last else { return "" }
         var text = GroupNoteText.preview(c, last)
-        if c.group == nil && last.outgoing && last.kind != .system { text = String(localized: "Du: \(text)") }
+        // Gruppen, auch die eines Netzes, haben ihr „Du:“ schon.
+        if c.group == nil, NetworksModel.shared.chats[c.id]?.isDirect != false, last.outgoing, last.kind != .system { text = String(localized: "Du: \(text)") }
         return String(text.replacingOccurrences(of: "\n", with: " ").prefix(120))
     }
 

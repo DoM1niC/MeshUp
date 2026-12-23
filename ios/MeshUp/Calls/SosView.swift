@@ -121,12 +121,7 @@ struct SosView: View {
                 }
             }
         }
-        .alert("Standort mit Fremden teilen?", isPresented: $askConsent) {
-            Button("Zustimmen") { nearby = true }
-            Button("Abbrechen", role: .cancel) {}
-        } message: {
-            Text("Dein Notruf erreicht dann auch Menschen, die du nicht kennst: Alle MeshUp-Geräte in der Nähe sehen deinen Namen, deinen Standort und deinen Text, bis du den Notruf beendest, und reichen ihn an weitere Geräte weiter. Er ist signiert, damit niemand ihn verfälschen kann.")
-        }
+        .modifier(SosNearbyConsent(shown: $askConsent) { nearby = true })
     }
 
     private var canSend: Bool { !usable.isEmpty || nearby }
@@ -213,29 +208,41 @@ struct SosView: View {
     private func active(_ own: SosRecord) -> some View {
         List {
             Section {
-                Label("Notruf läuft seit \(CallText.when(own.startedAt))", systemImage: "sos.circle.fill")
-                    .foregroundStyle(.red)
-                    .font(.headline)
-                if own.hasLocation {
-                    Text("Standort auf \(Int(own.accuracy)) m genau")
+                SosHeader(running: true) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "sos.circle.fill").font(.system(size: 34))
+                        Text("Notruf läuft seit \(CallText.when(own.receivedAt))").font(.title3.bold())
+                    }
+                    .accessibilityElement(children: .combine)
+                    Text("Dein Standort wird alle paar Minuten aktualisiert, bis du den Notruf beendest.").font(.subheadline).opacity(0.92)
+                    if let text = own.text { Text("„\(text)“").font(.body) }
+                }
+            }
+            Section {
+                if let lat = own.latitude, let lon = own.longitude {
+                    SosMap(key: AppModel.shared.myKey, name: AppModel.shared.myName, latitude: lat, longitude: lon, live: true)
+                    SosLocated(record: own)
                 } else {
                     Text(sos.locationAllowed ? "Standort wird gesucht …" : "Ohne Standort – Berechtigung fehlt").foregroundStyle(.secondary)
+                    if !sos.locationAllowed { Button("Erlauben") { sos.grantLocation() } }
                 }
-                if !usable.isEmpty { Text("An \(usable.count) Notfallkontakte gesendet").foregroundStyle(.secondary) }
-                if own.nearby { Text("An alle Geräte in der Nähe gesendet").foregroundStyle(.secondary) }
-            } footer: {
-                Text("Dein Standort wird alle paar Minuten aktualisiert, bis du den Notruf beendest.")
+            }
+            Section {
+                if own.direct, !usable.isEmpty {
+                    Label(usable.count == 1 ? String(localized: "An 1 Notfallkontakt gesendet") : String(localized: "An \(usable.count) Notfallkontakte gesendet"),
+                          systemImage: "person.2")
+                }
+                if own.nearby { Label("An alle Geräte in der Nähe gesendet", systemImage: "dot.radiowaves.left.and.right") }
             }
             Section("Antworten") {
                 if own.responses.isEmpty {
                     Text("Noch keine Antwort").foregroundStyle(.secondary)
                 }
-                ForEach(own.responses, id: \.key) { r in
-                    LabeledContent(r.name, value: r.kind == SosReply.coming ? String(localized: "kommt") : String(localized: "hat ihn gesehen"))
-                }
+                ForEach(own.responses, id: \.key) { SosResponseRow(response: $0) }
             }
             Section {
                 Button("Notruf beenden", role: .destructive) { confirmEnd = true }
+                    .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("sos.end")
             }
         }
@@ -251,31 +258,51 @@ struct SosView: View {
 struct SosAlertView: View {
     let record: SosRecord
     @State private var sos = SosController.shared
-    /// Absender ist ein Kontakt: Chat anbieten (Fremde aus der Nähe haben keinen).
-    @State private var known = false
+    /// Absender ist ein Kontakt: Chat anbieten (Fremde aus der Nähe haben keinen) und den eigenen Namen für ihn zeigen.
+    @State private var contact: Contact?
+
+    private var known: Bool { contact != nil }
+    private var name: String { contact?.displayName ?? record.name }
+
+    private var when: String {
+        record.active ? String(localized: "Seit \(CallText.when(record.receivedAt))") : String(localized: "Beendet um \(CallText.when(record.endedAt))")
+    }
+
+    /// Als Notfallkontakt, aus der Nähe oder über andere Geräte bekommen.
+    private var source: String {
+        if record.direct { return String(localized: "Du bist Notfallkontakt") }
+        return record.hops > 0 ? String(localized: "Aus der Nähe · \(record.hops)-mal weitergereicht") : String(localized: "Aus der Nähe")
+    }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("\(record.name) braucht Hilfe").font(.title2.bold())
-                        if let text = record.text { Text(text) }
-                        Text(record.active ? "Seit \(CallText.when(record.startedAt))" : "Beendet um \(CallText.when(record.endedAt))")
-                            .foregroundStyle(.secondary)
-                        Text(record.direct ? "Du bist Notfallkontakt" : "Aus der Nähe").font(.footnote).foregroundStyle(.secondary)
+                    SosHeader(running: record.active) {
+                        HStack(spacing: 14) {
+                            AvatarView(key: record.senderKey, name: name, size: 52)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(record.active ? "Notruf" : "Notruf beendet").font(.caption.bold()).textCase(.uppercase).opacity(0.85)
+                                Text("\(name) braucht Hilfe").font(.title3.bold())
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        Text(verbatim: "\(when) · \(source)").font(.subheadline).opacity(0.92)
+                        if let text = record.text { Text("„\(text)“").font(.body.weight(.medium)) }
                     }
-                    .padding(.vertical, 4)
                 }
                 Section {
                     if let lat = record.latitude, let lon = record.longitude {
-                        let point = CLLocationCoordinate2D(latitude: lat, longitude: lon)
-                        Map(initialPosition: .region(MKCoordinateRegion(center: point, latitudinalMeters: 800, longitudinalMeters: 800))) {
-                            Marker(record.name, systemImage: "sos", coordinate: point).tint(.red)
+                        Button { navigate(lat: lat, lon: lon) } label: {
+                            SosMap(key: record.senderKey, name: name, latitude: lat, longitude: lon, live: record.active)
                         }
-                        .frame(height: 220)
+                        .buttonStyle(.plain)
                         .listRowInsets(EdgeInsets())
-                        if let distance = distanceText(lat: lat, lon: lon) { Text(distance) }
+                        .accessibilityLabel("Navigation")
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let distance = distanceText(lat: lat, lon: lon) { Text(distance).font(.headline) }
+                            SosLocated(record: record)
+                        }
                         Button { navigate(lat: lat, lon: lon) } label: { Label("Navigation", systemImage: "arrow.triangle.turn.up.right.diamond") }
                     } else {
                         Text("Kein Standort übermittelt").foregroundStyle(.secondary)
@@ -312,7 +339,7 @@ struct SosAlertView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Schließen") { sos.close() } }
             }
             .onAppear { sos.locateMe() }
-            .task { known = await AppModel.shared.messenger?.contact(record.senderKey) != nil }
+            .task { contact = await AppModel.shared.messenger?.contact(record.senderKey) }
         }
     }
 
@@ -334,8 +361,88 @@ struct SosAlertView: View {
 
     private func navigate(lat: Double, lon: Double) {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)))
-        item.name = record.name
+        item.name = name
         item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
+    }
+}
+
+/// Roter Kopf eines laufenden Notrufs, grau nach dem Ende.
+private struct SosHeader<Content: View>: View {
+    let running: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) { content }
+            .foregroundStyle(running ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowBackground(running ? Color(red: 0.78, green: 0.1, blue: 0.12) : Color(uiColor: .secondarySystemGroupedBackground))
+    }
+}
+
+/// Kartenausschnitt mit Profilbild-Nadel; folgt dem gemeldeten Standort.
+private struct SosMap: View {
+    let key: String
+    let name: String
+    let latitude: Double
+    let longitude: Double
+    let live: Bool
+
+    var body: some View {
+        let point = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        Map(position: .constant(.region(MKCoordinateRegion(center: point, latitudinalMeters: 800, longitudinalMeters: 800))), interactionModes: []) {
+            Annotation(name, coordinate: point, anchor: .bottom) { LiveMapPin(key: key, name: name, color: live ? .red : .gray, pulse: live) }
+                .annotationTitles(.hidden)
+        }
+        .allowsHitTesting(false)
+        .frame(height: 220)
+        .contentShape(Rectangle())
+        .listRowInsets(EdgeInsets())
+    }
+}
+
+/// „Standort vor 3 Minuten · ±20 m“.
+private struct SosLocated: View {
+    let record: SosRecord
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 20)) { context in
+            let ago = String(localized: "Standort \(SosTime.ago(record.locatedAt, now: context.date))")
+            Text(verbatim: record.accuracy > 0 ? "\(ago) · ±\(SosTime.distance(Double(record.accuracy)))" : ago)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct SosResponseRow: View {
+    let response: SosResponse
+
+    var body: some View {
+        let coming = response.kind == SosReply.coming
+        HStack(spacing: 12) {
+            Image(systemName: coming ? "figure.run" : "checkmark").foregroundStyle(coming ? AnyShapeStyle(.red) : AnyShapeStyle(.tint)).frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: "\(response.name) \(coming ? String(localized: "kommt") : String(localized: "hat ihn gesehen"))")
+                TimelineView(.periodic(from: .now, by: 20)) { Text(SosTime.ago(response.at, now: $0.date)).font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Zeiten und Strecken im Notruf: „gerade eben“, „vor 3 Minuten“, „vor 2 Stunden“ (agoText der App).
+private enum SosTime {
+    static func ago(_ ms: Int64, now: Date) -> String {
+        let minutes = Int(max(0, now.timeIntervalSince1970 - Double(ms) / 1000) / 60)
+        if minutes < 1 { return String(localized: "gerade eben") }
+        if minutes < 60 { return minutes == 1 ? String(localized: "vor 1 Minute") : String(localized: "vor \(minutes) Minuten") }
+        let hours = minutes / 60
+        return hours == 1 ? String(localized: "vor 1 Stunde") : String(localized: "vor \(hours) Stunden")
+    }
+
+    static func distance(_ meters: Double) -> String {
+        Measurement(value: meters, unit: UnitLength.meters).formatted(.measurement(width: .abbreviated, usage: .road))
     }
 }
 
@@ -343,24 +450,36 @@ struct SosAlertView: View {
 struct SosSettingsView: View {
     @State private var sos = SosController.shared
     @State private var contacts = [Contact]()
+    @State private var askConsent = false
 
     var body: some View {
         Form {
             Section {
+                // Ein laufender eigener Notruf lässt sich nicht einfach abschalten – erst beenden.
                 Toggle("Notruf-Funktion verwenden", isOn: binding(\.enabled))
+                    .disabled(sos.settings.enabled && sos.own != nil)
                     .accessibilityIdentifier("settings.sos.enabled")
             } footer: {
+                if sos.settings.enabled, sos.own != nil {
+                    Text("Dein Notruf läuft noch. Beende ihn, bevor du die Funktion ausschaltest.")
+                } else {
                 Text("Zeigt den SOS-Knopf in der Chatliste, alarmiert im Notfall deine Notfallkontakte und auf Wunsch Geräte in der Nähe. Notrufe von Kontakten, die dich als Notfallkontakt gewählt haben, erreichen dich immer.")
+                }
             }
             if sos.settings.enabled {
                 Section {
                     if contacts.isEmpty { Text("Noch keine gespeicherten Kontakte").foregroundStyle(.secondary) }
                     ForEach(contacts, id: \.key) { c in
-                        Toggle(c.displayName, isOn: Binding(get: { sos.settings.contacts.contains(c.key) }, set: { on in
+                        Toggle(isOn: Binding(get: { sos.settings.contacts.contains(c.key) }, set: { on in
                             var s = sos.settings
                             if on { s.contacts.append(c.key) } else { s.contacts.removeAll { $0 == c.key } }
                             Task { await sos.setSettings(s) }
-                        }))
+                        })) {
+                            HStack(spacing: 12) {
+                                AvatarView(key: c.key, name: c.displayName, size: 36)
+                                Text(c.displayName)
+                            }
+                        }
                     }
                 } header: {
                     Text("Notfallkontakte")
@@ -368,9 +487,18 @@ struct SosSettingsView: View {
                     Text("Sie bekommen deinen Notruf Ende-zu-Ende verschlüsselt, mit deinem Standort, bis du ihn beendest.")
                 }
                 Section {
-                    Toggle("Notrufe aus der Nähe anzeigen", isOn: binding(\.receiveNearby))
-                    Toggle("Notrufe weiterreichen", isOn: binding(\.relay))
-                    Toggle("Standardmäßig auch Geräte in der Nähe", isOn: binding(\.nearbyDefault))
+                    Toggle(isOn: binding(\.receiveNearby)) {
+                        described("Notrufe aus der Nähe anzeigen", "Notrufe von Fremden in WLAN- und Bluetooth-Reichweite. Notrufe deiner Kontakte kommen immer an.")
+                    }
+                    Toggle(isOn: binding(\.relay)) {
+                        described("Notrufe weiterreichen", "Dein Gerät gibt Notrufe anderer an Geräte in der Nähe weiter (signiert und begrenzt). Es sieht dabei deren Namen und Standort.")
+                    }
+                    Toggle(isOn: Binding(get: { sos.settings.nearbyDefault }, set: { on in
+                        if on { askConsent = true } else { binding(\.nearbyDefault).wrappedValue = false }
+                    })) {
+                        described("Standardmäßig auch Geräte in der Nähe",
+                                  "„Auch Geräte in der Nähe alarmieren“ ist beim Auslösen schon eingeschaltet. Du kannst es jedes Mal noch ändern.")
+                    }
                 } header: {
                     Text("Notrufe aus der Nähe")
                 } footer: {
@@ -379,7 +507,15 @@ struct SosSettingsView: View {
             }
         }
         .navigationTitle("Notruf")
+        .modifier(SosNearbyConsent(shown: $askConsent) { binding(\.nearbyDefault).wrappedValue = true })
         .task { contacts = await sos.contacts() }
+    }
+
+    private func described(_ title: LocalizedStringKey, _ text: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(text).font(.footnote).foregroundStyle(.secondary)
+        }
     }
 
     private func binding(_ path: WritableKeyPath<SosSettings, Bool>) -> Binding<Bool> {
@@ -388,5 +524,20 @@ struct SosSettingsView: View {
             s[keyPath: path] = v
             Task { await sos.setSettings(s) }
         })
+    }
+}
+
+/// Notrufe auch an Fremde in der Nähe: nur nach ausdrücklicher Zustimmung (NearbyConsentDialog der App).
+private struct SosNearbyConsent: ViewModifier {
+    @Binding var shown: Bool
+    let agree: () -> Void
+
+    func body(content: Content) -> some View {
+        content.alert("Standort mit Fremden teilen?", isPresented: $shown) {
+            Button("Zustimmen", action: agree)
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Dein Notruf erreicht dann auch Menschen, die du nicht kennst: Alle MeshUp-Geräte in der Nähe sehen deinen Namen, deinen Standort und deinen Text, bis du den Notruf beendest, und reichen ihn an weitere Geräte weiter. Er ist signiert, damit niemand ihn verfälschen kann.")
+        }
     }
 }

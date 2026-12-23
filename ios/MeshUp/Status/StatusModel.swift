@@ -84,6 +84,12 @@ final class StatusModel {
         return current.isEmpty ? .none : .stories(current.map(\.viewed), own: own)
     }
 
+    /// Verfasser zu einem Chat: der Kontakt, im Einzelchat eines Netzes das Gegenüber dort; Gruppen und Listen haben keinen.
+    func author(ofChat chat: String) -> String {
+        guard chat.isNetChat, let c = NetworksModel.shared.chats[chat], c.isDirect, let peer = c.peer else { return chat }
+        return peer
+    }
+
     /// Geteilter Status hier – unter seiner ID oder als „ID~Absender8“ (SharedStories.resolve); nil = nicht verfügbar.
     func shared(_ id: String) -> Story? {
         stories.first { $0.id == id } ?? stories.filter { $0.id.hasPrefix(id + "~") }.min { $0.createdAt < $1.createdAt }
@@ -177,7 +183,14 @@ final class StatusModel {
     }
 
     func share(_ id: String, to chats: [String]) async {
-        try? await messenger?.shareStory(id, to: chats, text: String(localized: "Hat einen Status geteilt"))
+        guard let result = await messenger?.shareStory(id, to: chats, text: String(localized: "Hat einen Status geteilt")) else { return }
+        if !result.available {
+            ChatManage.shared.show(String(localized: "Status nicht verfügbar"))
+        } else if result.skipped > 0 {
+            ChatManage.shared.show(result.skipped == 1 ? String(localized: "In 1 Chat nicht geteilt") : String(localized: "In \(result.skipped) Chats nicht geteilt"))
+        } else {
+            ChatManage.shared.show(result.sent == 1 ? String(localized: "Status geteilt") : String(localized: "In \(result.sent) Chats geteilt"))
+        }
     }
 
     func setMuted(_ author: String, _ muted: Bool) async {

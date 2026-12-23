@@ -11,12 +11,9 @@ struct BackupView: View {
     @State private var estimate: Int64?
     @State private var setPassword = false
     @State private var checkPassword = false
-    @State private var progress: Double?
-    @State private var task: Task<Void, Never>?
-    @State private var file: URL?
+    @State private var backup = ManualBackup.shared
     @State private var share = false
     @State private var save = false
-    @State private var message: String?
     @State private var auto = AutoBackup.shared
     @State private var videoBytes: Int64?
     @State private var pickFolder = false
@@ -64,7 +61,7 @@ struct BackupView: View {
                     }
                     if let progress {
                         ProgressView(value: progress) { Text("Backup läuft … \(Int(progress * 100)) %") }
-                        Button("Abbrechen", role: .destructive) { task?.cancel() }
+                        Button("Abbrechen", role: .destructive) { backup.cancel() }
                     } else if let file {
                         Button { save = true } label: { Label("In Dateien sichern", systemImage: "folder") }
                         Button { share = true } label: { Label("Teilen", systemImage: "square.and.arrow.up") }
@@ -79,7 +76,7 @@ struct BackupView: View {
                     Text("Du wählst den Speicherort – zum Beispiel iCloud Drive, einen anderen Cloud-Ordner oder einen USB-Stick. Bewahre Datei und Passwort getrennt auf.")
                 }
             }
-            if let message {
+            if let message = backup.message {
                 Text(message).foregroundStyle(.secondary)
             }
             autoSection
@@ -122,12 +119,17 @@ struct BackupView: View {
         }
         .fileMover(isPresented: $save, file: file.map(copyForSaving)) { outcome in
             switch outcome {
-            case .success: message = String(localized: "Backup gespeichert")
-            case .failure: message = String(localized: "Speichern fehlgeschlagen")
+            case .success: backup.message = String(localized: "Backup gespeichert")
+            case .failure: backup.message = String(localized: "Speichern fehlgeschlagen")
             }
         }
-        .onDisappear { task?.cancel() }
+        .onAppear { backup.watched = true }
+        .onDisappear { backup.watched = false }
+        .onChange(of: progress == nil) { _, done in if done { Task { await reload() } } }
     }
+
+    private var progress: Double? { backup.progress }
+    private var file: URL? { backup.file }
 
     /// Automatisches Backup (BackupScreen der App): Zeitraum, Ordner, wie viele bleiben, jetzt sichern.
     @ViewBuilder
@@ -168,7 +170,7 @@ struct BackupView: View {
                 Button {
                     Task {
                         if await auto.run(automatic: false) {
-                            message = String(localized: "Backup gespeichert")
+                            backup.message = String(localized: "Backup gespeichert")
                         }
                         await reload()
                     }
@@ -212,44 +214,7 @@ struct BackupView: View {
 
     private func create() {
         guard let m = model.messenger, let recipient = status.recipient else { return }
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("backup-out", isDirectory: true)
-        try? FileManager.default.removeItem(at: directory)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent(Messenger.backupFileName())
-        let secrets = model.accountStorage.secrets
-        let media = includeMedia
-        let videos = auto.includeVideos
-        progress = 0
-        message = nil
-        file = nil
-        let background = BackgroundTask(name: "Backup")
-        task = Task {
-            defer { background.end() }
-            do {
-                let report: @Sendable (Double) -> Void = { p in Task { @MainActor in progress = p } }
-                let writing = Task.detached(priority: .userInitiated) {
-                    FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-                    let out = try FileHandle(forWritingTo: url)
-                    defer { try? out.close() }
-                    return try await AccountBackup.write(messenger: m, secrets: secrets, recipient: recipient, includeMedia: media, includeVideos: videos,
-                                                         app: await AndroidHandover.content(), sink: { data in
-                        try Task.checkCancellation()
-                        try out.write(contentsOf: data)
-                    }, progress: report)
-                }
-                let size = try await withTaskCancellationHandler { try await writing.value } onCancel: { writing.cancel() }
-                await m.noteBackup(name: url.lastPathComponent, bytes: size)
-                file = url
-            } catch is CancellationError {
-                message = String(localized: "Backup abgebrochen")
-                try? FileManager.default.removeItem(at: url)
-            } catch {
-                message = String(localized: "Backup fehlgeschlagen")
-                try? FileManager.default.removeItem(at: url)
-            }
-            progress = nil
-            await reload()
-        }
+        backup.start(messenger: m, secrets: model.accountStorage.secrets, recipient: recipient, includeMedia: includeMedia, includeVideos: auto.includeVideos)
     }
 
     /// „In Dateien sichern“ verschiebt – darum eine Kopie, das Teilen bleibt möglich.

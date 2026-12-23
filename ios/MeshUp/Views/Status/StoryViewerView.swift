@@ -660,47 +660,19 @@ struct StoryViewersSheet: View {
     }
 }
 
-/// Status in Chats teilen (SharedStories): Die Nachricht trägt nur die ID – die Vorschau sieht nur, wer den Status selbst hat.
+/// Status in Chats teilen (SharedStories): Die Nachricht trägt nur die ID – die Vorschau sieht nur, wer den Status selbst hat. Auswahl wie
+/// beim Weiterleiten, aber nur Chats mit dem eigenen Konto (keine Netze, keine Pseudonyme, keine verlassenen Gruppen).
 struct StoryShareSheet: View {
     let storyId: String
     let own: Bool
-    @Environment(\.dismiss) private var dismiss
-    @State private var selected = Set<String>()
 
     var body: some View {
-        NavigationStack {
-            List(selection: $selected) {
-                Section {
-                    // Nicht in anonyme Gruppen: der Status verriete die eigene Identität.
-                    ForEach(AppModel.shared.chats.filter { !$0.contact.blocked && $0.group?.anonymous != true }) { chat in
-                        HStack(spacing: 10) {
-                            AvatarView(key: chat.contact.key, name: chat.contact.displayName, size: 32)
-                            Text(chat.contact.displayName)
-                        }
-                        .tag(chat.contact.key)
-                    }
-                } footer: {
-                    Text(own
-                         ? "Die Vorschau im Chat sieht nur, wer deinen Status sehen darf (Status-Datenschutz) – für alle anderen ist er nicht verfügbar."
-                         : "Die Vorschau im Chat sieht nur, wer diesen Status sehen darf – für alle anderen ist er nicht verfügbar. Der Status selbst wird nicht mitgeschickt.")
-                }
-            }
-            .environment(\.editMode, .constant(.active))
-            .navigationTitle("Status teilen")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Senden") {
-                        let targets = Array(selected)
-                        Task {
-                            await StatusModel.shared.share(storyId, to: targets)
-                            dismiss()
-                        }
-                    }
-                    .disabled(selected.isEmpty)
-                }
-            }
+        ChatTargetSheet(title: "Status teilen", sendIdentifier: "story.share.send", storyOnly: true) {
+            Text(own
+                 ? "Die Vorschau im Chat sieht nur, wer deinen Status sehen darf (Status-Datenschutz) – für alle anderen ist er nicht verfügbar."
+                 : "Die Vorschau im Chat sieht nur, wer diesen Status sehen darf – für alle anderen ist er nicht verfügbar. Der Status selbst wird nicht mitgeschickt.")
+        } send: { targets in
+            await StatusModel.shared.share(storyId, to: targets)
         }
     }
 }

@@ -115,6 +115,7 @@ struct ChatListView: View {
             .onChange(of: model.pendingChat) { _, chat in
                 if let chat {
                     showStarred = false
+                    showSettings = false
                     path = [chat]
                     model.pendingChat = nil
                 }
@@ -264,7 +265,17 @@ struct ChatRow: View {
             } else if let g = chat.group {
                 GroupAvatarView(id: g.id, name: g.name, hash: g.avatarHash)
             } else {
-                AvatarView(key: chat.contact.key, name: chat.contact.displayName, online: online, ring: StatusModel.shared.ring(for: chat.contact.key))
+                let author = StatusModel.shared.author(ofChat: chat.id)
+                let ring = StatusModel.shared.ring(for: author)
+                let avatar = AvatarView(key: chat.contact.key, name: chat.contact.displayName, online: online, ring: ring)
+                if ring == .none {
+                    avatar
+                } else {
+                    // Ring antippen öffnet den Status, die übrige Zeile den Chat.
+                    Button { StatusModel.shared.open(author: author) } label: { avatar }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Status von \(chat.contact.displayName) ansehen")
+                }
             }
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
@@ -409,11 +420,12 @@ enum MessageText {
         return String(localized: "Hinweis – in dieser Version noch nicht unterstützt")
     }
 
+    @MainActor
     static func preview(_ m: ChatMessage) -> String {
         if m.deleted { return String(localized: "Diese Nachricht wurde gelöscht.") }
         if m.sharedStory { return String(localized: "Hat einen Status geteilt") }
         if m.poll != nil { return "📊 " + m.text }
-        if let media = m.media?.preview(text: m.text, outgoing: m.outgoing) { return media }
+        if let media = m.media?.preview(text: m.text, outgoing: m.outgoing, details: FileLabels.shared.details(m)) { return media }
         if m.hasImage { return "📷 " + (m.text.isEmpty ? String(localized: "Foto") : m.text) }
         switch m.kind {
         case .system:

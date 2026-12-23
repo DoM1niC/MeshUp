@@ -5,6 +5,7 @@ import SwiftUI
 
 /// Oben in der Chatliste: „Gesperrte Chats“ (ausgeblendet, solange ein Geheimcode gesetzt ist und nicht in der Suche stand).
 struct LockedChatsRow: View {
+    @Environment(AppModel.self) private var model
     @State private var account = AccountModel.shared
 
     var body: some View {
@@ -13,7 +14,8 @@ struct LockedChatsRow: View {
                 LockedChatsView()
             } label: {
                 Label("Gesperrte Chats", systemImage: "lock.fill")
-                    .badge(account.locked.count)
+                    // Wie viele davon Ungelesenes haben (Zahl aller Chats verriete nichts Neues).
+                    .badge(model.chats.filter { account.isLocked($0.id) && $0.unread > 0 }.count)
             }
             .accessibilityIdentifier("chats.locked")
         }
@@ -116,11 +118,6 @@ extension View {
         modifier(NoDeviceLockAlert())
     }
 
-    /// App-Übersicht von iOS: mit App-Sperre bzw. offenem gesperrten Chat kein Bild vom Inhalt (wie „Zuletzt verwendet“ der App).
-    func privacyCover() -> some View {
-        modifier(PrivacyCover())
-    }
-
     /// Aus der Suche: der Geheimcode öffnet die gesperrten Chats.
     func lockedChatsDestination() -> some View {
         modifier(LockedChatsDestination())
@@ -153,23 +150,6 @@ private struct NoDeviceLockAlert: ViewModifier {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Gesperrte Chats öffnen sich nur mit Face ID, Touch ID oder Gerätecode. Richte zuerst in den iOS-Einstellungen einen Gerätecode ein.")
-        }
-    }
-}
-
-private struct PrivacyCover: ViewModifier {
-    @Environment(\.scenePhase) private var phase
-    @Environment(AppModel.self) private var model
-    @State private var account = AccountModel.shared
-
-    func body(content: Content) -> some View {
-        content.overlay {
-            if phase != .active && (model.lockSetting || (model.openChat.map(account.isLocked) ?? false)) {
-                ZStack {
-                    Rectangle().fill(.regularMaterial).ignoresSafeArea()
-                    Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(.secondary)
-                }
-            }
         }
     }
 }

@@ -20,6 +20,8 @@ struct ChatTimelineList<RowMenu: View>: View {
     var thread: String?
     @State private var cache = TimelineCache()
     @State private var width = UIScreen.main.bounds.width
+    @State private var notes = VideoNotePlayback()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let items = cache.items(model, names: showsSenders, thread: thread)
@@ -32,11 +34,15 @@ struct ChatTimelineList<RowMenu: View>: View {
                     Color.clear.frame(height: 1).id("top-\(items.first { $0.row != nil }?.id ?? "")")
                         .onAppear { cache.atTop = true; loadOlder() }
                         .onDisappear { cache.atTop = false }
+                    if chat.isNetChat, thread == nil, !model.hasOlder { NetHistoryChip(chat: chat) }
                     if extras.loadingOlder { ProgressView().padding(12).accessibilityIdentifier("chat.loadingOlder") }
                     ForEach(items) { item in
                         switch item {
                         case .day(let ms): DateChip(day: ms)
-                        case .unread(let n): UnreadSeparator(count: n)
+                        case .unread(let n):
+                            UnreadSeparator(count: n)
+                                .onGeometryChange(for: Bool.self) { g in g.bounds(of: .scrollView).map { $0.minY <= 0 && $0.maxY >= g.size.height } ?? false } action: { cache.unreadVisible = $0 }
+                                .onDisappear { cache.unreadVisible = false }
                         case .encryption: EncryptionNotice(chat: chat, tap: noticeTap)
                         case .threadHeader(let n): ThreadHeader(count: n)
                         case .threadRootMissing:
@@ -81,8 +87,15 @@ struct ChatTimelineList<RowMenu: View>: View {
             .onChange(of: cache.unreadId, initial: true) { _, id in
                 guard let id, thread == nil, !cache.shownUnread, ChatJump.shared.pending[chat] == nil else { return }
                 cache.shownUnread = true
-                Task { @MainActor in proxy.scrollTo(id, anchor: .top) }
+                Task { @MainActor in
+                    // Erst nach dem Auslegen steht fest, ob der Trenner schon zu sehen ist – dann bleibt der Verlauf unten stehen.
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard !cache.unreadVisible else { return }
+                    proxy.scrollTo(id, anchor: .top)
+                    await settle(proxy)
+                }
             }
+            .modifier(OverscrollWatch { cache.overscrolled = $0 })
             .task(id: extras.jump) { await jump(proxy) }
             // Wer weiter oben liest, hat das Neue unten noch nicht gesehen (LiveRead der App).
             .onChange(of: extras.atBottom) { _, bottom in
@@ -99,6 +112,10 @@ struct ChatTimelineList<RowMenu: View>: View {
         }
         .environment(\.chatStarred, ChatsModel.shared.starred)
         .environment(\.chatHighlight, extras.searching ? extras.query : nil)
+        // Videonotizen: ein Player für alle, angehalten im Hintergrund (Chats/VideoNoteViews.swift).
+        .environment(notes)
+        .onChange(of: scenePhase) { _, now in notes.resumed(now == .active) }
+        .onDisappear { notes.release() }
     }
 
     private func loadOlder() {
@@ -136,6 +153,29 @@ struct ChatTimelineList<RowMenu: View>: View {
         withAnimation(.snappy(duration: 0.35)) { proxy.scrollTo(row, anchor: .center) }
         extras.flash(row)
         extras.jump = nil
+        await settle(proxy)
+    }
+
+    /// scrollTo achtet nicht auf das Ende des Verlaufs: Bleibt darunter eine Lücke, zurück ans Ende.
+    private func settle(_ proxy: ScrollViewProxy) async {
+        try? await Task.sleep(for: .milliseconds(400))
+        guard cache.overscrolled, !Task.isCancelled else { return }
+        withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
+    }
+}
+
+/// Meldet, ob der Verlauf weiter gescrollt ist, als er reicht (ab iOS 18 messbar).
+private struct OverscrollWatch: ViewModifier {
+    let changed: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(for: Bool.self) { g in
+                g.contentSize.height > g.containerSize.height && g.contentOffset.y + g.containerSize.height > g.contentSize.height + g.contentInsets.bottom + 4
+            } action: { _, now in changed(now) }
+        } else {
+            content
+        }
     }
 }
 
@@ -177,6 +217,9 @@ final class TimelineCache {
     var atTop = false
     var ready = false
     var shownUnread = false
+    /// Der Trenner ist ganz zu sehen; der Verlauf ist über sein Ende hinaus gescrollt.
+    var unreadVisible = false
+    var overscrolled = false
     /// Älteste Nachricht, bei der die Bridge schon nach älteren gefragt wurde.
     var askedBridge: String?
 
@@ -253,12 +296,14 @@ struct TimelineRow<RowMenu: View>: View {
     private func name(_ m: ChatMessage) -> String { m.outgoing ? String(localized: "Du") : model.senderName(m) }
 
     private func bubbleActions(_ m: ChatMessage) -> MessageActions {
-        MessageActions(
+        // Beim Album gilt eine Reaktion dem Teil, auf dem die eigene schon sitzt.
+        let mine = row.parts.first { $0.reactions[model.chatSelfKey(chat)] != nil } ?? m
+        return MessageActions(
             vote: { choices in Task { await model.vote(m, choices: choices) } },
             sender: actions.senderTap.map { tap in { tap(m) } },
-            react: { e in Task { await model.react(e, to: m) } },
-            details: { extras.reactions = m },
-            addReaction: { extras.picker = m },
+            react: { e in Task { await model.react(e, to: mine) } },
+            details: { extras.reactions = row.parts.first { !$0.reactions.isEmpty } ?? m },
+            addReaction: { extras.picker = mine },
             forward: { extras.forwarding = .init(messages: row.parts.isEmpty ? [m] : row.parts) },
             quote: m.replyTo.map { id in { actions.jump(id) } },
             openThread: { extras.thread = .init(id: m.id) },
@@ -488,7 +533,7 @@ struct SwipeActions: ViewModifier {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 24)
                     .onChanged { g in
-                        guard abs(g.translation.width) > abs(g.translation.height) * 1.6 else { return }
+                        guard abs(g.translation.width) > abs(g.translation.height) * 1.6, !ScrubArea.active else { return }
                         let dx = g.translation.width
                         if dx > 0, reply != nil { offset = min(dx, 80) } else if dx < 0, edit != nil { offset = max(dx, -80) }
                         if abs(offset) >= 60 && !fired {
@@ -553,8 +598,27 @@ struct CallBubble: View {
     let call: (status: CallStatus, video: Bool, durationSec: Int, group: Bool)
 
     /// Kontakte und Gruppen (Gruppe: dem laufenden Anruf beitreten, sonst „Gruppenanruf starten“ – CallController.callBack).
-    private var canCallBack: Bool {
-        !message.chat.isNetChat && !BroadcastRules.isListId(message.chat)
+    private var canCallBack: Bool { !BroadcastRules.isListId(message.chat) }
+    /// „Anna anrufen?“ – ein versehentlicher Tipp im Verlauf ruft niemanden an.
+    @State private var confirm: Bool?
+
+    private func callBack() {
+        guard canCallBack else { return }
+        guard message.chat.isNetChat else {
+            // Gruppen fragen selbst, wen man anruft.
+            if AppModel.shared.openGroup(message.chat) != nil { Task { await CallController.shared.callBack(message.chat, video: call.video) } } else { confirm = call.video }
+            return
+        }
+        // Anruf aus einem anderen Netz: über die Bridge zurückrufen, sonst nur am Handy.
+        Task {
+            guard let m = AppModel.shared.messenger else { return }
+            if await m.netCallable(message.chat) {
+                confirm = call.video ? await m.netVideoCallable(message.chat) : false
+            } else {
+                let net = NetworksModel.shared.networkName(of: message.chat) ?? String(localized: "der App des Netzes")
+                ChatManage.shared.show(String(localized: "Anrufe über \(net) gehen in diesem Chat nur am Handy."))
+            }
+        }
     }
 
     var body: some View {
@@ -563,10 +627,7 @@ struct CallBubble: View {
         let tone = missed && !message.outgoing ? look.missed : look.tickRead
         HStack {
             if message.outgoing { Spacer(minLength: 48) }
-            Button {
-                guard canCallBack else { return }
-                Task { await CallController.shared.callBack(message.chat, video: call.video) }
-            } label: {
+            Button(action: callBack) {
                 HStack(spacing: 10) {
                     Image(systemName: missed && !message.outgoing ? "phone.arrow.down.left" : message.outgoing ? "phone.arrow.up.right" : "phone.arrow.down.left")
                         .foregroundStyle(tone)
@@ -589,6 +650,13 @@ struct CallBubble: View {
             .accessibilityHint(canCallBack ? String(localized: "Zurückrufen") : "")
             .accessibilityIdentifier("call.back")
             if !message.outgoing { Spacer(minLength: 48) }
+        }
+        .alert("\(AppModel.shared.openContact?.displayName ?? AppModel.shared.name(of: message.chat)) anrufen?",
+               isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { video in
+            Button("Abbrechen", role: .cancel) {}
+            Button("Anrufen") { Task { await CallController.shared.callBack(message.chat, video: video) } }
+        } message: { video in
+            Text(video ? "Videoanruf starten." : "Sprachanruf starten.")
         }
     }
 }

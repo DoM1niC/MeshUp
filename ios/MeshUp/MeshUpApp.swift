@@ -12,7 +12,7 @@ struct MeshUpApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .privacyCover()
+                .lockWindow()
                 .environment(model)
                 .integrationRoot()
                 .moveRoot()
@@ -89,18 +89,6 @@ struct RootView: View {
             }
             .onChange(of: model.locked) { _, locked in
                 if locked { status.viewer = nil }
-            }
-            .overlay {
-                if model.locked {
-                    ZStack {
-                        Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
-                        VStack(spacing: 16) {
-                            Image(systemName: "lock.fill").font(.system(size: 44))
-                            Text("MeshUp ist gesperrt").font(.headline)
-                            Button("Entsperren") { Task { await model.unlock() } }.prominentButton()
-                        }
-                    }
-                }
             }
         case .failed(let message):
             ContentUnavailableView {

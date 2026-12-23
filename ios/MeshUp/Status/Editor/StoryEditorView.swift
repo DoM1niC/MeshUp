@@ -684,6 +684,7 @@ struct StoryLoopingVideo: UIViewRepresentable {
             view.started = true
             view.clip = clip
             let player = AVQueuePlayer()
+            player.preventsDisplaySleepDuringVideoPlayback = false
             let item = AVPlayerItem(url: url)
             let range = clip.map { CMTimeRange(start: CMTime(seconds: $0.lowerBound, preferredTimescale: 600), end: CMTime(seconds: $0.upperBound, preferredTimescale: 600)) }
             view.looper = range.map { AVPlayerLooper(player: player, templateItem: item, timeRange: $0) } ?? AVPlayerLooper(player: player, templateItem: item)

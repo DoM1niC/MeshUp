@@ -71,6 +71,8 @@ struct ChatTargetSheet<Header: View>: View {
     @Environment(\.dismiss) private var dismiss
     let title: LocalizedStringKey
     var sendIdentifier = "forward.send"
+    /// „Status teilen“: nur Chats mit dem eigenen Konto, keine Netze (ChatTargets.takesStory).
+    var storyOnly = false
     @ViewBuilder var header: Header
     /// An diese Chats – sie gibt es alle.
     let send: ([String]) async -> Void
@@ -82,12 +84,18 @@ struct ChatTargetSheet<Header: View>: View {
     @State private var sending = false
     @State private var failure: String?
 
+    private var offered: [ChatSummary] {
+        guard storyOnly else { return model.chats }
+        let bridges = Set(NetworksModel.shared.bridges.map(\.key))
+        return model.chats.filter { ChatTargets.takesStory($0, bridges: bridges) }
+    }
+
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     /// „Gesperrte Chats zeigen“ – nur, solange es welche gibt und sie nicht ausgeblendet sind.
     private var offersLocked: Bool {
         let account = AccountModel.shared
-        return !account.chatsUnlocked && !account.lockState.hidden && model.chats.contains { account.isLocked($0.id) }
+        return !account.chatsUnlocked && !account.lockState.hidden && offered.contains { account.isLocked($0.id) }
     }
 
     var body: some View {
@@ -96,7 +104,7 @@ struct ChatTargetSheet<Header: View>: View {
                 if Header.self != EmptyView.self && !searching {
                     Section {} footer: { header }
                 }
-                ForEach(ChatTargetPicker.sections(model.chats, lastOwn: lastOwn, people: people, query: query), id: \.section) { group in
+                ForEach(ChatTargetPicker.sections(offered, lastOwn: lastOwn, people: people, query: query), id: \.section) { group in
                     Section(ChatTargetPicker.title(group.section)) {
                         ForEach(group.chats) { chat in
                             ChatTargetLabel(chat: chat).tag(chat.id)
@@ -120,6 +128,7 @@ struct ChatTargetSheet<Header: View>: View {
             .task {
                 guard let m = model.messenger else { return }
                 lastOwn = await m.lastOwnPerChat()
+                if storyOnly { return }
                 people = await m.netTargetPeople()
                 loadingPeople = true
                 people = await m.refreshNetTargetPeople()

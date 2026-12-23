@@ -107,8 +107,9 @@ struct MessageRow<RowMenu: View>: View {
                 .onTapGesture { withAnimation(.snappy(duration: 0.25)) { revealed.toggle() } }
                 .contextMenu { menu() }
                 .animation(.snappy(duration: 0.3), value: message.deleted)
-            if !message.reactions.isEmpty {
-                ReactionChips(message: message, myKey: myKey, actions: actions)
+            if (row.parts.isEmpty ? [message] : row.parts).contains(where: { !$0.reactions.isEmpty }) {
+                // Bei einem Album die Reaktionen aller Teile zusammen.
+                ReactionChips(parts: row.parts.isEmpty ? [message] : row.parts, myKey: myKey, actions: actions)
                     .padding(.horizontal, 8)
                     .padding(.top, -6)
                     .frame(maxWidth: maxWidth, alignment: outgoing ? .trailing : .leading)
@@ -241,7 +242,19 @@ struct MessageBubble: View {
                 if message.hasImage { StickerImage(message: message) } else if let media = message.media { MediaContent(message: message, media: media) }
             }
         } else if !message.deleted, message.media?.file?.videoNote == true, message.media?.viewOnce == nil, let media = message.media {
-            MediaContent(message: message, media: media)
+            VStack(alignment: outgoing ? .trailing : .leading, spacing: 3) {
+                if message.forwarded || quotes {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if message.forwarded { forwardedLabel }
+                        if quotes { quote }
+                    }
+                    .padding(3)
+                    .foregroundStyle(MeshTheme.chat.onBubble)
+                    .background(MeshTheme.chat.bubble(outgoing: outgoing), in: RoundedRectangle(cornerRadius: BubbleMetrics.radius, style: .continuous))
+                    .frame(maxWidth: VideoNoteView.diameter, alignment: outgoing ? .trailing : .leading)
+                }
+                MediaContent(message: message, media: media)
+            }
         } else {
             bubble
         }
@@ -253,11 +266,7 @@ struct MessageBubble: View {
         let shape = BubbleMetrics.shape(outgoing: outgoing, first: row.first, last: row.last)
         let inner = maxWidth - (edge ? 0 : BubbleMetrics.pad * 2)
         return BubbleColumn(maxWidth: inner) {
-            if message.forwarded, !message.deleted {
-                Label("Weitergeleitet", systemImage: "arrowshape.turn.up.right")
-                    .font(.caption.italic()).foregroundStyle(look.metaIn)
-                    .padding(.horizontal, BubbleMetrics.textX).padding(.top, 3)
-            }
+            if message.forwarded, !message.deleted { forwardedLabel }
             if quotes { quote }
             content
         }
@@ -268,6 +277,12 @@ struct MessageBubble: View {
         .background(look.bubble(outgoing: outgoing))
         .clipShape(shape)
         // Kein .textSelection: Sein Langdruck nähme dem Kontextmenü (Antworten, Reagieren, Kopieren …) die Geste weg.
+    }
+
+    private var forwardedLabel: some View {
+        Label("Weitergeleitet", systemImage: "arrowshape.turn.up.right")
+            .font(.caption.italic()).foregroundStyle(MeshTheme.chat.metaIn)
+            .padding(.horizontal, BubbleMetrics.textX).padding(.top, 3)
     }
 
     private var quote: some View {
@@ -298,8 +313,9 @@ struct MessageBubble: View {
     /// Fotos, Videos und Karten sitzen direkt am Innenrand der Blase, alles andere mit dem Abstand des Texts.
     private var visualMedia: Bool {
         guard let media = message.media, media.viewOnce == nil else { return false }
-        if media.location != nil { return true }
-        return media.voice == nil && media.file.map { !$0.videoNote && ($0.isVideo || $0.isImage) } ?? false
+        if media.location != nil || media.card != nil { return true }
+        // Dateien rücken selbst ein: Eine .vcf- bzw. .ics-Datei wird zur Karte und reicht dann bis zum Rand.
+        return media.voice == nil && media.file.map { !$0.videoNote && !$0.isAudio } ?? false
     }
 
     @ViewBuilder
@@ -411,7 +427,7 @@ struct QuoteThumb: View {
 /// Reaktionen unter der Blase: je Emoji ein Chip (häufigste zuerst, dann die frühere), ab zwei mit Anzahl, die eigene umrandet.
 /// Antippen setzt bzw. nimmt sie, langer Druck zeigt, wer reagiert hat, dahinter „Weitere Reaktionen“.
 struct ReactionChips: View {
-    let message: ChatMessage
+    let parts: [ChatMessage]
     let myKey: String
     let actions: MessageActions
     @State private var tapped = 0
@@ -425,7 +441,7 @@ struct ReactionChips: View {
     }
 
     private var groups: [Group] {
-        Dictionary(grouping: message.reactions, by: \.value.emoji).map { emoji, list in
+        Dictionary(grouping: parts.flatMap { Array($0.reactions) }, by: \.value.emoji).map { emoji, list in
             Group(emoji: emoji, count: list.count, first: list.map(\.value.at).min() ?? 0, mine: list.contains { $0.key == myKey })
         }
         .sorted { ($1.count, $0.first, $0.emoji) < ($0.count, $1.first, $1.emoji) }
@@ -433,11 +449,11 @@ struct ReactionChips: View {
 
     var body: some View {
         let look = MeshTheme.chat
-        FlowRow(spacing: 2, alignment: message.outgoing ? .trailing : .leading) {
+        FlowRow(spacing: 2, alignment: parts.first?.outgoing == true ? .trailing : .leading) {
             ForEach(groups) { g in
                 // Eigene Emoji eines Netzes als Bild (Chats/CustomEmojiViews.swift).
                 HStack(spacing: 4) {
-                    ReactionGlyph(emoji: g.emoji, count: 1, image: message.reactionImages[g.emoji])
+                    ReactionGlyph(emoji: g.emoji, count: 1, image: parts.lazy.compactMap { $0.reactionImages[g.emoji] }.first)
                     if g.count > 1 { Text(verbatim: "\(g.count)").font(.caption.weight(.medium)).foregroundStyle(g.mine ? look.tickRead : look.onBubble) }
                 }
                 .padding(.horizontal, 8)
@@ -656,8 +672,12 @@ struct MessageImage: View {
     @State private var image: UIImage?
     @State private var missing = false
     @State private var full = false
+    /// Animiertes Foto (GIF bzw. WebP, etwa aus WhatsApp über die Bridge): läuft in Schleife, sofern „GIFs automatisch abspielen“ an ist, sonst nach einem Tipp.
+    @State private var animated: Data?
+    @State private var tapped = false
 
     var body: some View {
+        let plays = ChatPreferences.shared.gifAutoplay || tapped
         let height = frame.width / BubbleMetrics.ratio(message.imageWidth, message.imageHeight, fallback: 4 / 3)
         ZStack {
             Color(.tertiarySystemFill)
@@ -669,19 +689,23 @@ struct MessageImage: View {
             } else {
                 ProgressView()
             }
+            if let animated { if plays { AnimatedPicture(source: .data(animated)) } else { GifPlayBadge() } }
         }
         .frame(width: frame.width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: frame.corner, style: .continuous))
         .contentShape(Rectangle())
         .lightboxSource(message.id)
         // Im Chat: Großansicht mit allen Medien (Chats/MediaLightbox.swift).
-        .onTapGesture { if image != nil { if let lightbox { lightbox(message) } else { full = true } } }
+        .onTapGesture {
+            if animated != nil, !plays { tapped = true } else if image != nil { if let lightbox { lightbox(message) } else { full = true } }
+        }
         .accessibilityElement()
         .accessibilityLabel("Foto")
         .accessibilityAddTraits(.isImage)
         .task(id: message.id) {
             image = await ChatImages.shared.photo(message, side: frame.width)
             missing = image == nil
+            animated = ChatImages.shared.moves(message) ? await AppModel.shared.imageData(message) : nil
         }
         .fullScreenCover(isPresented: $full) { SinglePhotoView(message: message, preview: image) { full = false } }
     }
@@ -716,6 +740,11 @@ final class ChatImages {
     static let shared = ChatImages()
     private let cache = NSCache<NSString, UIImage>()
 
+    /// Animierte Fotos (beim Dekodieren bemerkt).
+    private var animated = Set<String>()
+
+    func moves(_ m: ChatMessage) -> Bool { animated.contains(m.id) }
+
     private init() { cache.totalCostLimit = 80 * 1024 * 1024 }
 
     private func key(_ m: ChatMessage, _ side: CGFloat) -> NSString { "\(m.chat)/\(m.id)/\(Int(side))" as NSString }
@@ -738,7 +767,10 @@ final class ChatImages {
         if let hit = cache.object(forKey: k) { return hit }
         guard let data = await load() else { return nil }
         let size = pixel * UIScreen.main.scale
-        guard let image = await Task.detached(priority: .userInitiated, operation: { ChatImages.decode(data, pixel: size) }).value else { return nil }
+        let photo = m.hasImage
+        let (decoded, moves) = await Task.detached(priority: .userInitiated) { (ChatImages.decode(data, pixel: size), photo && AnimatedPicture.Source.data(data).moves) }.value
+        guard let image = decoded else { return nil }
+        if moves { animated.insert(m.id) }
         cache.setObject(image, forKey: k, cost: Int(image.size.width * image.size.height * image.scale * image.scale) * 4)
         return image
     }

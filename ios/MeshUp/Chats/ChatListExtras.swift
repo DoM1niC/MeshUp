@@ -272,6 +272,7 @@ struct ChatListEditor: View {
     @State private var name = ""
     @State private var emoji = ""
     @State private var color = 0
+    @State private var query = ""
     @State private var selected = Set<String>()
 
     private static let suggestions: [(LocalizedStringKey, String, Int)] = [
@@ -325,7 +326,7 @@ struct ChatListEditor: View {
                     }
                 }
                 Section("Enthalten") {
-                    ForEach(model.chats.filter { !$0.contact.blocked }) { c in
+                    ForEach(shown) { c in
                         Button {
                             if selected.contains(c.id) { selected.remove(c.id) } else { selected.insert(c.id) }
                         } label: {
@@ -345,6 +346,7 @@ struct ChatListEditor: View {
                     }
                 }
             }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text("Chats suchen"))
             .navigationTitle(list == nil ? "Neue Liste erstellen" : "Liste bearbeiten")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -364,6 +366,15 @@ struct ChatListEditor: View {
                 color = list.color
                 selected = Set(list.chats)
             }
+        }
+    }
+
+    /// Gesperrte Chats verraten sich hier nicht; schon enthaltene bleiben beim Sichern trotzdem in der Liste.
+    private var shown: [ChatSummary] {
+        let account = AccountModel.shared
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return model.chats.filter {
+            !$0.contact.blocked && (account.chatsUnlocked || !account.isLocked($0.id)) && (q.isEmpty || ChatTargets.title($0).localizedCaseInsensitiveContains(q))
         }
     }
 

@@ -12,6 +12,9 @@ struct MessageInfoView: View {
     let message: ChatMessage
     @State private var info: MessageInfo?
     @State private var net: NetReceiptInfo?
+    /// Warum noch nicht zugestellt – je Empfänger, mit dem Stand der Verbindungen.
+    @State private var pending = [String: PendingInfo]()
+    @State private var pendingAt: Int64 = 0
 
     private var extraLabel: (single: LocalizedStringKey, group: LocalizedStringKey)? {
         if message.media?.viewOnce != nil { return ("Geöffnet", "Geöffnet von") }
@@ -39,10 +42,45 @@ struct MessageInfoView: View {
             .navigationTitle("Nachrichteninfo")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            // Läuft mit, solange die Info offen ist: Zustände, Gründe und „vor 3 Minuten“.
             .task(id: message.status) {
-                net = await ChatsModel.shared.netReceiptInfo(message)
-                if net == nil { info = await ChatsModel.shared.info(message) }
+                while !Task.isCancelled {
+                    await load()
+                    try? await Task.sleep(for: .seconds(5))
+                }
             }
+        }
+    }
+
+    private func load() async {
+        net = await ChatsModel.shared.netReceiptInfo(message)
+        guard net == nil else { return }
+        info = await ChatsModel.shared.info(message)
+        guard let m = model.messenger else { return }
+        let rows = await m.pendingDeliveries(chat: message.chat, messageId: message.id)
+        let links = await m.deliveryLinks()
+        pending = PendingInfo.byRecipient(rows, links)
+        pendingAt = links.at
+    }
+
+    /// Grund, warum die Nachricht bei [e] noch fehlt, samt „seit … · läuft … ab“ (pendingReason in MessageInfo.kt).
+    private func reason(_ e: MessageInfo.Entry) -> (text: String, details: String?)? {
+        if let p = pending[e.peer] {
+            return (DeliveryTexts.reason(p.reason, name: e.name, now: pendingAt), DeliveryTexts.details(p, now: pendingAt))
+        }
+        return e.status == .failed ? (DeliveryTexts.reason(.expired, name: e.name, now: pendingAt), nil) : nil
+    }
+
+    @ViewBuilder
+    private func reasonText(_ e: MessageInfo.Entry, font: Font) -> some View {
+        if let r = reason(e) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(r.text).foregroundStyle(e.status == .failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                if let d = r.details { Text(d).foregroundStyle(.secondary) }
+            }
+            .font(font)
+        } else if e.status == .pending || e.status == .sent {
+            Text(e.status == .pending ? "Wird gesendet …" : "Gesendet – noch nicht zugestellt").font(font).foregroundStyle(.secondary)
         }
     }
 
@@ -59,10 +97,8 @@ struct MessageInfoView: View {
                 // Zweitgerät, Empfänger mit älterer Version: geht über das Hauptgerät (devices_waiting_primary_hint).
                 Text("Wartet auf dein Hauptgerät – \(e.name) nutzt eine ältere MeshUp-Version. Dein Hauptgerät stellt die Nachricht zu, sobald es online ist.")
                     .font(.footnote).foregroundStyle(.secondary)
-            } else if e.status == .pending || e.status == .sent {
-                Text(e.status == .pending ? "Wird gesendet …" : "Gesendet – noch nicht zugestellt").font(.footnote).foregroundStyle(.secondary)
-            } else if e.status == .failed {
-                Text("Abgelaufen – nicht angekommen. Du kannst sie erneut senden.").font(.footnote).foregroundStyle(.red)
+            } else if e.status < .delivered {
+                reasonText(e, font: .footnote)
             }
         }
     }
@@ -90,7 +126,11 @@ struct MessageInfoView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(e.name).font(.body)
                 if route, let r = DeliveryRouteText.text(e.receipt) { Label(r.text, systemImage: r.icon).font(.caption).foregroundStyle(.secondary) }
-                if waiting { Text("Wartet auf dein Hauptgerät").font(.caption).foregroundStyle(.secondary) }
+                if waiting {
+                    Text("Wartet auf dein Hauptgerät").font(.caption).foregroundStyle(.secondary)
+                } else if e.status < .delivered {
+                    reasonText(e, font: .caption)
+                }
             }
             Spacer()
             if time > 0 { Text(InfoTime.text(time)).font(.caption).foregroundStyle(.secondary) }

@@ -275,6 +275,24 @@ struct AddToChatListSheet: View {
 /// „sud“ findet „Süd“; archivierte eingeschlossen, gesperrte nur entsperrt), darunter ab zwei Zeichen die Nachrichten – ein
 /// Treffer öffnet den Chat an der Nachricht.
 struct ChatSearchResults: View {
+    /// Ausschnitt rund um den Treffer, damit er auch in langen Nachrichten zu sehen ist, der Treffer hervorgehoben; eigene mit „Du: …“
+    /// (SearchHitRow der App).
+    static func snippet(_ m: ChatMessage, _ query: String) -> AttributedString {
+        // Karten: alle Namen in einer Zeile.
+        let text = ChatText.plain(m.text).replacingOccurrences(of: "\n", with: m.media?.card == nil ? "\n" : ", ")
+        let ns = text as NSString
+        var from = 0
+        if let at = TextFold.find(text, query)?.start, at > 40 { from = ns.rangeOfComposedCharacterSequence(at: at - 30).location }
+        let shown = (from > 0 ? "…" : "") + ns.substring(from: from)
+        var out = AttributedString(shown)
+        for hit in TextFold.findAll(shown, query) {
+            guard let r = Range(NSRange(location: hit.start, length: hit.end - hit.start), in: shown), let a = Range(r, in: out) else { continue }
+            out[a].foregroundColor = MeshTheme.accent
+            out[a].inlinePresentationIntent = .stronglyEmphasized
+        }
+        return m.outgoing ? AttributedString(String(localized: "Du: ")) + out : out
+    }
+
     @Environment(AppModel.self) private var model
     let query: String
     let hits: [ChatMessage]
@@ -308,7 +326,7 @@ struct ChatSearchResults: View {
                                 Spacer()
                                 Text(MessageText.time(m.receivedAt)).font(.caption).foregroundStyle(.secondary)
                             }
-                            Text(ChatText.plain(m.text)).lineLimit(2).foregroundStyle(.secondary)
+                            Text(Self.snippet(m, q)).lineLimit(2).foregroundStyle(.secondary)
                         }
                         .contentShape(Rectangle())
                     }

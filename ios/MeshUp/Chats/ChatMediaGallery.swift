@@ -16,6 +16,7 @@ struct ChatMediaView: View {
     @State private var all: [ChatMessage] = []
     @State private var loaded = false
     @State private var lightbox: LightboxStart?
+    @State private var forwarding: ChatMessage?
     @Namespace private var lightboxSpace
 
     struct LightboxStart: Identifiable {
@@ -69,7 +70,26 @@ struct ChatMediaView: View {
                 }
             }
             .environment(\.lightboxSpace, lightboxSpace)
+            .sheet(item: $forwarding) { m in ForwardTargetsSheet(message: m) }
         }
+    }
+
+    /// Lang drücken: Teilen, Weiterleiten, zur Nachricht.
+    @ViewBuilder
+    private func menu(_ m: ChatMessage) -> some View {
+        if ShareOut.canShare(m) {
+            Button {
+                Task {
+                    // Erst muss das Menü zu sein, sonst kann iOS das Teilen-Menü nicht zeigen.
+                    try? await Task.sleep(for: .milliseconds(350))
+                    if await !ShareOut.share(m) { ShareOutFailure.shared.show() }
+                }
+            } label: { Label("Teilen", systemImage: "square.and.arrow.up") }
+        }
+        if SelectionRules.isForwardable(m) {
+            Button { forwarding = m } label: { Label("Weiterleiten", systemImage: "arrowshape.turn.up.right") }
+        }
+        Button { jump(m); dismiss() } label: { Label("Im Chat zeigen", systemImage: "text.bubble") }
     }
 
     private var mediaGrid: some View {
@@ -84,9 +104,7 @@ struct ChatMediaView: View {
                             GalleryCell(message: m)
                                 .lightboxSource(m.id)
                                 .onTapGesture { lightbox = .init(id: m.id) }
-                                .contextMenu {
-                                    Button { jump(m); dismiss() } label: { Label("Im Chat zeigen", systemImage: "text.bubble") }
-                                }
+                                .contextMenu { menu(m) }
                         }
                     } header: {
                         Text(Calendar.current.isDate(month, equalTo: Date(), toGranularity: .month) ? String(localized: "Diesen Monat")
@@ -113,7 +131,7 @@ struct ChatMediaView: View {
             }
             .contextMenu {
                 Button { UIPasteboard.general.string = url } label: { Label("Link kopieren", systemImage: "doc.on.doc") }
-                Button { jump(m); dismiss() } label: { Label("Im Chat zeigen", systemImage: "text.bubble") }
+                menu(m)
             }
         }
         .listStyle(.plain)
@@ -127,9 +145,7 @@ struct ChatMediaView: View {
                     if f.isAudio { MusicView(message: m, file: f) } else { FileView(message: m, file: f) }
                     Text(MessageText.time(m.receivedAt)).font(.caption2).foregroundStyle(.secondary)
                 }
-                .contextMenu {
-                    Button { jump(m); dismiss() } label: { Label("Im Chat zeigen", systemImage: "text.bubble") }
-                }
+                .contextMenu { menu(m) }
             }
         }
         .listStyle(.plain)
@@ -163,6 +179,12 @@ enum GalleryMedia {
     }
 
     /// In der Mediathek sichern (nur hinzufügen – keine Leseberechtigung nötig).
+    static func saveToPhotos(_ image: UIImage) async -> Bool {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited, let data = await Task.detached(operation: { image.jpegData(compressionQuality: 0.95) }).value else { return false }
+        return (try? await PHPhotoLibrary.shared().performChanges { PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil) }) != nil
+    }
+
     static func saveToPhotos(_ m: ChatMessage) async -> Bool {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { return false }
@@ -181,7 +203,6 @@ enum GalleryMedia {
 
 /// Kachel im Raster: Vorschaubild, bei Videos Dauer.
 struct GalleryCell: View {
-    @Environment(AppModel.self) private var model
     let message: ChatMessage
     @State private var thumb: UIImage?
 
@@ -201,11 +222,7 @@ struct GalleryCell: View {
             .contentShape(Rectangle())
             .accessibilityLabel(GalleryMedia.isVideo(message) ? "Video" : "Foto")
             .task(id: message.id) {
-                if message.hasImage, let data = await model.imageData(message) {
-                    thumb = await Task.detached { UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 300, height: 300)) }.value
-                } else if let data = await model.thumbnail(message) {
-                    thumb = UIImage(data: data)
-                }
+                thumb = await ChatImages.shared.preview(message, side: 64)
             }
     }
 }
@@ -215,25 +232,12 @@ struct LightboxPage: View {
     @Environment(AppModel.self) private var model
     let message: ChatMessage
     @State private var image: UIImage?
-    @State private var scale: CGFloat = 1
-    @State private var base: CGFloat = 1
     @State private var playing = false
 
     var body: some View {
         ZStack {
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .scaleEffect(scale)
-                    .gesture(MagnifyGesture()
-                        .onChanged { scale = max(1, min(5, base * $0.magnification)) }
-                        .onEnded { _ in base = scale })
-                    .onTapGesture(count: 2) {
-                        withAnimation { scale = scale > 1 ? 1 : 2.5 }
-                        base = scale
-                    }
-                    .accessibilityLabel("Foto")
+                ZoomableImage(image: image)
             } else {
                 ProgressView().tint(.white)
             }

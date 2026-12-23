@@ -16,6 +16,12 @@ extension View {
         modifier(GroupMemberSheets(target: target, leave: leave))
     }
 
+    /// Verlauf eines Chats bzw. Threads: Name über der Blase ([target]) und Erwähnungen öffnen das Mitglied – in einer Gruppe eines
+    /// verbundenen Netzes dessen Blatt mit „Nachricht an …“.
+    func chatMembers(_ target: Binding<GroupMemberTarget?>, chat: String, title: String, enabled: Bool, leave: @escaping () -> Void = {}) -> some View {
+        modifier(ChatMembers(target: target, chat: chat, title: title, enabled: enabled, leave: leave))
+    }
+
     /// Erwähnungen mit meshup-member:-Link (Chats/FormattedText.swift) öffnen das Mitglied; andere Links wie gewohnt.
     @ViewBuilder
     func mentionTaps(_ open: ((String) -> Void)?) -> some View {
@@ -44,6 +50,24 @@ enum MemberLink {
         let raw = url.absoluteString.dropFirst(scheme.count + 1)
         return String(raw).removingPercentEncoding.flatMap { $0.isEmpty ? nil : $0 }
     }
+}
+
+private struct ChatMembers: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var target: GroupMemberTarget?
+    let chat: String
+    let title: String
+    let enabled: Bool
+    let leave: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .groupMemberSheets(Binding(get: { target.flatMap { $0.key.isNetChat ? nil : $0 } }, set: { target = $0 }), leave: leave)
+            .netMemberSheet(Binding(get: { target.flatMap { $0.key.isNetChat ? net($0.key) : nil } }, set: { if $0 == nil { target = nil } }), close: leave)
+            .mentionTaps(enabled ? { target = GroupMemberTarget(key: $0, group: chat) } : nil)
+    }
+
+    private func net(_ key: String) -> NetMemberTarget { NetMemberTarget(chat: chat, group: title, key: key, name: model.name(of: key)) }
 }
 
 /// Was nach dem Blatt „Kontaktanfrage senden“ geschieht.

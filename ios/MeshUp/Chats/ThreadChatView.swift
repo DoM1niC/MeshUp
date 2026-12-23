@@ -14,6 +14,7 @@ struct ThreadView: View {
     var showInChat: (() -> Void)?
     @State private var extras = ChatExtras()
     @State private var composer = ComposerState()
+    @State private var memberTarget: GroupMemberTarget?
 
     private var group: GroupInfo? { model.openGroup(chat) }
     private var showsSenders: Bool { group != nil || NetworksModel.shared.showsSenders(chat) }
@@ -22,7 +23,8 @@ struct ThreadView: View {
     var body: some View {
         NavigationStack {
             ChatTimelineList(chat: chat, extras: extras, showsSenders: showsSenders, menu: { menu(for: $0) }, reply: composer.reply,
-                             edit: composer.edit, thread: root)
+                             edit: composer.edit,
+                             senderTap: { m in if showsSenders, let key = m.sender { memberTarget = GroupMemberTarget(key: key, group: chat) } }, thread: root)
                 .chatNotices(bottom: 12)
                 .bottomBar {
                     if extras.selecting {
@@ -36,6 +38,7 @@ struct ThreadView: View {
                 }
                 .background(ChatWallpaperView(chat: chat).ignoresSafeArea())
                 .chatExtras(chat: chat, title: title, extras: extras)
+                .chatMembers($memberTarget, chat: chat, title: title, enabled: showsSenders) { dismiss() }
                 .mediaErrors()
                 .onChange(of: lastReply) { _, _ in Task { await ChatsModel.shared.markThreadRead(chat, root: root) } }
                 .navigationBarTitleDisplayMode(.inline)
@@ -63,9 +66,15 @@ struct ThreadView: View {
                     ChatsModel.shared.openThread = root
                     // Die Wurzel kann weiter zurückliegen als das Geladene.
                     _ = await model.ensureLoaded(root)
+                    if let draft = ThreadDrafts.take(chat, root), composer.isEmpty { composer.set(draft.text, mentions: draft.mentions) }
+                    // Leerer Thread (gerade „Im Thread antworten“): gleich schreiben.
+                    if lastReply == nil, model.chatNotice(chat, inThread: true) == nil { composer.focused = true }
                     await ChatsModel.shared.markThreadRead(chat, root: root)
                 }
-                .onDisappear { if ChatsModel.shared.openThread == root { ChatsModel.shared.openThread = nil } }
+                .onDisappear {
+                    ThreadDrafts.put(chat, root, composer.draft)
+                    if ChatsModel.shared.openThread == root { ChatsModel.shared.openThread = nil }
+                }
         }
     }
 
@@ -73,5 +82,25 @@ struct ThreadView: View {
     private func menu(for m: ChatMessage) -> some View {
         MessageMenu(message: m, extras: extras, abilities: model.openAbilities, writable: model.chatNotice(chat, inThread: true) == nil, thread: root,
                     reply: composer.reply, edit: composer.edit)
+    }
+}
+
+/// Entwürfe in Threads (ThreadDrafts der App): nur im Speicher, je Chat und Wurzel – der gespeicherte Entwurf des Chats (Chatliste, eigene
+/// Geräte) bleibt der des Hauptverlaufs. Höchstens [max], die ältesten fallen weg.
+@MainActor
+enum ThreadDrafts {
+    private static let max = 32
+    private static var drafts = [(key: String, text: String, mentions: [Mention])]()
+
+    static func put(_ chat: String, _ root: String, _ draft: (text: String, mentions: [Mention])) {
+        let key = chat + "/" + root
+        drafts.removeAll { $0.key == key }
+        guard !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        drafts.append((key, draft.text, draft.mentions))
+        if drafts.count > max { drafts.removeFirst(drafts.count - max) }
+    }
+
+    static func take(_ chat: String, _ root: String) -> (text: String, mentions: [Mention])? {
+        drafts.first { $0.key == chat + "/" + root }.map { ($0.text, $0.mentions) }
     }
 }

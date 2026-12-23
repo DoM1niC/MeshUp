@@ -228,13 +228,7 @@ struct PendingMessageSheet: View {
     }
 
     private var entries: [(key: String, value: PendingInfo)] {
-        var infos = [String: PendingInfo]()
-        for row in rows {
-            let info = PendingReasons.info(row, links)
-            if let old = infos[row.recipient], old.since <= info.since { continue }
-            infos[row.recipient] = info
-        }
-        return infos.sorted { ($0.value.since, $0.key) < ($1.value.since, $1.key) }
+        PendingInfo.byRecipient(rows, links).sorted { ($0.value.since, $0.key) < ($1.value.since, $1.key) }
     }
 
     private func load() async {
@@ -242,6 +236,19 @@ struct PendingMessageSheet: View {
         rows = await m.pendingDeliveries(chat: message.chat, messageId: message.id)
         links = await m.deliveryLinks()
         loaded = true
+    }
+}
+
+extension PendingInfo {
+    /// Je Empfänger der älteste noch wartende Umschlag (rememberPendingInfos der App).
+    static func byRecipient(_ rows: [PendingEnvelope], _ links: DeliveryLinks) -> [String: PendingInfo] {
+        var infos = [String: PendingInfo]()
+        for row in rows {
+            let info = PendingReasons.info(row, links)
+            if let old = infos[row.recipient], old.since <= info.since { continue }
+            infos[row.recipient] = info
+        }
+        return infos
     }
 }
 
