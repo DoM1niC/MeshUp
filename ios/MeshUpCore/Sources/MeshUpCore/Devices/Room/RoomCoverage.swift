@@ -74,7 +74,6 @@ enum RoomCoverage {
         "ext_contacts.business": "iOS zeigt keine Unternehmensnamen",
         "ext_contacts.linkedContactKey": "nutzt die App selbst noch nicht",
         "messages.liveDevice": "welches eigene Gerät einen Live-Standort teilt – eigene enden mit der Übernahme",
-        "messages.netViewOnceElsewhere": "iOS hat dafür keine eigene Darstellung; der Satz („nur am Handy zu öffnen“) steht als Text da",
         "envelopes (own = 0)": "Fremdes, das das alte Handy nur weiterträgt – dafür ist es weiter da bzw. andere",
     ]
 }

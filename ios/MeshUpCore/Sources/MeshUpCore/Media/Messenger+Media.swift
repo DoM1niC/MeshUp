@@ -188,6 +188,7 @@ extension Messenger {
             media.file = ref
             if viewOnce == .video { media.viewOnce = .init(kind: .video, width: max(0, offer.width), height: max(0, offer.height), durationMs: max(0, offer.durationMs)) }
         }
+        if let limit = raw.viewOnce?.limitMs, limit > 0, NetIds.isExternal(sender) || sender.isNetChat { media.viewOnce?.limitMs = limit }
         if voice || voiceFile {
             let limit = voice ? Int(VoiceAudio.maxDurationMs) : Int(VoiceAudio.maxReceivedMs)
             let wave = m.waveform.map { Data($0.prefix(128)) } ?? Data()

@@ -18,6 +18,8 @@ public struct MessageMedia: Codable, Equatable, Sendable {
     public var locationRequest: LocationRequest?
     /// Abgespielt bzw. geöffnet: bei empfangenen von mir, bei eigenen vom Gegenüber (Payload „opened“).
     public var opened = false
+    /// Einmal-Ansicht, die nur am Handy im Netz aufgeht (netViewOnceElsewhere der App); der Satz dazu ist der Text der Nachricht.
+    public var onceInNetwork: Bool?
 
     public init() {}
 
@@ -137,6 +139,11 @@ public struct MessageMedia: Codable, Equatable, Sendable {
         public var width = 0
         public var height = 0
         public var durationMs = 0
+        /// So lange zeigt es das Netz nach dem Öffnen (nur zur Anzeige, NetViewOnce.limitSeconds der App); nil = keine Angabe.
+        public var limitMs: Int64?
+
+        /// Die Grenze in Sekunden, aufgerundet.
+        public var limitSeconds: Int? { limitMs.flatMap { $0 > 0 ? Int(min(($0 + 999) / 1000, Int64(Int32.max))) : nil } }
 
         public init(kind: ViewOnceKind, width: Int = 0, height: Int = 0, durationMs: Int = 0) {
             self.kind = kind

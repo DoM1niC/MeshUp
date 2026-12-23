@@ -566,27 +566,43 @@ struct ThreadSummaryRow: View {
     var body: some View {
         let look = MeshTheme.chat
         Button(action: open) {
-            HStack(spacing: 8) {
-                Image(systemName: "bubble.left.and.text.bubble.right").foregroundStyle(look.tickRead)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(summary.replies == 1 ? String(localized: "1 Antwort") : String(localized: "\(summary.replies) Antworten"))
-                        .font(.caption.bold()).foregroundStyle(look.tickRead)
-                    if let last = summary.last {
-                        Text("\(name(last)): \(ChatText.plain(last.summaryText))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Image(systemName: "bubble.left.and.text.bubble.right").font(.caption)
+                    Text(ThreadTexts.replies(summary.replies)).font(.footnote.weight(.semibold))
+                    if summary.unread > 0 {
+                        Circle().frame(width: 8, height: 8)
+                        Text("\(summary.unread) ungelesen").font(.caption)
+                    }
+                    Spacer(minLength: 8)
+                    if let last = summary.last { Text(MessageText.time(last.receivedAt)).font(.caption2).foregroundStyle(look.metaIn) }
+                }
+                .foregroundStyle(look.unreadBadge)
+                if let last = summary.last {
+                    HStack(spacing: 6) {
+                        AvatarView(key: last.outgoing ? AppModel.shared.myKey : last.sender ?? last.chat, name: name(last), size: 20)
+                        Text(name(last)).font(.footnote.weight(.medium)).foregroundStyle(look.onBubble).layoutPriority(1)
+                        Text(ChatText.plain(last.summaryText)).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                Spacer(minLength: 4)
-                if let last = summary.last { Text(MessageText.time(last.receivedAt)).font(.caption2).foregroundStyle(.secondary) }
-                if summary.unread > 0 { Circle().fill(look.unreadBadge).frame(width: 8, height: 8) }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
             .background(look.dateChip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .frame(maxWidth: 320, alignment: .leading)
+            .frame(minWidth: 200, maxWidth: 320, alignment: .leading)
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Thread öffnen")
         .accessibilityIdentifier("thread.summary")
     }
+}
+
+enum ThreadTexts {
+    static func replies(_ n: Int) -> String { n == 1 ? String(localized: "1 Antwort") : String(localized: "\(n) Antworten") }
 }
 
 // ---------------------------------------------------------------- Anrufe im Verlauf

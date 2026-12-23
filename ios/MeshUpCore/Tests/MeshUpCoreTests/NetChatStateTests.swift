@@ -251,6 +251,23 @@ final class NetChatStateTests: XCTestCase {
         XCTAssertFalse(m.read)
         XCTAssertEqual(m.sender, NetIds.ghost(b.bridge.key, "whatsapp", NetBench.annaId))
         XCTAssertTrue(m.text.contains("WhatsApp"))
+        XCTAssertEqual(m.media?.onceInNetwork, true)
+        XCTAssertNil(m.media?.preview(text: m.text, outgoing: false), "in der Chatliste steht der Satz")
+    }
+
+    /// Einmal-Ansicht mit einer Grenze des Netzes: „3 s sichtbar“, aufgerundet; ohne Angabe nichts.
+    func testViewOnceLimitOfTheNetwork() async throws {
+        let b = try await NetBench.make()
+        for (id, ms) in [("$l", Int64(2500)), ("$o", 0)] {
+            var ev = NetEvent(chatId: b.dm.chatId, eventId: id, sender: NetBench.annaId, at: Store.now())
+            var p = MessagePayload(id: id, sentAt: ev.at, text: "")
+            p.viewOnce = ViewOnceMedia(image: Data([0xFF, 0xD8, 0xFF, 0xD9]), width: 4, height: 3, limitMs: ms)
+            ev.inner = try Payload.message(p).encode()
+            try await b.send([.event(ev)])
+        }
+        XCTAssertEqual(b.store.media(chat: b.dmId, id: "$l")?.viewOnce?.limitSeconds, 3)
+        let plain = try XCTUnwrap(b.store.media(chat: b.dmId, id: "$o")?.viewOnce)
+        XCTAssertNil(plain.limitSeconds)
     }
 
     func testCommentsWhereOnlyAdminsWrite() async throws {

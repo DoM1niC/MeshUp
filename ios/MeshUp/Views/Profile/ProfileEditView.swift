@@ -170,97 +170,165 @@ struct ProfileEditView: View {
     }
 }
 
-/// Bild zuschneiden: verschieben und zoomen, bis der Rahmen ([aspect] = Breite/Höhe) sitzt. [title] ersetzt „Profilbild“ bzw.
-/// „Banner“ (Gruppenbild, Gruppenbanner, Community); [circle] = runder Rahmen bei 1:1, sonst ein abgerundetes Quadrat.
+/// Bild zuschneiden (ImageCropper der App): verschieben und zoomen, bis der Rahmen ([aspect] = Breite/Höhe) sitzt; Doppeltippen setzt
+/// zurück, der Knopf unten dreht um 90°. [title] ersetzt „Profilbild“ bzw. „Banner“ (Gruppenbild, Gruppenbanner, Community);
+/// [circle] = runder Rahmen bei 1:1, sonst ein abgerundetes Quadrat.
 struct ImageCropView: View {
-    let image: UIImage
     let aspect: CGFloat
     var title: String?
-    var circle = true
+    var circle: Bool
     let done: (UIImage?) -> Void
+    @State private var image: UIImage
     @State private var zoom: CGFloat = 1
     @State private var lastZoom: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
+    @State private var frame: CGSize = .zero
+
+    init(image: UIImage, aspect: CGFloat, title: String? = nil, circle: Bool = true, done: @escaping (UIImage?) -> Void) {
+        self.aspect = aspect
+        self.title = title
+        self.circle = circle
+        self.done = done
+        _image = State(initialValue: image)
+    }
+
+    private var round: Bool { aspect == 1 && circle }
+
+    private var shape: AnyShape {
+        if round { return AnyShape(Circle()) }
+        return AnyShape(RoundedRectangle(cornerRadius: aspect == 1 ? frame.width * 0.26 : 8, style: .continuous))
+    }
 
     var body: some View {
         NavigationStack {
             GeometryReader { geo in
-                let frame = cropSize(in: geo.size)
-                let base = max(frame.width / image.size.width, frame.height / image.size.height)
-                let shown = CGSize(width: image.size.width * base * zoom, height: image.size.height * base * zoom)
                 ZStack {
                     Color.black
-                    Image(uiImage: image)
-                        .resizable()
-                        .frame(width: shown.width, height: shown.height)
-                        .offset(offset)
-                    Rectangle()
-                        .fill(.black.opacity(0.55))
-                        .mask(
-                            Rectangle().overlay(
-                                Group {
-                                    if aspect == 1 && circle {
-                                        Circle()
-                                    } else if aspect == 1 {
-                                        RoundedRectangle(cornerRadius: frame.width * 0.26, style: .continuous)
-                                    } else {
-                                        Rectangle()
-                                    }
-                                }
-                                .frame(width: frame.width, height: frame.height)
-                                .blendMode(.destinationOut)
-                            )
-                            .compositingGroup()
-                        )
+                    if frame != .zero {
+                        let shown = shown(zoom)
+                        Image(uiImage: image)
+                            .resizable()
+                            .frame(width: shown.width, height: shown.height)
+                            .offset(offset)
+                            .accessibilityHidden(true)
+                        Rectangle()
+                            .fill(.black.opacity(0.55))
+                            .mask(Rectangle().overlay(shape.frame(width: frame.width, height: frame.height).blendMode(.destinationOut)).compositingGroup())
+                            .allowsHitTesting(false)
+                        ZStack {
+                            if !round { thirds }
+                            shape.stroke(.white, lineWidth: 1.5)
+                        }
+                        .frame(width: frame.width, height: frame.height)
                         .allowsHitTesting(false)
-                }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture()
-                        .onChanged { g in
-                            offset = clamp(CGSize(width: lastOffset.width + g.translation.width, height: lastOffset.height + g.translation.height), shown: shown, frame: frame)
-                        }
-                        .onEnded { _ in lastOffset = offset }
-                        .simultaneously(with: MagnifyGesture()
-                            .onChanged { g in
-                                zoom = min(max(lastZoom * g.magnification, 1), 6)
-                            }
-                            .onEnded { _ in
-                                lastZoom = zoom
-                                let s = CGSize(width: image.size.width * base * zoom, height: image.size.height * base * zoom)
-                                offset = clamp(offset, shown: s, frame: frame)
-                                lastOffset = offset
-                            })
-                )
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { done(nil) } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Fertig") {
-                            // Rahmen in Bildpunkten: Mitte des Bilds minus Verschiebung, Größe des Rahmens durch den Maßstab.
-                            let scale = base * zoom
-                            let w = frame.width / scale
-                            let h = frame.height / scale
-                            let x = image.size.width / 2 - offset.width / scale - w / 2
-                            let y = image.size.height / 2 - offset.height / scale - h / 2
-                            done(ProfileImages.crop(image, to: CGRect(x: x, y: y, width: w, height: h)))
-                        }
                     }
                 }
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { withAnimation(.snappy) { reset() } }
+                .gesture(move)
+                .onChange(of: geo.size, initial: true) { _, size in
+                    frame = cropSize(in: size)
+                    reset()
+                }
             }
-            .ignoresSafeArea(edges: .bottom)
-            .navigationTitle(title ?? (aspect == 1 ? String(localized: "Profilbild") : String(localized: "Banner")))
+            .background(.black)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 12) {
+                    Text("Ziehen zum Verschieben · Zwei Finger zum Zoomen").font(.footnote).foregroundStyle(.white.opacity(0.7))
+                    Button { turn() } label: {
+                        Image(systemName: "rotate.right").font(.title3).foregroundStyle(.white).frame(width: 48, height: 48).glassSurface(Circle(), interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Drehen")
+                    .accessibilityIdentifier("crop.rotate")
+                }
+                .padding(.bottom, 8)
+                .frame(maxWidth: .infinity)
+                .background(.black)
+            }
+            .navigationTitle(title ?? (aspect == 1 ? String(localized: "Profilbild zuschneiden") : String(localized: "Banner zuschneiden")))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { done(nil) } }
+                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { finish() } }
+            }
+            .toolbarBackground(.black, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
         }
+        .preferredColorScheme(.dark)
     }
 
+    /// Drittel-Linien helfen beim Ausrichten.
+    private var thirds: some View {
+        Path { p in
+            for i in 1...2 {
+                let x = frame.width * CGFloat(i) / 3
+                p.move(to: CGPoint(x: x, y: 0))
+                p.addLine(to: CGPoint(x: x, y: frame.height))
+                let y = frame.height * CGFloat(i) / 3
+                p.move(to: CGPoint(x: 0, y: y))
+                p.addLine(to: CGPoint(x: frame.width, y: y))
+            }
+        }
+        .stroke(.white.opacity(0.35), lineWidth: 1)
+        .clipShape(shape)
+    }
+
+    private var move: some Gesture {
+        DragGesture()
+            .onChanged { g in offset = clamp(CGSize(width: lastOffset.width + g.translation.width, height: lastOffset.height + g.translation.height)) }
+            .onEnded { _ in lastOffset = offset }
+            .simultaneously(with: MagnifyGesture()
+                .onChanged { g in
+                    zoom = min(max(lastZoom * g.magnification, 1), 6)
+                    // Beim Verkleinern gleich nachrücken – der Rahmen bleibt immer gefüllt.
+                    offset = clamp(offset)
+                }
+                .onEnded { _ in
+                    lastZoom = zoom
+                    lastOffset = offset
+                })
+    }
+
+    private func reset() {
+        zoom = 1
+        lastZoom = 1
+        offset = .zero
+        lastOffset = .zero
+    }
+
+    private func turn() {
+        guard let cg = image.cgImage else { return }
+        // Aufrecht gespeicherte Bilder (upright): eine Vierteldrehung im Uhrzeigersinn, neu gezeichnet.
+        image = UIImage(cgImage: cg, scale: image.scale, orientation: .right).upright()
+        reset()
+    }
+
+    private func finish() {
+        guard frame != .zero else { return done(nil) }
+        // Rahmen in Bildpunkten: Mitte des Bilds minus Verschiebung, Größe des Rahmens durch den Maßstab.
+        let scale = base * zoom
+        let w = frame.width / scale
+        let h = frame.height / scale
+        let x = image.size.width / 2 - offset.width / scale - w / 2
+        let y = image.size.height / 2 - offset.height / scale - h / 2
+        done(ProfileImages.crop(image, to: CGRect(x: x, y: y, width: w, height: h)))
+    }
+
+    /// Kleinster Maßstab, bei dem das Bild den Rahmen füllt.
+    private var base: CGFloat { max(frame.width / max(1, image.size.width), frame.height / max(1, image.size.height)) }
+
+    private func shown(_ zoom: CGFloat) -> CGSize { CGSize(width: image.size.width * base * zoom, height: image.size.height * base * zoom) }
+
     private func cropSize(in size: CGSize) -> CGSize {
-        let width = min(size.width - 32, (size.height - 32) * aspect)
+        let width = max(1, min(size.width - 32, (size.height - 32) * aspect))
         return CGSize(width: width, height: width / aspect)
     }
 
     /// Das Bild muss den Rahmen immer ganz füllen.
-    private func clamp(_ o: CGSize, shown: CGSize, frame: CGSize) -> CGSize {
+    private func clamp(_ o: CGSize) -> CGSize {
+        let shown = shown(zoom)
         let maxX = max(0, (shown.width - frame.width) / 2)
         let maxY = max(0, (shown.height - frame.height) / 2)
         return CGSize(width: min(max(o.width, -maxX), maxX), height: min(max(o.height, -maxY), maxY))

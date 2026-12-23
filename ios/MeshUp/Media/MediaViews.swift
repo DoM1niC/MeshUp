@@ -17,6 +17,8 @@ struct MediaContent: View {
     var body: some View {
         if let once = media.viewOnce {
             ViewOnceView(message: message, once: once)
+        } else if media.onceInNetwork == true {
+            ViewOnceElsewhereView(message: message)
         } else if let voice = media.voice {
             VoiceBubble(message: message, voice: voice)
         } else if media.sticker != nil, !message.hasImage {
@@ -47,7 +49,7 @@ struct MediaContent: View {
     /// Text unter den Medien: bei Karten, Stickern, Einmal-Medien und Paketen ist er nur Zusammenfassung bzw. Hinweis.
     static func showsText(_ m: ChatMessage) -> Bool {
         guard let media = m.media else { return true }
-        return media.card == nil && media.sticker == nil && media.viewOnce == nil && media.stickerPack == nil && media.locationRequest == nil && media.location == nil
+        return media.card == nil && media.sticker == nil && media.viewOnce == nil && media.onceInNetwork == nil && media.stickerPack == nil && media.locationRequest == nil && media.location == nil
     }
 }
 
@@ -561,6 +563,8 @@ struct VideoView: View {
 
 // ---------------------------------------------------------------- Einmal ansehen
 
+/// „Einmal ansehen“ in der Blase (ViewOnceContent der App): nie das Medium selbst, nur die Eins, Art und Zustand. Empfangenes öffnet
+/// ein Tipp (was als Datei kommt, lädt er zuerst); eigene lassen sich nicht mehr öffnen – das sagt der Tipp.
 struct ViewOnceView: View {
     @Environment(AppModel.self) private var model
     let message: ChatMessage
@@ -568,33 +572,68 @@ struct ViewOnceView: View {
     @State private var showing = false
     @State private var content: Data?
     @State private var videoURL: URL?
+    @State private var progress: FileProgress?
+    @State private var url: URL?
+
+    private var opened: Bool { message.media?.opened == true }
+    /// Noch zu laden bzw. gerade dabei.
+    private var pending: FileProgress? { message.outgoing || opened ? nil : progress.flatMap { $0.complete ? nil : $0 } }
+    private var canOpen: Bool { !message.outgoing && !opened && pending == nil }
 
     private var title: String {
         switch once.kind {
-        case .photo: return String(localized: "Foto zum einmaligen Ansehen")
-        case .video: return String(localized: "Video zum einmaligen Ansehen")
-        case .voice: return String(localized: "Sprachnachricht zum einmaligen Anhören")
+        case .photo: return String(localized: "Foto")
+        case .video: return String(localized: "Video")
+        case .voice:
+            let name = String(localized: "Sprachnachricht")
+            return once.durationMs > 0 ? "\(name) · \(MessageMedia.duration(Int64(once.durationMs)))" : name
         }
     }
 
+    private var hint: String {
+        if opened { return String(localized: "Geöffnet") }
+        if message.outgoing { return String(localized: "Einmal ansehen") }
+        if let p = pending {
+            return p.wanted ? String(localized: "Lädt … \(Int(p.fraction * 100)) %") : String(localized: "Zum Laden antippen · \(storageBytes(p.size))")
+        }
+        let tap = once.kind == .voice ? String(localized: "Zum Anhören antippen") : String(localized: "Zum Ansehen antippen")
+        // Wie lange das Netz es nach dem Öffnen zeigt.
+        guard let seconds = once.limitSeconds else { return tap }
+        return tap + " · " + String(localized: "\(seconds) s sichtbar")
+    }
+
     var body: some View {
-        let opened = message.media?.opened == true
         Button {
-            Task { await open() }
+            Task { await tapped() }
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: opened ? "circle.dashed" : (once.kind == .voice ? "1.circle.fill" : "1.circle"))
-                    .font(.title2).foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.subheadline.bold())
-                    Text(opened ? String(localized: "Geöffnet") : (message.outgoing ? String(localized: "Einmal ansehen")
-                        : (once.kind == .voice ? String(localized: "Zum Anhören antippen") : String(localized: "Zum Ansehen antippen"))))
-                        .font(.caption).foregroundStyle(.secondary)
+                ZStack {
+                    if let p = pending, p.wanted {
+                        Circle().stroke(.tint.opacity(0.2), lineWidth: 3)
+                        Circle().trim(from: 0, to: max(0.02, p.fraction)).stroke(.tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(.linear(duration: 0.3), value: p.fraction)
+                    }
+                    ViewOnceIcon(opened: opened, size: pending?.wanted == true ? 24 : 30)
+                        .foregroundStyle(canOpen ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 }
+                .frame(width: 38, height: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.weight(.medium))
+                    Text(hint).font(.caption).foregroundStyle(canOpen ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).monospacedDigit()
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
             }
+            .frame(minWidth: 200, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(opened || message.outgoing)
+        .disabled(opened && !message.outgoing)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Einmal ansehen: \(title), \(hint)")
+        .accessibilityAddTraits(.isButton)
+        .modifier(OnceProgress(message: message, progress: $progress, url: $url))
         .fullScreenCover(isPresented: $showing, onDismiss: {
             content = nil
             videoURL = nil
@@ -605,14 +644,24 @@ struct ViewOnceView: View {
         }
     }
 
+    private func tapped() async {
+        if message.outgoing {
+            ChatManage.shared.show(String(localized: "„Einmal ansehen“-Medien lassen sich nach dem Senden nicht mehr öffnen."))
+        } else if let p = pending {
+            p.wanted ? await model.pauseDownload(message) : await model.startDownload(message)
+            progress = await model.fileProgress(message)
+        } else {
+            await open()
+        }
+    }
+
     private func open() async {
-        guard !message.outgoing, message.media?.opened == false else { return }
+        guard message.media?.opened == false else { return }
         if once.kind == .video || message.media?.file != nil {
             guard let url = await model.fileURL(message) else {
                 await model.startDownload(message)
-                let p = await model.fileProgress(message)
-                MediaModel.shared.error = p == nil ? String(localized: "Das ist nicht mehr verfügbar.")
-                    : String(localized: "Lädt … \(Int((p?.fraction ?? 0) * 100)) %")
+                progress = await model.fileProgress(message)
+                if progress == nil { MediaModel.shared.error = String(localized: "Das ist nicht mehr verfügbar.") }
                 return
             }
             videoURL = url
@@ -625,6 +674,50 @@ struct ViewOnceView: View {
             }
         }
         showing = true
+    }
+
+    /// Nur was als Datei kommt, hat einen Fortschritt.
+    private struct OnceProgress: ViewModifier {
+        let message: ChatMessage
+        @Binding var progress: FileProgress?
+        @Binding var url: URL?
+
+        func body(content: Content) -> some View {
+            if message.media?.file != nil, !message.outgoing, message.media?.opened != true { content.fileProgress(message, $progress, $url) } else { content }
+        }
+    }
+}
+
+/// Eine Eins im Kreis; geöffnet ist der Kreis gestrichelt.
+struct ViewOnceIcon: View {
+    let opened: Bool
+    var size: CGFloat = 30
+
+    var body: some View {
+        Text(verbatim: "1").font(.system(size: size * 0.5, weight: .bold))
+            .frame(width: size, height: size)
+            .overlay { Circle().strokeBorder(style: StrokeStyle(lineWidth: size * 0.09, dash: opened ? [size * 0.15, size * 0.11] : [])) }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Einmal-Ansicht, die nur das Handy im Netz öffnen kann (ViewOnceElsewhereContent der App) – nichts zum Antippen.
+struct ViewOnceElsewhereView: View {
+    let message: ChatMessage
+
+    var body: some View {
+        let network = NetworksModel.shared.networkName(of: message.chat) ?? NetText.genericNetwork
+        HStack(spacing: 10) {
+            ViewOnceIcon(opened: true).foregroundStyle(.secondary).frame(width: 38, height: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Einmalansicht").font(.subheadline.weight(.medium))
+                Text(message.outgoing ? String(localized: "Von einem anderen Gerät gesendet") : String(localized: "Nur am Handy in \(network) zu öffnen"))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minWidth: 200, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 

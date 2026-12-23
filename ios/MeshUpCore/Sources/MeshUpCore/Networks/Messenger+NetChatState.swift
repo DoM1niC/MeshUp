@@ -267,6 +267,9 @@ extension Messenger {
                             status: outgoing ? .sent : .delivered, read: read, replyTo: nil, expiresAt: 0, edited: false, deleted: false)
         m.sender = outgoing || chat.isDirect ? nil : sender
         guard store.insert(m) else { return }
+        var media = MessageMedia()
+        media.onceInNetwork = true
+        store.setMedia(chat: chat.id, id: e.eventId, media)
         store.setNetRef(NetMessageRef(chat: chat.id, id: e.eventId, eventId: e.eventId, txn: e.txn))
         emit(.changed(chat: chat.id))
         if read && !outgoing && !backfill { readAlong(chat.id, id: e.eventId) }

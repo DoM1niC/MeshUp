@@ -360,6 +360,7 @@ extension Messenger {
         if let album, !item.viewOnce, item.kind == GapRules.Kind.image || media.file != nil, media.voice == nil, media.sticker == nil {
             media.album = .init(id: album.id, index: album.index)
         }
+        if chat.isNet, a.row.bool("netViewOnceElsewhere") { media.onceInNetwork = true }
         if media != MessageMedia() { store.setMedia(chat: chat.id, id: item.id, media) }
         if chat.namesSender {
             store.setGroupMessageInfo(chat: chat.id, id: item.id, sender: m.sender, mentions: Mention.clean(item.mentions, text: m.text))

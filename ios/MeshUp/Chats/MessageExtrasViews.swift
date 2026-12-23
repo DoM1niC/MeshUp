@@ -220,55 +220,57 @@ struct StarredMessagesView: View {
     @State private var messages: [ChatMessage] = []
     @State private var loaded = false
     @State private var clearing = false
+    /// Auswählen: mehrere Markierungen auf einmal entfernen.
+    @State private var selecting = false
+    @State private var selection = Set<String>()
 
     var body: some View {
-        List {
-            ForEach(messages) { m in
-                Button {
-                    if let jump {
-                        jump(m)
-                        dismiss()
+        List(selection: $selection) {
+            ForEach(messages, id: \.starKey) { m in
+                Group {
+                    if selecting {
+                        StarredRow(message: m, withChat: chat == nil)
                     } else {
-                        ChatJump.shared.pending[m.chat] = m.id
-                        ChatJump.open(m.chat) { dismiss() }
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(m.outgoing ? String(localized: "Du") : model.name(of: m.sender ?? m.chat)).font(.caption.bold())
-                            if chat == nil {
-                                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
-                                Text(model.name(of: m.chat)).font(.caption.bold())
+                        Button { open(m) } label: { StarredRow(message: m, withChat: chat == nil) }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Markierung entfernen", systemImage: "star.slash") { unstar([m]) }
+                                Button("Auswählen", systemImage: "checkmark.circle") {
+                                    selection = [m.starKey]
+                                    withAnimation { selecting = true }
+                                }
                             }
-                            Spacer()
-                            Text(MessageText.time(m.receivedAt)).font(.caption2).foregroundStyle(.secondary)
-                        }
-                        Text(ChatText.plain(MessageText.preview(m))).lineLimit(4)
                     }
                 }
-                .buttonStyle(.plain)
                 .swipeActions {
-                    Button(role: .destructive) {
-                        Task {
-                            await ChatsModel.shared.setStarred(m, false)
-                            messages.removeAll { $0.id == m.id && $0.chat == m.chat }
-                        }
-                    } label: { Label("Markierung entfernen", systemImage: "star.slash") }
+                    Button(role: .destructive) { unstar([m]) } label: { Label("Markierung entfernen", systemImage: "star.slash") }
                 }
             }
         }
+        .listStyle(.plain)
+        .environment(\.editMode, .constant(selecting ? .active : .inactive))
         .overlay {
             if loaded && messages.isEmpty {
                 ContentUnavailableView("Keine markierten Nachrichten", systemImage: "star",
                                        description: Text("Halte eine Nachricht gedrückt und wähle „Markieren“, um sie hier wiederzufinden."))
             }
         }
-        .navigationTitle("Markierte Nachrichten")
+        .navigationTitle(selecting ? String(localized: "\(selection.count) ausgewählt") : String(localized: "Markierte Nachrichten"))
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(selecting)
         .toolbar {
-            if !messages.isEmpty {
+            if selecting {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { stop() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { unstar(messages.filter { selection.contains($0.starKey) }) } label: { Image(systemName: "star.slash") }
+                        .disabled(selection.isEmpty)
+                        .accessibilityLabel("Markierung entfernen")
+                        .accessibilityIdentifier("starred.unstar")
+                }
+            } else if !messages.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button("Auswählen", systemImage: "checkmark.circle") { withAnimation { selecting = true } }
                         Button("Alle Markierungen entfernen", systemImage: "star.slash", role: .destructive) { clearing = true }
                     } label: { Image(systemName: "ellipsis.circle") }
                         .accessibilityLabel("Mehr")
@@ -277,11 +279,7 @@ struct StarredMessagesView: View {
             }
         }
         .confirmationDialog("Alle Markierungen entfernen?", isPresented: $clearing, titleVisibility: .visible) {
-            Button("Alle Markierungen entfernen", role: .destructive) {
-                let all = messages
-                messages = []
-                Task { await ChatsModel.shared.clearStars(all) }
-            }
+            Button("Alle Markierungen entfernen", role: .destructive) { unstar(messages) }
         } message: {
             Text("Die Nachrichten selbst bleiben erhalten.")
         }
@@ -290,8 +288,102 @@ struct StarredMessagesView: View {
             loaded = true
         }
     }
+
+    private func open(_ m: ChatMessage) {
+        if let jump {
+            jump(m)
+            dismiss()
+        } else {
+            ChatJump.shared.pending[m.chat] = m.id
+            ChatJump.open(m.chat) { dismiss() }
+        }
+    }
+
+    private func unstar(_ gone: [ChatMessage]) {
+        let keys = Set(gone.map(\.starKey))
+        withAnimation { messages.removeAll { keys.contains($0.starKey) } }
+        stop()
+        Task { await ChatsModel.shared.clearStars(gone) }
+    }
+
+    private func stop() {
+        selection = []
+        withAnimation { selecting = false }
+    }
 }
 
+private extension ChatMessage {
+    /// Netz-Nachrichten verschiedener Chats können gleich heißen.
+    var starKey: String { chat + "|" + id }
+}
+
+/// Eine markierte Nachricht (StarredItem der App): wer ▸ wo und wann, darunter die Nachricht als kleine Blase – mit Vorschaubild.
+private struct StarredRow: View {
+    @Environment(AppModel.self) private var model
+    let message: ChatMessage
+    let withChat: Bool
+    @State private var picture: UIImage?
+
+    private var visual: Bool { GalleryMedia.isVisual(message) }
+
+    private var title: String {
+        let you = String(localized: "Du")
+        let sender = message.outgoing ? you : model.name(of: message.sender ?? message.chat)
+        guard withChat else { return sender }
+        let group = model.chats.first { $0.id == message.chat }.map { $0.group != nil } ?? (message.sender != nil)
+        return "\(sender) ▸ \(group || message.outgoing ? model.name(of: message.chat) : you)"
+    }
+
+    var body: some View {
+        let look = MeshTheme.chat
+        HStack(alignment: .top, spacing: 12) {
+            AvatarView(key: message.outgoing ? model.myKey : message.sender ?? message.chat, name: title, size: 36)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(MessageText.time(message.receivedAt)).font(.caption).foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    if visual { thumbnail }
+                    let text = visual ? message.text : MessageText.preview(message)
+                    if !text.isEmpty { Text(ChatText.plain(text)).foregroundStyle(look.onBubble).lineLimit(6).padding(.horizontal, 6) }
+                    HStack(spacing: 3) {
+                        Image(systemName: "star.fill").font(.system(size: 9)).accessibilityLabel("Markiert")
+                        Text(Date(timeIntervalSince1970: Double(message.receivedAt) / 1000).formatted(date: .omitted, time: .shortened)).font(.caption2)
+                    }
+                    .foregroundStyle(message.outgoing ? look.metaOut : look.metaIn)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 6)
+                }
+                .padding(4)
+                .padding(.vertical, 2)
+                .background(message.outgoing ? look.bubbleOut : look.bubbleIn, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.quaternary))
+                .frame(maxWidth: 320, alignment: .leading)
+            }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var thumbnail: some View {
+        let file = message.media?.file
+        let ratio = BubbleMetrics.ratio(file?.width ?? message.imageWidth, file?.height ?? message.imageHeight, fallback: 1.4)
+        return Color(.tertiarySystemFill)
+            .aspectRatio(min(max(ratio, 0.75), 1.9), contentMode: .fit)
+            .frame(maxHeight: 220)
+            .overlay { if let picture { Image(uiImage: picture).resizable().scaledToFill() } }
+            .overlay {
+                if GalleryMedia.isVideo(message) {
+                    Image(systemName: "play.fill").font(.title3).foregroundStyle(.white).frame(width: 44, height: 44).background(.black.opacity(0.5), in: Circle())
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .task(id: message.starKey) { picture = await ChatImages.shared.preview(message, side: 240) }
+    }
+}
 
 // ---------------------------------------------------------------- Threads
 
@@ -304,6 +396,7 @@ struct ThreadsListView: View {
     @State private var threads: [ThreadSummary] = []
     /// Wurzeln je ID, auch aus dem noch nicht geladenen Verlauf.
     @State private var roots: [String: ChatMessage] = [:]
+    @State private var loaded = false
     @State private var mine = false
 
     var body: some View {
@@ -320,20 +413,13 @@ struct ThreadsListView: View {
                         open(t.root)
                         dismiss()
                     } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            if let root = roots[t.root] {
-                                Text(ChatText.plain(root.summaryText)).font(.subheadline.bold()).lineLimit(2)
-                            } else {
-                                Text("Ursprüngliche Nachricht nicht verfügbar").font(.subheadline).italic().foregroundStyle(.secondary)
-                            }
-                            ThreadSummaryRow(summary: t, name: senderName) { open(t.root); dismiss() }
-                        }
+                        row(t)
                     }
                     .buttonStyle(.plain)
                 }
             }
             .overlay {
-                if threads.filter({ !mine || $0.mine }).isEmpty {
+                if loaded, threads.filter({ !mine || $0.mine }).isEmpty {
                     ContentUnavailableView("Threads", systemImage: "bubble.left.and.text.bubble.right",
                                            description: Text(mine ? "Du hast hier noch in keinem Thread geschrieben." : "Noch keine Threads. Halte eine Nachricht gedrückt und wähle „Im Thread antworten“."))
                 }
@@ -346,8 +432,47 @@ struct ThreadsListView: View {
                 let found = await model.messenger?.messages(chat: chat, ids: all.map(\.root)) ?? []
                 roots = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                 threads = all
+                loaded = true
             }
         }
+    }
+
+    /// Wurzel mit Absender, Zahl der Antworten und letzte Antwort; ungelesene als Zahl (ThreadListItem der App).
+    private func row(_ t: ThreadSummary) -> some View {
+        let root = roots[t.root]
+        let look = MeshTheme.chat
+        return HStack(alignment: .top, spacing: 14) {
+            AvatarView(key: root.map { $0.outgoing ? model.myKey : $0.sender ?? $0.chat } ?? t.root, name: root.map(senderName) ?? "?", size: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(root.map(senderName) ?? String(localized: "Thread")).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Spacer(minLength: 8)
+                    if let last = t.last {
+                        Text(MessageText.time(last.receivedAt)).font(.caption)
+                            .foregroundStyle(t.unread > 0 ? AnyShapeStyle(look.unreadBadge) : AnyShapeStyle(.secondary))
+                    }
+                }
+                if let root {
+                    Text(ChatText.plain(root.summaryText)).font(.subheadline).lineLimit(2)
+                } else {
+                    Text("Ursprüngliche Nachricht nicht verfügbar").font(.subheadline).italic().foregroundStyle(.secondary)
+                }
+                HStack(spacing: 5) {
+                    Label(ThreadTexts.replies(t.replies), systemImage: "bubble.left.and.text.bubble.right").foregroundStyle(look.unreadBadge).layoutPriority(1)
+                    if let last = t.last { Text(verbatim: "· \(senderName(last)): \(ChatText.plain(last.summaryText))").foregroundStyle(.secondary) }
+                    Spacer(minLength: 0)
+                    if t.unread > 0 {
+                        Text(verbatim: "\(t.unread)").font(.caption2.bold()).foregroundStyle(look.onUnreadBadge)
+                            .padding(.horizontal, 6).padding(.vertical, 2).background(look.unreadBadge, in: Capsule())
+                            .accessibilityLabel("\(t.unread) ungelesen")
+                    }
+                }
+                .font(.caption)
+                .lineLimit(1)
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     private func senderName(_ m: ChatMessage) -> String { m.outgoing ? String(localized: "Du") : model.name(of: m.sender ?? m.chat) }

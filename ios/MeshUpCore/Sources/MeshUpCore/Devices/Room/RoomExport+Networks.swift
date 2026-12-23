@@ -121,6 +121,7 @@ extension Messenger {
         guard !m.deleted else { return v }
         if let i = store.netInvite(chat: m.chat, id: m.id) { v["netInvite"] = .text(RoomExport.inviteJSON(i)) }
         v["emojis"] = .text(CustomEmojis.encode(m.customEmojis))
+        if m.media?.onceInNetwork == true { v["netViewOnceElsewhere"] = .bool(true) }
         return v
     }
 }

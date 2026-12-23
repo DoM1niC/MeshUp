@@ -48,7 +48,7 @@ struct OnboardingView: View {
     private var content: some View {
         VStack(spacing: 24) {
             Spacer()
-            CroppedPhotoPicker(aspect: 1, title: String(localized: "Profilbild"), picked: { photo = $0 }) {
+            CroppedPhotoPicker(aspect: 1, title: String(localized: "Profilbild zuschneiden"), picked: { photo = $0 }) {
                 Group {
                     if let photo {
                         Image(uiImage: photo).resizable().scaledToFill()
