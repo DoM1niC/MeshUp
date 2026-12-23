@@ -111,6 +111,30 @@ enum SampleChats {
         add("i1", clara, "Danke dir!", from: clara, at: now - 30 * hour)
         add("i2", clara, "Gern 😊", at: now - 29 * hour)
         add("j1", david, "Bis später!", at: now - 52 * hour, status: .sent)
+        // Emre: Dateien, Musik, Umfrage, Linkvorschau, Thread, Anrufe, Weitergeleitetes, Gelöschtes – Eigenes wartet auf Zustellung.
+        let emre = keys[4]
+        t = now - 5 * hour
+        func file(_ id: String, _ name: String, _ mime: String, _ size: Int64, durationMs: Int = 0, from sender: String?, at time: Int64) {
+            add(id, emre, "", from: sender, at: time)
+            var media = MessageMedia()
+            media.file = .init(fileId: id, name: name, mime: mime, size: size, durationMs: durationMs)
+            store.setMedia(chat: emre, id: id, media)
+        }
+        file("n1", "Packliste Hütte.pdf", "application/pdf", 482_000, from: emre, at: t)
+        file("n2", "Bergluft.mp3", "audio/mpeg", 4_200_000, durationMs: 187_000, from: emre, at: t + minute)
+        add("n3", emre, "call:\(CallStatus.missed.rawValue):1:0", from: emre, at: t + 2 * minute, kind: .system)
+        add("n4", emre, "call:\(CallStatus.completed.rawValue):0:754", at: t + 3 * minute, kind: .system)
+        add("n5", emre, "Wollen wir die Strecke vorher noch mal durchgehen? Ich bin am *Donnerstag* da, sonst per `Telefon`.", from: emre, at: t + 4 * minute)
+        store.setStarred(chat: emre, id: "n5", true)
+        _ = try await m.send(OutgoingMessage(text: "Donnerstag passt mir gut", thread: "n5"), to: emre)
+        _ = try await m.send(OutgoingMessage(text: "Welche Route nehmen wir?", poll: PollInfo(options: ["Über den Grat", "Durch den Wald", "Mit der Bahn"], multiple: false)), to: emre)
+        _ = try await m.send(OutgoingMessage(text: "Schau mal: https://example.com/wank", link: LinkPreview(url: "https://example.com/wank", title: "Wanderung auf den Wank",
+                                                description: "Rundtour mit Aussicht auf das Zugspitzmassiv, 14 km.", image: picture(3, CGSize(width: 600, height: 315)))), to: emre)
+        _ = try await m.postToFeed(text: "Erster Schnee am Wank ❄️ #berge", images: [(picture(0, CGSize(width: 1200, height: 900)), 1200, 900), (picture(2, CGSize(width: 1200, height: 900)), 1200, 900)])
+        _ = try await m.postToFeed(text: "Wohin am Wochenende?", poll: FeedPoll(options: ["Berge", "See", "Sofa"], endsAt: now + 24 * hour))
+        var sos = SosSettings()
+        sos.enabled = true
+        await SosController.shared.setSettings(sos)
         await m.saveChatList(ChatList(id: "sample-family", name: "Familie", emoji: "👪", color: 4, position: 10, chats: [anna]))
         _ = try await m.postStory(.photo(picture(2, CGSize(width: 900, height: 1600)), width: 900, height: 1600, caption: "Morgens am See"))
     }

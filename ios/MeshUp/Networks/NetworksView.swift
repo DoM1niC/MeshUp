@@ -188,7 +188,7 @@ private struct BridgeSection: View {
         }
         if bridge.lastSeen > 0 {
             let date = Date(timeIntervalSince1970: Double(bridge.lastSeen) / 1000)
-            return String(localized: "Zuletzt erreicht: \(date.formatted(date: .abbreviated, time: .shortened))")
+            return String(localized: "Zuletzt erreicht: \(date.dayAndClock())")
         }
         return String(localized: "Noch nicht erreicht")
     }

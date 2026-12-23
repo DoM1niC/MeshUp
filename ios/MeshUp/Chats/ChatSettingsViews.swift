@@ -97,7 +97,7 @@ struct AppearanceSettingsView: View {
             Section {
                 NavigationLink { WallpaperEditorView(chat: nil) } label: { Label("Chat-Hintergrund", systemImage: "photo") }
             } footer: {
-                Text("Standard für alle Chats; einzelne Chats bekommen im ⋮-Menü unter „Hintergrund“ einen eigenen.")
+                Text("Standard für alle Chats; einzelne Chats bekommen im Menü ••• unter „Hintergrund“ einen eigenen.")
             }
         }
         .navigationTitle("Darstellung")

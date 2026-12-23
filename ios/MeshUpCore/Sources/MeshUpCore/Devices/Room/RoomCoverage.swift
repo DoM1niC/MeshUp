@@ -68,10 +68,8 @@ enum RoomCoverage {
 
     /// Was innerhalb übernommener Tabellen bleibt (Tabelle.Spalte → warum).
     static let leftOut: [String: String] = [
-        "conversations.draftMentions": "Entwürfe haben hier keine Erwähnungen; der Text kommt mit",
         "conversations.netSendLevel": "iOS urteilt nach Rolle und readOnly",
         "conversations.netOwnLevel": "iOS urteilt nach Rolle und readOnly",
-        "ext_contacts.business": "iOS zeigt keine Unternehmensnamen",
         "ext_contacts.linkedContactKey": "nutzt die App selbst noch nicht",
         "messages.liveDevice": "welches eigene Gerät einen Live-Standort teilt – eigene enden mit der Übernahme",
         "envelopes (own = 0)": "Fremdes, das das alte Handy nur weiterträgt – dafür ist es weiter da bzw. andere",

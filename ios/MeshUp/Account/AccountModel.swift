@@ -65,7 +65,7 @@ final class AccountModel {
         guard privacy.canSeeLastSeen, let seen = contact?.lastSeen, seen > 0 else { return nil }
         let date = Date(timeIntervalSince1970: Double(seen) / 1000)
         let calendar = Calendar.current
-        let time = date.formatted(date: .omitted, time: .shortened)
+        let time = date.clock
         if calendar.isDateInToday(date) { return String(localized: "zuletzt online heute um \(time)") }
         if calendar.isDateInYesterday(date) { return String(localized: "zuletzt online gestern um \(time)") }
         return String(localized: "zuletzt online am \(date.formatted(date: .numeric, time: .omitted))")

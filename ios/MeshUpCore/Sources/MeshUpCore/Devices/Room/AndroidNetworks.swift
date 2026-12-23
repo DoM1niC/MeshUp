@@ -30,6 +30,8 @@ extension Messenger {
             g.identifiers = Array(AndroidJSON.strings(r.text("identifiers")).prefix(16))
             g.isBot = r.bool("isBot")
             g.about = r.text("about")
+            g.aboutAt = r.int("aboutAt") > 0 ? r.int("aboutAt") : nil
+            g.business = r.text("business")?.nilIfEmpty
             g.lastSeen = r.int("lastSeen")
             // Mit Bild hier gilt seine Adresse als geholt; ohne holt es der nächste Stand der Bridge.
             if let image = source.read(r.text("avatarPath"), limit: 1 << 20) {

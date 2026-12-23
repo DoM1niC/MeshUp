@@ -415,7 +415,7 @@ enum MessageText {
     static func time(_ ms: Int64) -> String {
         let date = Date(timeIntervalSince1970: Double(ms) / 1000)
         let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+        if calendar.isDateInToday(date) { return date.clock }
         if calendar.isDateInYesterday(date) { return String(localized: "Gestern") }
         return date.formatted(date: .numeric, time: .omitted)
     }

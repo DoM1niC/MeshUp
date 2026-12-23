@@ -157,7 +157,8 @@ final class AndroidAccountImportTests: XCTestCase {
         try f.insert("net_logins", ["bridgeKey": .text(n.bridge), "loginId": .text("l1"), "network": .text("whatsapp"), "remoteName": .text("Anna"), "state": .text("CONNECTED"), "updatedAt": .int(3)])
         for (id, remote, name) in [(n.kim, "@whatsapp_4917:\(NetIds.server)", "Kim"), (n.lee, "@whatsapp_4918:\(NetIds.server)", "Lee")] {
             try f.insert("ext_contacts", ["id": .text(id), "bridgeKey": .text(n.bridge), "network": .text("whatsapp"), "remoteUserId": .text(remote), "name": .text(name),
-                                          "identifiers": .text(#"["tel:+4917"]"#), "avatar": .text("mxc://x/\(name)"), "avatarPath": name == "Kim" ? AndroidBackupFixture.path("avatars/kim.jpg") : .null])
+                                          "identifiers": .text(#"["tel:+4917"]"#), "avatar": .text("mxc://x/\(name)"),
+                                          "aboutAt": .int(name == "Kim" ? 77 : 0), "business": name == "Kim" ? .text("Kims Blumen") : .null, "avatarPath": name == "Kim" ? AndroidBackupFixture.path("avatars/kim.jpg") : .null])
         }
         let base: [String: SQLiteDatabase.Value] = ["network": .text("whatsapp"), "bridgeKey": .text(n.bridge), "netLogin": .text("l1"), "active": .int(1)]
         try f.insert("conversations", base.merging(["id": .text(n.direct), "type": .int(3), "peerKey": .text(n.kim), "remoteChatId": .text("!d1:\(NetIds.server)"), "netKind": .text("dm"), "pinned": .int(1)]) { $1 })
@@ -210,6 +211,10 @@ final class AndroidAccountImportTests: XCTestCase {
             XCTAssertTrue(contact.saved && contact.verified, "nur ihr gespeicherter Kontakt darf hier als Bridge sprechen")
             XCTAssertEqual(store.netLogins(n.bridge).map(\.login), ["l1"])
             XCTAssertEqual(store.netGhost(n.kim)?.name, "Kim")
+            XCTAssertEqual(store.netGhost(n.kim)?.business, "Kims Blumen")
+            XCTAssertEqual(store.netGhost(n.kim)?.aboutAt, 77)
+            XCTAssertNil(store.netGhost(n.lee)?.business)
+            XCTAssertNil(store.netGhost(n.lee)?.aboutAt)
             XCTAssertEqual(store.avatar(of: n.kim), Data("Kim".utf8))
             XCTAssertEqual(store.netGhost(n.kim)?.avatar, "mxc://x/Kim")
             XCTAssertNil(store.netGhost(n.lee)?.avatar, "ohne Bild hier holt es der nächste Stand der Bridge")

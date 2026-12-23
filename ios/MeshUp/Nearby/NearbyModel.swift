@@ -21,6 +21,10 @@ final class NearbyModel {
     private(set) var pending = [PendingEnvelope]()
     /// Weitere eigene Umschläge (Lesebestätigungen, Profil, Status …).
     private(set) var otherPending = 0
+    /// „Nachrichten für andere weiterreichen“ (Engine/MeshRelay.swift im Kern): an, Obergrenze, was gerade liegt.
+    private(set) var relayEnabled = true
+    private(set) var relayLimitMb = MeshRelay.defaultLimitMb
+    private(set) var relay = RelayStats()
     /// Kurze Meldung unten („Verbinde mit …“, „Bea hinzugefügt“) – wie ein Toast der App.
     var toast: String?
 
@@ -52,6 +56,35 @@ final class NearbyModel {
         links = await m.deliveryLinks()
         pending = await m.pendingDeliveries()
         otherPending = await m.otherPendingCount()
+        relayEnabled = await m.meshRelayEnabled
+        relayLimitMb = await m.meshRelayLimitMb
+        relay = await m.meshRelayStats()
+    }
+
+    func setRelay(_ on: Bool) async {
+        relayEnabled = on
+        await AppModel.shared.messenger?.setMeshRelayEnabled(on)
+        await refresh()
+    }
+
+    func setRelayLimit(_ mb: Int) async {
+        relayLimitMb = mb
+        await AppModel.shared.messenger?.setMeshRelayLimitMb(mb)
+        await refresh()
+    }
+
+    func clearRelay() async {
+        await AppModel.shared.messenger?.clearMeshRelay()
+        await refresh()
+    }
+
+    /// „3 Nachrichten für andere (1,2 MB) · 1 eigene unterwegs“ bzw. „Aus · …“.
+    var relayLine: String {
+        let own = String(localized: "\(ownUnderway) eigene unterwegs")
+        guard relayEnabled else { return String(localized: "Aus") + " · " + own }
+        let others = relay.count == 1 ? String(localized: "1 Nachricht für andere (\(storageBytes(relay.bytes)))")
+            : String(localized: "\(relay.count) Nachrichten für andere (\(storageBytes(relay.bytes)))")
+        return others + " · " + own
     }
 
     /// Gespeicherter Kontakt hinter [account] (nil = unbekannt oder nur Kontaktanfrage).

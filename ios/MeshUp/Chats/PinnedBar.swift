@@ -73,7 +73,7 @@ struct PinnedBar: View {
                 if canUnpin {
                     Button { Task { await model.pin(m, on: false) } } label: { Label("Lösen", systemImage: "pin.slash") }
                 }
-                let end = Date(timeIntervalSince1970: Double(until) / 1000).formatted(date: .long, time: .shortened)
+                let end = Date(timeIntervalSince1970: Double(until) / 1000).dayAndClock(wide: true)
                 Text("Angepinnt bis \(end)")
             } label: {
                 Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 32, height: 32).contentShape(Rectangle())

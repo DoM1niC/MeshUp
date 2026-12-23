@@ -312,6 +312,7 @@ extension Messenger {
             s.disappearingMs = r.int("disappearingMs")
             if scope == .account, let draft = r.text("draft") { s.draft = String(draft.prefix(Messenger.maxText)) }
         }
+        if scope == .account, r.text("draft")?.isEmpty == false, let mentions = r.text("draftMentions")?.nilIfEmpty { store.setSetting(Messenger.draftMentions + chat, mentions) }
         if r.bool("favorite") || r.bool("netFavorite") { store.updateChatFlags(chat) { $0.favorite = true } }
         if r.bool("locked") { store.setChatLocked(chat, true) }
     }

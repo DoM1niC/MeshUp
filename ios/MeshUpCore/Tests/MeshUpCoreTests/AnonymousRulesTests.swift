@@ -47,15 +47,6 @@ final class AnonymousRulesTests: XCTestCase {
         XCTAssertEqual((before - after) * 32, 2_986_560)
     }
 
-    /// iOS reicht nichts weiter: angeboten wird nur, was an Pseudonyme anderer geht – auch in der Nähe.
-    func testIosOffersOnlyPseudonymEnvelopes() {
-        let hidden: Set<String> = [myPseudonym]
-        XCTAssertTrue(PseudonymRouting.offers(tag: myPseudonym, nearby: false, hidden: hidden))
-        XCTAssertTrue(PseudonymRouting.offers(tag: myPseudonym, nearby: true, hidden: hidden))
-        XCTAssertFalse(PseudonymRouting.offers(tag: "b", nearby: true, hidden: hidden))
-        XCTAssertFalse(PseudonymRouting.offers(tag: "b", nearby: false, hidden: hidden))
-    }
-
     // ------------------------------------------------------------ CoverRules
 
     func testWithoutPseudonymsOnlyOwnTag() {

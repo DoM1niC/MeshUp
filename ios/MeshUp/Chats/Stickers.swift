@@ -83,6 +83,9 @@ struct StickerPanel: View {
     @State private var picking = false
     @State private var picked: PhotosPickerItem?
     @State private var creating: IdentifiedImage?
+    /// Kamera für einen neuen Sticker; das Bild geht erst weiter, wenn sie ganz zu ist.
+    @State private var shooting = false
+    @State private var shot: UIImage?
     @State private var newPack = false
     @State private var newPackName = ""
     /// Sticker, der gleich in das neue Paket soll.
@@ -121,6 +124,14 @@ struct StickerPanel: View {
                 }
             }
         }
+        .fullScreenCover(isPresented: $shooting, onDismiss: {
+            if let shot { creating = IdentifiedImage(image: shot) }
+            shot = nil
+        }) {
+            CameraScreen(modes: [.photo]) { media in
+                if case .photo(let image) = media { shot = image }
+            }
+        }
         .fullScreenCover(item: $creating) { c in
             StickerCreatorView(image: c.image, chat: chat, replyTo: replyTo) { sent in if sent { close() } }
         }
@@ -153,7 +164,14 @@ struct StickerPanel: View {
 
     private var addMenu: some View {
         Menu {
-            Button { picking = true } label: { Label("Erstellen", systemImage: "scissors") }
+            Section("Sticker erstellen") {
+                Button { picking = true } label: { Label("Aus Fotos", systemImage: "photo.on.rectangle") }
+                    .accessibilityIdentifier("stickers.gallery")
+                Button {
+                    if ChatCameraFlow.available { shooting = true } else { MediaModel.shared.error = String(localized: "Kamera nicht verfügbar") }
+                } label: { Label("Mit der Kamera", systemImage: "camera") }
+                .accessibilityIdentifier("stickers.camera")
+            }
             Button { newPackName = ""; newPackSticker = nil; newPack = true } label: { Label("Neues Paket", systemImage: "plus.square.on.square") }
         } label: { Image(systemName: "plus").frame(minWidth: 36, minHeight: 36).contentShape(Rectangle()) }
         .accessibilityLabel("Sticker erstellen oder Paket anlegen")

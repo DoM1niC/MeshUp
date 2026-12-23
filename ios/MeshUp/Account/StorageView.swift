@@ -56,7 +56,7 @@ struct StorageView: View {
                             StorageItemsView(title: model.name(of: c.chat), filter: .chat(c.chat)) { await reload() }
                         } label: {
                             HStack(spacing: 12) {
-                                AvatarView(key: c.chat, name: model.name(of: c.chat), size: 32)
+                                ChatAvatarView(id: c.chat, name: model.name(of: c.chat), size: 32)
                                 Text(model.name(of: c.chat))
                                 Spacer()
                                 Text(storageBytes(c.bytes)).foregroundStyle(.secondary)
@@ -66,6 +66,7 @@ struct StorageView: View {
                 }
                 // Feed (Account/FeedStorageSection.swift): Medien der Beiträge, die anderer löschen.
                 FeedStorageSection { await reload() }
+                RelayStorageSection()
                 Section {
                     if report.netAvatarBytes > 0 {
                         cacheRow("Profilbilder aus Netzen", symbol: "person.crop.circle", bytes: report.netAvatarBytes) { confirmCache = .netAvatars }

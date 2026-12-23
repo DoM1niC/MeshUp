@@ -333,7 +333,7 @@ private struct TakeoverRow: View {
         .alert("Bereit zur Übernahme", isPresented: Binding(get: { ready != nil }, set: { _ in }), presenting: ready) { _ in
             Button("Neu starten") { Task { await handover.finishTakeover() } }
         } message: { m in
-            let date = Date(timeIntervalSince1970: Double(m.createdAt) / 1000).formatted(date: .long, time: .shortened)
+            let date = Date(timeIntervalSince1970: Double(m.createdAt) / 1000).dayAndClock(wide: true)
             Text("Kontoschlüssel aus dem Backup vom \(date) geprüft. MeshUp startet neu; danach ist dieses Gerät Hauptgerät.")
         }
     }

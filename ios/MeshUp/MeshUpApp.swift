@@ -92,11 +92,7 @@ struct RootView: View {
                 if locked { status.viewer = nil }
             }
         case .failed(let message):
-            ContentUnavailableView {
-                Label("MeshUp konnte nicht starten", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(message)
-            }
+            StartErrorView(message: message)
         }
     }
 }

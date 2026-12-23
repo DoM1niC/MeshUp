@@ -35,7 +35,8 @@ extension Messenger {
                 "id": .text(g.id), "bridgeKey": .text(g.bridge), "network": .text(g.network), "remoteUserId": .text(g.remoteId), "name": .text(g.name),
                 // Ohne Bild hier fehlt auch seine Adresse – dann holt die App es mit dem nächsten Stand der Bridge.
                 "avatar": .text(image == nil ? nil : g.avatar), "identifiers": .text(RoomExport.stringsJSON(g.identifiers)), "isBot": .bool(g.isBot), "updatedAt": .int(now),
-                "avatarPath": .text(image?.path), "about": .text(g.about), "lastSeen": .int(g.lastSeen),
+                "avatarPath": .text(image?.path), "about": .text(g.about), "aboutAt": .int(g.aboutAt ?? 0), "business": .text(g.business),
+                "lastSeen": .int(g.lastSeen),
             ])
         }
         for c in store.netChats() where known.contains(c.bridge) { chats[c.id] = try roomNetChat(sink, c) }

@@ -696,8 +696,7 @@ public actor Messenger: MeshEngineDelegate {
 
     public func draft(_ chat: String) -> (text: String, mentions: [Mention]) {
         let text = store.chatSettings(chat).draft
-        let mentions = store.setting(Messenger.draftMentions + chat).flatMap { try? JSONDecoder().decode([Mention].self, from: Data($0.utf8)) } ?? []
-        return (text, Mention.clean(mentions, text: text))
+        return (text, store.draftMentions(chat, text: text))
     }
 
     static let draftMentions = "draft.mentions."
@@ -846,10 +845,7 @@ public actor Messenger: MeshEngineDelegate {
     // ---------------------------------------------------------------- MeshEngineDelegate
 
     func currentHello() async -> Hello {
-        // Annahme: Der iOS-Client nennt nur FEATURE_GROUP_SIGNATURES (signiert Gruppenstände, Groups/) und reicht nichts für
-        // andere weiter (relay: false). Die App behandelt ihn sonst wie eine ältere Version: genau ein Umschlag an seinen Schlüssel,
-        // ohne Mehrgeräte-Hülle (DeviceEnvelopes.plan), keine Net*-Inhalte (aus MeshEngine, IncomingHandler und Outbox gelesen,
-        // nicht an einem Gerät geprüft). Info und Prüfsummen der Bilder nach Datenschutz (Messenger+Profile).
+        // Info und Prüfsummen der Bilder nach Datenschutz, „reicht für andere weiter“ nach Einstellung (Messenger+Profile).
         var hello = profileHello()
         applyDeviceHello(&hello)
         return hello
@@ -884,8 +880,13 @@ public actor Messenger: MeshEngineDelegate {
         emit(.connectivity(await connectionStatus()))
     }
 
-    func envelopeSent(_ id: String) async {
-        await noteEnvelopeSent(id)
+    func envelopeSent(_ id: String, direct: Bool) async {
+        await noteEnvelopeSent(id, direct: direct)
+        await envelopeLeft(id)
+    }
+
+    /// Auf dem Weg = ein Haken: übergeben, zum Weiterreichen mitgegeben oder im Postfach abgelegt.
+    private func envelopeLeft(_ id: String) async {
         // Je Gerät versiegelt: Status gilt dem Konto (Devices/Messenger+DeviceRouting.swift).
         guard let e = store.envelope(id).map({ accountEnvelope($0) }), let messageId = e.messageId, messageId != receiptTag, messageId != seenTag else { return }
         if groupEnvelopeStatus(e, .sent) { return }
@@ -907,7 +908,7 @@ public actor Messenger: MeshEngineDelegate {
     /// Im Postfach abgelegt = ✓ wie „an ein Gerät übergeben“.
     private func envelopeDeposited(_ id: String) async {
         await noteEnvelopeSent(id, deposited: true)
-        await envelopeSent(id)
+        await envelopeLeft(id)
     }
 
     func presence(for key: String) async -> PresenceSignal? {
@@ -1315,6 +1316,7 @@ public actor Messenger: MeshEngineDelegate {
             let e = accountEnvelope(raw)
             if let m = e.messageId, m != receiptTag, m != seenTag, !groupEnvelopeStatus(e, .failed) { store.raiseStatus(chat: e.recipient, ids: [m], to: .failed) }
         }
+        await engine.cleanupRelay(now: now)
         await groupHousekeeping()
         store.deleteExpiredMessages(now: now)
         sweepOwnViewOnce(now: now)
@@ -1354,5 +1356,13 @@ public struct OutgoingMessage: Sendable {
         self.thread = thread
         self.link = link
         self.poll = poll
+    }
+}
+
+extension Store {
+    /// Erwähnungen im Entwurf eines Chats, soweit sie noch zum Text passen.
+    func draftMentions(_ chat: String, text: String) -> [Mention] {
+        let mentions = setting(Messenger.draftMentions + chat).flatMap { try? JSONDecoder().decode([Mention].self, from: Data($0.utf8)) } ?? []
+        return Mention.clean(mentions, text: text)
     }
 }

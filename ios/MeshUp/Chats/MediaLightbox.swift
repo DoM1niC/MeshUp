@@ -24,6 +24,8 @@ struct ChatLightbox: View {
         }
         // Beim Schließen schrumpft das gerade gezeigte Medium an seinen Platz im Chat zurück.
         .modifier(LightboxZoom(id: shown ?? startId, space: space))
+        // Leisten und Glasflächen dunkel, auch im hellen Design.
+        .preferredColorScheme(.dark)
         .task {
             if let known {
                 items = known
@@ -81,6 +83,8 @@ struct MediaLightbox: View {
             .modifier(LightboxBars())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
+            // Weiß statt Akzentfarbe: auf Schwarz und auf dem Bild sicher lesbar.
+            .tint(.white)
             .overlay(alignment: .center) {
                 if let toast {
                     Text(toast).font(.footnote).padding(.horizontal, 14).padding(.vertical, 8)
@@ -138,7 +142,7 @@ struct MediaLightbox: View {
             if let m = message {
                 VStack(spacing: 0) {
                     Text(m.outgoing ? String(localized: "Du") : model.senderName(m)).font(.subheadline.bold()).foregroundStyle(.white).lineLimit(1)
-                    Text(Date(timeIntervalSince1970: Double(m.receivedAt) / 1000).formatted(date: .abbreviated, time: .shortened))
+                    Text(Date(timeIntervalSince1970: Double(m.receivedAt) / 1000).dayAndClock())
                         .font(.caption).foregroundStyle(.white.opacity(0.8))
                 }
                 .accessibilityElement(children: .combine)
@@ -258,7 +262,7 @@ private struct LightboxCaptionAndReply: View {
                             .accessibilityLabel("Weitere Reaktionen")
                     } else {
                         Button(action: send) {
-                            Image(systemName: "arrow.up.circle.fill").font(.system(size: 32)).foregroundStyle(.tint)
+                            Image(systemName: "arrow.up.circle.fill").font(.system(size: 32)).foregroundStyle(MeshTheme.accent)
                         }
                         .accessibilityLabel("Senden")
                         .accessibilityIdentifier("lightbox.send")
@@ -272,7 +276,7 @@ private struct LightboxCaptionAndReply: View {
         }
         .padding(.bottom, 6)
         .environment(\.colorScheme, .dark)
-        .sheet(isPresented: $picker) { EmojiPickerSheet(title: "Reagieren") { e in Task { await model.react(e, to: message) } } }
+        .sheet(isPresented: $picker) { EmojiPickerSheet(title: "Reagieren") { e in Task { await model.react(e, to: message) } }.tint(MeshTheme.accent) }
     }
 
     private func send() {

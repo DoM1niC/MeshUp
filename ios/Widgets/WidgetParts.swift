@@ -84,7 +84,7 @@ enum WidgetText {
         guard ms > 0 else { return "" }
         let date = Date(timeIntervalSince1970: Double(ms) / 1000)
         let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+        if calendar.isDateInToday(date) { return date.clock }
         if calendar.isDateInYesterday(date) { return String(localized: "Gestern") }
         if let days = calendar.dateComponents([.day], from: date, to: now).day, days < 7 {
             return date.formatted(.dateTime.weekday(.wide))

@@ -487,7 +487,10 @@ extension Messenger {
             "disappearingMs": .int(s.disappearingMs), "favorite": .bool(sink.flags[chat]?.favorite ?? false), "locked": .bool(sink.locked.contains(chat)),
         ]
         // Entwürfe bleiben beim Koppeln auf dem Hauptgerät (CLEANUP der App), beim Umzug kommen sie mit.
-        if !sink.options.pairing, !s.draft.isEmpty { v["draft"] = .text(s.draft) }
+        if !sink.options.pairing, !s.draft.isEmpty {
+            v["draft"] = .text(s.draft)
+            v["draftMentions"] = .text(RoomExport.mentionsJSON(store.draftMentions(chat, text: s.draft)))
+        }
         return v
     }
 

@@ -80,7 +80,7 @@ struct FindContactsView: View {
                     } else {
                         Button("Jetzt abgleichen") { Task { await sync() } }
                         if syncedAt > 0 {
-                            LabeledContent("Zuletzt", value: Date(timeIntervalSince1970: Double(syncedAt) / 1000).formatted(date: .abbreviated, time: .shortened))
+                            LabeledContent("Zuletzt", value: Date(timeIntervalSince1970: Double(syncedAt) / 1000).dayAndClock())
                         }
                     }
                 }

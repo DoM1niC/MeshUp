@@ -155,7 +155,7 @@ struct LocationView: View {
     }
 
     private func status(_ running: Bool) -> String {
-        func time(_ ms: Int64) -> String { Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .omitted, time: .shortened) }
+        func time(_ ms: Int64) -> String { Date(timeIntervalSince1970: Double(ms) / 1000).clock }
         let updated = time(location.updatedAt > 0 ? location.updatedAt : message.sentAt)
         if running { return String(localized: "Bis \(time(location.liveUntil)) · aktualisiert \(updated)") }
         if location.isLive { return String(localized: "Stand \(updated)") }
@@ -280,7 +280,7 @@ struct LocationRequestView: View {
         default:
             guard open else { return ("clock.badge.xmark", String(localized: "Abgelaufen")) }
             let end = Date(timeIntervalSince1970: Double(request.until) / 1000)
-            let time = end.formatted(date: .omitted, time: .shortened)
+            let time = end.clock
             let until = Calendar.current.isDateInToday(end) ? time : String(localized: "morgen, \(time)")
             return ("hourglass", message.outgoing ? String(localized: "Wartet auf Antwort · bis \(until)") : String(localized: "Gilt bis \(until)"))
         }

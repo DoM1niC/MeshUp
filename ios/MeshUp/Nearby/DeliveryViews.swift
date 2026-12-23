@@ -78,9 +78,20 @@ struct RelayInfoSheet: View {
                     Text("MeshUp kommt ohne Server aus: Nachrichten reisen direkt von Handy zu Handy – über WLAN oder Bluetooth, über andere MeshUp-Geräte in der Nähe oder über einen Mesh-Node im Internet.")
                 }
                 Section("Nachrichten für andere") {
-                    Text("Ausgeschaltet – dein Handy reicht keine Nachrichten anderer weiter.")
-                    Text("Auf dem iPhone bewahrt MeshUp keine Nachrichten anderer auf: iOS lässt die App im Hintergrund nicht laufen, Weitergereichtes käme kaum an. Deine eigenen Nachrichten reisen trotzdem über andere Geräte und das Postfach.")
+                    if !nearby.relayEnabled {
+                        Text("Ausgeschaltet – dein Handy reicht keine Nachrichten anderer weiter.")
+                    } else {
+                        Text(nearby.relay.count == 1 ? String(localized: "Gerade 1 Nachricht (\(storageBytes(nearby.relay.bytes)))")
+                             : String(localized: "Gerade \(nearby.relay.count) Nachrichten (\(storageBytes(nearby.relay.bytes)))"))
+                    }
+                    Text("Dein Handy bewahrt verschlüsselte Nachrichten anderer MeshUp-Nutzer auf und reicht sie weiter, bis sie ankommen. Niemand, auch du nicht, kann sie lesen. Sie werden gelöscht, sobald sie angekommen oder abgelaufen sind.")
                         .font(.footnote).foregroundStyle(.secondary)
+                    NavigationLink { StorageView() } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Speicher für Mesh-Weiterleitung")
+                            Text("Höchstens \(relayLimitText(nearby.relayLimitMb)) – in den Einstellungen ändern").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 Section {
                     Text("Was noch nicht angekommen ist, bleibt bis zu \(DeliveryTexts.ttlDays) Tage unterwegs. Kommt es bis dahin nicht an, kannst du es erneut senden. Antippen öffnet den Chat.")
@@ -122,7 +133,7 @@ struct RelayInfoSheet: View {
         let single = summary?.group == nil && summary?.broadcast == nil
         let now = nearby.links.at
         return HStack(alignment: .top, spacing: 12) {
-            AvatarView(key: chat.chat, name: title, size: 44)
+            ChatAvatarView(id: chat.chat, name: title, size: 44)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text(title).fontWeight(.medium).lineLimit(1)

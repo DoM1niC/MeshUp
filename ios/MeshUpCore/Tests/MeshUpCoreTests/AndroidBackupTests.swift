@@ -25,7 +25,8 @@ final class AndroidBackupTests: XCTestCase {
         let dora = try f.contact("Dora", saved: false, ["blocked": .int(1)])
         let carl = try f.contact("Carl", saved: false)
         try f.insert("peer_nodes", ["key": .text(bea), "nodes": .text("wss://a.example, wss://b.example"), "mailboxes": .text("[]")])
-        try f.direct(bea, ["pinned": .int(1), "muted": .int(1), "draft": .text("Entwurf"), "disappearingMs": .int(86_400_000), "locked": .int(1)])
+        try f.direct(bea, ["pinned": .int(1), "muted": .int(1), "draft": .text("Für @Bea"),
+                           "draftMentions": .text("[{\"id\":\"\(bea)\",\"start\":4,\"length\":4}]"), "disappearingMs": .int(86_400_000), "locked": .int(1)])
         let photo = Data((0..<5000).map { UInt8($0 % 256) }), voice = Data("OggS-Sprachnachricht".utf8)
         f.files = [("media/m2.jpg", photo), ("media/m8.jpg", photo), ("voice/m3.ogg", voice)]
         try f.message("m1", in: bea, from: bea, text: "Hallo", ["starredAt": .int(5)])
@@ -64,7 +65,8 @@ final class AndroidBackupTests: XCTestCase {
             let settings = store.chatSettings(bea)
             XCTAssertTrue(settings.pinned)
             XCTAssertGreaterThan(settings.mutedUntil, Store.now())
-            XCTAssertEqual(settings.draft, "Entwurf")
+            XCTAssertEqual(settings.draft, "Für @Bea")
+            XCTAssertEqual(store.draftMentions(bea, text: settings.draft), [Mention(id: bea, start: 4, length: 4)])
             XCTAssertEqual(settings.disappearingMs, 86_400_000)
             XCTAssertEqual(store.lockedChats(), [bea])
 

@@ -471,10 +471,9 @@ private struct EventRow: View {
     private var time: String {
         if event.isAllDay { return String(localized: "ganztägig") }
         let cal = Calendar.current
-        let t = Date.FormatStyle(date: .omitted, time: .shortened)
         guard let start = event.startDate, let end = event.endDate else { return "" }
-        if cal.isDate(start, inSameDayAs: end) { return start.formatted(t) + "–" + end.formatted(t) }
-        return start.formatted(t) + " – " + end.formatted(.dateTime.day().month(.abbreviated)) + ", " + end.formatted(t)
+        if cal.isDate(start, inSameDayAs: end) { return start.clock + "–" + end.clock }
+        return start.clock + " – " + end.formatted(.dateTime.day().month(.abbreviated)) + ", " + end.clock
     }
 }
 

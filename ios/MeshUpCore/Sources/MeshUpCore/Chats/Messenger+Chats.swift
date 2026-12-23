@@ -58,16 +58,17 @@ extension Messenger {
         return (e.recipient, tag)
     }
 
-    /// Hook: eigener Umschlag übergeben (direkt bzw. [deposited] = ins Postfach).
-    func noteEnvelopeSent(_ id: String, deposited: Bool = false) async {
+    /// Hook: eigener Umschlag übergeben ([direct] an den Empfänger, sonst zum Weiterreichen; [deposited] = ins Postfach). Direkt schlägt
+    /// weitergereicht (markSentPath der App).
+    func noteEnvelopeSent(_ id: String, direct: Bool = true, deposited: Bool = false) async {
         // Je Gerät versiegelt (Devices/): die Nachrichteninfo gilt dem Konto, der Weg dem Gerät.
         guard let raw = store.envelope(id) else { return }
         let e = accountEnvelope(raw)
         guard let t = receiptTarget(e) else { return }
-        let path = deposited ? RouteInfo.Via.mailbox : (await engine.transport(to: raw.recipient)?.deliveryPath ?? -1)
+        let path = deposited ? RouteInfo.Via.mailbox : !direct ? RouteInfo.Via.relayed : (await engine.transport(to: raw.recipient)?.deliveryPath ?? -1)
         store.updateReceipt(chat: t.chat, messageId: t.messageId, peer: e.recipient) { r in
             if r.sentAt == 0 { r.sentAt = Store.now() }
-            if r.sentPath < 0 || deposited { r.sentPath = path }
+            if r.sentPath < 0 || deposited || (direct && r.sentPath == RouteInfo.Via.relayed) { r.sentPath = path }
         }
         store.setReceiptEnvelope(chat: t.chat, messageId: t.messageId, peer: e.recipient, envelope: id)
     }

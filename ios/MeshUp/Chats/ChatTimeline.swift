@@ -274,7 +274,7 @@ struct TimelineRow<RowMenu: View>: View {
                        sender: row.showSender ? model.senderName(m) : nil,
                        quotedSender: quoted.map(name),
                        avatars: showsSenders, memberLinks: showsSenders, width: width, busy: busy,
-                       thread: thread == nil ? ChatsModel.shared.threads[m.id].flatMap { $0.replies > 0 ? $0 : nil } : nil,
+                       thread: summary,
                        actions: bubbleActions(m)) {
                 if !extras.selecting { actions.menu(m) }
             }
@@ -295,6 +295,13 @@ struct TimelineRow<RowMenu: View>: View {
 
     private func name(_ m: ChatMessage) -> String { m.outgoing ? String(localized: "Du") : model.senderName(m) }
 
+    /// Zusammenfassung des Threads (nur in der Haupt-Timeline) – beim Album die des Teils, der Wurzel ist.
+    private var summary: ThreadSummary? {
+        guard thread == nil else { return nil }
+        let threads = ChatsModel.shared.threads
+        return (row.parts.isEmpty ? [row.message] : row.parts).lazy.compactMap { threads[$0.id] }.first { $0.replies > 0 }
+    }
+
     private func bubbleActions(_ m: ChatMessage) -> MessageActions {
         // Beim Album gilt eine Reaktion dem Teil, auf dem die eigene schon sitzt.
         let mine = row.parts.first { $0.reactions[model.chatSelfKey(chat)] != nil } ?? m
@@ -306,7 +313,7 @@ struct TimelineRow<RowMenu: View>: View {
             addReaction: { extras.picker = mine },
             forward: { extras.forwarding = .init(messages: row.parts.isEmpty ? [m] : row.parts) },
             quote: m.replyTo.map { id in { actions.jump(id) } },
-            openThread: { extras.thread = .init(id: m.id) },
+            openThread: { extras.thread = .init(id: summary?.root ?? m.id) },
             senderName: name)
     }
 }
@@ -661,7 +668,7 @@ struct CallBubble: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(CallText.chat(message.text, outgoing: message.outgoing)?.dropFirst(2).description ?? "").font(.subheadline.weight(.medium)).foregroundStyle(look.onBubble)
                         Text(call.durationSec > 0 ? CallText.duration(call.durationSec)
-                             : canCallBack ? String(localized: "Tippen zum Zurückrufen") : Date(timeIntervalSince1970: Double(message.receivedAt) / 1000).formatted(date: .omitted, time: .shortened))
+                             : canCallBack ? String(localized: "Tippen zum Zurückrufen") : Date(timeIntervalSince1970: Double(message.receivedAt) / 1000).clock)
                             .font(.caption).foregroundStyle(look.metaIn)
                     }
                     Spacer(minLength: 8)

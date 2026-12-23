@@ -625,6 +625,8 @@ extension Messenger {
         ghost.identifiers = Array(g.identifiers.prefix(16))
         ghost.isBot = g.isBot
         ghost.about = info ? g.about : old?.about
+        ghost.aboutAt = info ? (g.aboutAt > 0 ? g.aboutAt : nil) : old?.aboutAt
+        ghost.business = info ? g.business?.nilIfEmpty.map { String($0.prefix(Messenger.maxName)) } : old?.business
         ghost.lastSeen = info ? max(g.lastSeen, old?.lastSeen ?? 0) : (old?.lastSeen ?? 0)
         guard ghost != old else { return }
         store.upsertNetGhost(ghost)

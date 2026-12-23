@@ -258,9 +258,9 @@ enum CallText {
     /// Zeile der Anrufliste: „Heute, 14:02“, „Gestern, 09:15“, sonst Datum und Uhrzeit.
     static func when(_ ms: Int64) -> String {
         let date = Date(timeIntervalSince1970: Double(ms) / 1000)
-        let clock = date.formatted(date: .omitted, time: .shortened)
+        let clock = date.clock
         if Calendar.current.isDateInToday(date) { return String(localized: "Heute, \(clock)") }
         if Calendar.current.isDateInYesterday(date) { return String(localized: "Gestern, \(clock)") }
-        return date.formatted(date: .abbreviated, time: .shortened)
+        return date.dayAndClock()
     }
 }

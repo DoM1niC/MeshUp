@@ -28,7 +28,7 @@ extension GalleryMedia {
         }
         func addFile(_ title: LocalizedStringResource, _ value: String) { out.file.append(.init(title: String(localized: title), value: value)) }
 
-        addFile("Gesendet", Date(timeIntervalSince1970: Double(m.sentAt) / 1000).formatted(date: .abbreviated, time: .shortened))
+        addFile("Gesendet", Date(timeIntervalSince1970: Double(m.sentAt) / 1000).dayAndClock())
         let info = m.media?.file
         if let info { addFile("Datei", info.name) }
         var size = (width: info?.width ?? m.imageWidth, height: info?.height ?? m.imageHeight)
@@ -104,7 +104,7 @@ enum ExifText {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy:MM:dd HH:mm:ss"
-        return f.date(from: raw.trimmingCharacters(in: .whitespaces))?.formatted(date: .abbreviated, time: .shortened)
+        return f.date(from: raw.trimmingCharacters(in: .whitespaces))?.dayAndClock()
     }
 }
 

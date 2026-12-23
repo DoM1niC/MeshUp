@@ -169,7 +169,7 @@ struct LiveLocationsView: View {
                     if hidden(item.chat) {
                         Image(systemName: "lock.fill").frame(width: 32, height: 32)
                     } else {
-                        AvatarView(key: item.chat, name: name(item.chat), size: 32)
+                        ChatAvatarView(id: item.chat, name: name(item.chat), size: 32)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name(item.chat))

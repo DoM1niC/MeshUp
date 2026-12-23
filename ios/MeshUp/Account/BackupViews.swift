@@ -196,7 +196,7 @@ struct BackupView: View {
 
     private var lastText: String {
         guard status.lastAt > 0 else { return String(localized: "Noch kein Backup") }
-        let date = Date(timeIntervalSince1970: Double(status.lastAt) / 1000).formatted(date: .abbreviated, time: .shortened)
+        let date = Date(timeIntervalSince1970: Double(status.lastAt) / 1000).dayAndClock()
         return "\(date) · \(storageBytes(status.lastBytes))"
     }
 
@@ -427,7 +427,7 @@ struct RestoreBackupView: View {
     private func details(_ manifest: BackupManifest) -> some View {
         Section("Backup") {
             LabeledContent("Name", value: manifest.name)
-            LabeledContent("Erstellt", value: Date(timeIntervalSince1970: Double(manifest.createdAt) / 1000).formatted(date: .abbreviated, time: .shortened))
+            LabeledContent("Erstellt", value: Date(timeIntervalSince1970: Double(manifest.createdAt) / 1000).dayAndClock())
             LabeledContent("Von", value: manifest.isIOS ? String(localized: "iPhone") : String(localized: "Android"))
             if !manifest.isIOS {
                 Text(AndroidTakeoverText.backup).foregroundStyle(.secondary)

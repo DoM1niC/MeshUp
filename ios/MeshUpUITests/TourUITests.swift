@@ -32,7 +32,7 @@ final class TourUITests: XCTestCase {
     private func launch(reset: Bool) {
         app = XCUIApplication()
         app.launchArguments = (reset ? ["-MeshUpResetForTesting", "YES"] : []) + ["-MeshUpSampleChats", "YES", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE",
-                                "-MeshUpNode", "127.0.0.1:9", "-MeshUpAllowLocalNodes", "YES"]
+                                "-appearance.theme", prefix == "dunkel" ? "2" : "1", "-MeshUpNode", "127.0.0.1:9", "-MeshUpAllowLocalNodes", "YES"]
         app.launch()
     }
 
@@ -45,8 +45,29 @@ final class TourUITests: XCTestCase {
 
     func testLight() { tour(dark: false) }
     func testDark() { tour(dark: true) }
+    func testMoreLight() { more(dark: false) }
+    func testMoreDark() { more(dark: true) }
 
     private func tour(dark: Bool) {
+        begin(dark: dark)
+        chat()
+        cards()
+        group()
+        tabs()
+        settings()
+    }
+
+    /// Was der erste Rundgang nicht zeigt: Dateien, Umfrage, Thread, Weiterleiten, Status, Feed, Notruf, Live-Karte, weitere Einstellungen.
+    private func more(dark: Bool) {
+        begin(dark: dark)
+        files()
+        liveMap()
+        listMenus()
+        updates()
+        moreSettings()
+    }
+
+    private func begin(dark: Bool) {
         XCUIDevice.shared.appearance = dark ? .dark : .light
         prefix = dark ? "dunkel" : "hell"
         launch(reset: true)
@@ -62,11 +83,152 @@ final class TourUITests: XCTestCase {
         if element("discovery.later").waitForExistence(timeout: 2) { element("discovery.later").tap() }
         sleep(4)
         shot("01-chats")
-        chat()
-        cards()
-        group()
-        tabs()
-        settings()
+    }
+
+    private func any(_ format: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: format)).firstMatch }
+
+    /// Blatt schließen, wie es gerade heißt.
+    private func close() {
+        for label in ["Fertig", "Abbrechen", "Schließen"] {
+            let b = app.buttons[label].firstMatch
+            if b.exists && b.isHittable {
+                b.tap()
+                sleep(1)
+                return
+            }
+        }
+        app.swipeDown(velocity: .fast)
+        sleep(1)
+    }
+
+    private func files() {
+        guard open("Emre") else { return }
+        sleep(2)
+        shot("50-dateien-unten")
+        if element("poll.votes").exists {
+            element("poll.votes").tap()
+            sleep(1)
+            shot("51-stimmen")
+            close()
+        }
+        app.swipeDown()
+        sleep(1)
+        shot("52-dateien-oben")
+        if tap(element("thread.summary"), "Thread") {
+            sleep(2)
+            shot("53-thread")
+            back()
+            sleep(1)
+        }
+        let text = any("label BEGINSWITH 'Wollen wir'")
+        if text.waitForExistence(timeout: 3) {
+            text.press(forDuration: 1.2)
+            sleep(1)
+            if tap(app.buttons["Weiterleiten"].firstMatch, "Weiterleiten") {
+                sleep(2)
+                shot("54-weiterleiten")
+                close()
+            }
+        }
+        back()
+        sleep(1)
+    }
+
+    private func liveMap() {
+        guard tap(element("chats.liveMap"), "Live-Karte") else { return }
+        sleep(4)
+        shot("55-live-karte")
+        tap(element("livemap.done"), "Fertig (Karte)")
+        sleep(1)
+    }
+
+    private func listMenus() {
+        if tap(element("chats.more"), "Mehr") {
+            sleep(1)
+            shot("56-listenmenue")
+            if tap(app.buttons["Markierte Nachrichten"].firstMatch, "Markierte") {
+                sleep(1)
+                shot("57-markierte")
+                close()
+            }
+        }
+        if tap(element("chats.sos"), "Notruf") {
+            sleep(1)
+            shot("58-notruf")
+            close()
+        }
+        let search = app.searchFields.firstMatch
+        if tap(search, "Suche") {
+            search.typeText("Hütte")
+            sleep(2)
+            shot("59-suche")
+            for label in ["Abbrechen", "Schließen", "Cancel"] where app.buttons[label].firstMatch.exists {
+                app.buttons[label].firstMatch.tap()
+                break
+            }
+            sleep(1)
+        }
+    }
+
+    private func updates() {
+        app.tabBars.buttons["Aktuelles"].tap()
+        sleep(1)
+        if tap(element("status.mine"), "Mein Status") {
+            sleep(2)
+            shot("60-statusbetrachter")
+            if element("story.close").exists { element("story.close").tap() } else { app.swipeDown(velocity: .fast) }
+            sleep(1)
+        }
+        if tap(element("status.newText"), "Textstatus") {
+            sleep(2)
+            shot("61-textstatus")
+            if element("story.editor.close").exists { element("story.editor.close").tap() } else { close() }
+            sleep(1)
+        }
+        let section = app.segmentedControls["updates.section"]
+        guard section.waitForExistence(timeout: 5) else { return XCTFail("Status | Feed") }
+        section.buttons.element(boundBy: 1).tap()
+        sleep(2)
+        shot("62-feed")
+        app.swipeUp()
+        sleep(1)
+        shot("63-feed-unten")
+        app.swipeDown()
+        if tap(element("feed.compose"), "Neuer Beitrag") {
+            sleep(1)
+            shot("64-feed-neu")
+            close()
+        }
+        if tap(element("feed.settings"), "Feed-Einstellungen") {
+            sleep(1)
+            shot("65-feed-einstellungen")
+            back()
+            sleep(1)
+        }
+        app.tabBars.buttons["Chats"].tap()
+        sleep(1)
+    }
+
+    private func moreSettings() {
+        guard tap(app.buttons["chats.settings"], "Einstellungen"), app.navigationBars["Einstellungen"].waitForExistence(timeout: 5) else { return }
+        for (i, page) in [("settings.profile", "profil"), ("settings.account", "konto"), ("settings.devices", "geraete"), ("settings.storage", "speicher")].enumerated() {
+            let row = app.buttons[page.0].firstMatch
+            for _ in 0..<4 where !(row.exists && row.isHittable) { app.swipeUp() }
+            guard row.exists else {
+                XCTFail(page.0)
+                continue
+            }
+            row.tap()
+            sleep(1)
+            shot("7\(i)-\(page.1)")
+            if page.0 == "settings.storage" {
+                app.swipeUp()
+                sleep(1)
+                shot("75-speicher-unten")
+            }
+            back()
+            sleep(1)
+        }
     }
 
     private func chat() {
@@ -193,8 +355,9 @@ final class TourUITests: XCTestCase {
         guard tap(app.buttons["chats.settings"], "Einstellungen"), app.navigationBars["Einstellungen"].waitForExistence(timeout: 5) else { return }
         sleep(1)
         shot("40-einstellungen")
-        let pages = [("settings.notifications", "benachrichtigungen"), ("settings.appearance", "darstellung"), ("settings.privacy", "datenschutz"),
-                     ("settings.storage", "speicher"), ("settings.chats", "chats")]
+        // In der Reihenfolge der Liste – so muss der Test nur nach unten blättern.
+        let pages = [("settings.privacy", "datenschutz"), ("settings.chats", "chats"), ("settings.appearance", "darstellung"),
+                     ("settings.notifications", "benachrichtigungen"), ("settings.connections", "verbindungen"), ("settings.storage", "speicher")]
         for (i, page) in pages.enumerated() {
             let row = app.buttons[page.0]
             for _ in 0..<4 where !(row.exists && row.isHittable) { app.swipeUp() }
@@ -207,7 +370,6 @@ final class TourUITests: XCTestCase {
             shot("4\(i + 1)-\(page.1)")
             back()
             sleep(1)
-            for _ in 0..<2 { app.swipeDown() }
         }
     }
 }

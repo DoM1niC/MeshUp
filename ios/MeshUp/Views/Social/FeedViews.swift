@@ -7,20 +7,25 @@ struct UpdatesView: View {
     private var feed: FeedModel { FeedModel.shared }
 
     var body: some View {
-        @Bindable var feed = feed
-        VStack(spacing: 0) {
+        switch feed.section {
+        case .status: StatusListView()
+        case .feed: FeedView()
+        }
+    }
+}
+
+/// Umschalter „Status | Feed“ in der Mitte der Titelleiste beider Seiten – auf Unterseiten des Feeds steht dort deren Titel.
+struct UpdatesPicker: ToolbarContent {
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            @Bindable var feed = FeedModel.shared
             Picker("Aktuelles", selection: $feed.section) {
                 Text("Status").tag(UpdatesSection.status)
                 Text(feed.newCount > 0 ? "Feed (\(feed.newCount))" : "Feed").tag(UpdatesSection.feed)
             }
             .pickerStyle(.segmented)
-            .padding(.horizontal)
-            .padding(.vertical, 6)
+            .frame(width: 190)
             .accessibilityIdentifier("updates.section")
-            switch feed.section {
-            case .status: StatusListView()
-            case .feed: FeedView()
-            }
         }
     }
 }
@@ -61,6 +66,7 @@ struct FeedView: View {
                 }
             }
             .navigationTitle("Feed")
+            .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, prompt: "Beiträge durchsuchen")
             .task(id: query) {
                 try? await Task.sleep(for: .milliseconds(250))
@@ -68,6 +74,7 @@ struct FeedView: View {
                 results = await feed.search(query)
             }
             .toolbar {
+                UpdatesPicker()
                 ToolbarItem(placement: .topBarLeading) {
                     Button { feed.path.append(.people) } label: { Image(systemName: "person.2") }
                         .accessibilityLabel("Personen")
@@ -688,7 +695,7 @@ struct FeedPollView: View {
                     votes
                 }
                 if !item.pollEnded, poll.endsAt > 0 {
-                    Text("· Endet: \(Date(timeIntervalSince1970: Double(poll.endsAt) / 1000).formatted(date: .abbreviated, time: .shortened))")
+                    Text("· Endet: \(Date(timeIntervalSince1970: Double(poll.endsAt) / 1000).dayAndClock())")
                 }
                 Spacer()
                 if item.mine && item.boost == nil && !item.pollEnded {

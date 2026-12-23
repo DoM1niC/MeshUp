@@ -272,7 +272,7 @@ struct LiveMapView: View {
         let ago = Self.ago(p.updatedAt, now: now)
         switch p.freshness {
         case .live:
-            let until = Date(timeIntervalSince1970: Double(p.location.liveUntil) / 1000).formatted(date: .omitted, time: .shortened)
+            let until = Date(timeIntervalSince1970: Double(p.location.liveUntil) / 1000).clock
             if p.own && p.shares > 1 { return String(localized: "Teilst in \(p.shares) Chats · bis \(until)") }
             return String(localized: "Live · aktualisiert \(ago) · bis \(until)")
         case .stale: return String(localized: "Veraltet · zuletzt \(ago)")

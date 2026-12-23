@@ -199,7 +199,7 @@ private struct NetInviteCard: View {
                 Text("Abgelaufen – bitte um eine neue Einladung").font(.caption).foregroundStyle(.secondary)
             } else if invite.expiresAt > 0 {
                 let date = Date(timeIntervalSince1970: Double(invite.expiresAt) / 1000)
-                Text("Gültig bis \(date.formatted(date: .abbreviated, time: .shortened))").font(.caption).foregroundStyle(.secondary)
+                Text("Gültig bis \(date.dayAndClock())").font(.caption).foregroundStyle(.secondary)
             }
             if message.outgoing {
                 Text("Deine Einladung").font(.caption).foregroundStyle(.secondary)

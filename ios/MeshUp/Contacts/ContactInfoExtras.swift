@@ -100,7 +100,7 @@ struct ContactInfoSections: View {
         if key.isMeshKey && key != AppModel.shared.myKey {
             Section {
                 Button { extras.newGroup = true } label: {
-                    Label("Gruppe mit \(name) erstellen", systemImage: "person.3")
+                    Label("Gruppe mit \(name) erstellen", systemImage: "person.2")
                 }
                 .accessibilityIdentifier("contact.newGroup")
                 if !extras.candidates.isEmpty {

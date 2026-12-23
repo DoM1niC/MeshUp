@@ -172,6 +172,6 @@ private struct RelinkWipeView: View {
 
     private var lastText: String {
         guard lastBackup > 0 else { return String(localized: "Noch keins") }
-        return Date(timeIntervalSince1970: Double(lastBackup) / 1000).formatted(date: .abbreviated, time: .shortened)
+        return Date(timeIntervalSince1970: Double(lastBackup) / 1000).dayAndClock()
     }
 }

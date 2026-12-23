@@ -6,8 +6,7 @@ import Foundation
 /// In der Nähe (WLAN, Bluetooth): eigene Umschläge an alle, fremde (zum Weiterreichen) auch. Über eine Verbindung, die nicht in
 /// der Nähe ist (Tunnel am Mesh-Node), nützt der Kopf eines eigenen Umschlags an jemand anderen nur, wenn ihn das Gegenüber
 /// öffnen könnte, ohne dass wir es ihm ansehen: an ein Pseudonym (anonymes Mitglied einer Gruppe, sein Gerät kennen wir nicht)
-/// oder an ein eigenes Gerät. iOS reicht nichts weiter und hat keine weiteren eigenen Geräte – es bietet darum überall nur an,
-/// was an Pseudonyme anderer geht ([PseudonymRouting.offers]).
+/// oder an ein eigenes Gerät.
 public enum InventoryRules {
     /// Gehört ein Umschlag ins Inventar für eine Verbindung? [own] = eigener Umschlag, [tag] = sein Empfänger-Tag; [nearby] =
     /// Verbindung in der Nähe, [ownDevice] = Gegenüber ist ein eigenes Gerät, [hiddenTags] = Tags der Pseudonyme (anonyme

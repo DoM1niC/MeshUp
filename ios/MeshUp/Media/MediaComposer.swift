@@ -404,7 +404,12 @@ enum VoiceComposer {
         // Als Pseudonym gibt es keine Dateien: nur so lang, wie es in einen Umschlag passt.
         let anonymous = model.openChat.flatMap(model.anonymousName) != nil
         guard await recorder.start(limitMs: anonymous ? VoiceAudio.inlineDurationMs : VoiceAudio.maxDurationMs) else { return false }
-        recorder.onLimit = { Task { await send(model: model, replyTo: replyTo) } }
+        recorder.onLimit = {
+            Task {
+                await send(model: model, replyTo: replyTo)
+                ChatManage.shared.show(String(localized: "Höchstlänge erreicht – Sprachnachricht gesendet"))
+            }
+        }
         recorder.signal = Task {
             while !Task.isCancelled {
                 await model.sendRecording(true)

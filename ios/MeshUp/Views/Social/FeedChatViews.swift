@@ -95,12 +95,8 @@ struct FeedContactRow: View {
         let following = person?.following ?? FeedPerson.Following.none
         HStack(spacing: 12) {
             Button { open = true } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "newspaper").foregroundStyle(.tint).frame(width: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Feed").foregroundStyle(.primary)
-                        Text(subtitle(person, following: following)).font(.caption).foregroundStyle(.secondary)
-                    }
+                HStack(spacing: 0) {
+                    NetCaptionLabel("Feed", subtitle(person, following: following), icon: "newspaper").foregroundStyle(.primary)
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())

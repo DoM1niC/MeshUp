@@ -158,7 +158,7 @@ final class RoomFlowTests: XCTestCase {
         try FileManager.default.createDirectory(at: dirN, withIntermediateDirectories: true)
         let secretsA = MemorySecretStore()
         let (a, d) = try await primary(dirA, secrets: secretsA)
-        await a.saveDraft("Bis morgen", chat: d.carla)
+        await a.saveDraft("Bis morgen @Carla", mentions: [Mention(id: d.carla, start: 11, length: 6)], chat: d.carla)
         a.store.setStarred(chat: d.bert, id: "in-1", true)
         await a.schedule("Später", to: d.bert, at: Store.now() + 3_600_000)
         await a.start()
@@ -192,7 +192,8 @@ final class RoomFlowTests: XCTestCase {
         let primary = await moved.isPrimary
         XCTAssertTrue(primary)
         assertSameAccount(moved.store, a.store, d, myKey: a.myKey)
-        XCTAssertEqual(moved.store.chatSettings(d.carla).draft, "Bis morgen")
+        XCTAssertEqual(moved.store.chatSettings(d.carla).draft, "Bis morgen @Carla")
+        XCTAssertEqual(moved.store.draftMentions(d.carla, text: "Bis morgen @Carla"), [Mention(id: d.carla, start: 11, length: 6)])
         XCTAssertEqual(moved.store.starredIds(chat: d.bert), ["in-1"])
         XCTAssertEqual(moved.store.scheduled(chat: d.bert).map(\.text), ["Später"])
         let fileId = try XCTUnwrap(a.store.message(d.ids["file"]!, chat: d.bert)?.media?.file?.fileId)

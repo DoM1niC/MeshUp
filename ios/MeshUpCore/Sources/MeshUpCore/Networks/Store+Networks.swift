@@ -117,6 +117,9 @@ public struct NetGhostInfo: Codable, Sendable, Equatable, Identifiable {
     public var identifiers: [String] = []
     public var isBot = false
     public var about: String?
+    /// Seit wann der Info-Text so lautet (0/nil = unbekannt) und der bestätigte Unternehmensname – beides nur, wenn das Netz es nennt.
+    public var aboutAt: Int64?
+    public var business: String?
     public var lastSeen: Int64 = 0
 }
 

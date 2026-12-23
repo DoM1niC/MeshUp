@@ -153,7 +153,7 @@ struct CallView: View {
                 }
             }
             if !remoteVisible(s) {
-                AvatarView(key: s.conversationId, name: s.name, size: showsGrid(s) ? 56 : 110)
+                ChatAvatarView(id: s.conversationId, name: s.name, size: showsGrid(s) ? 56 : 110)
                     .padding(.top, showsGrid(s) ? 0 : 24)
             }
             Text(s.name).font(.title.weight(.semibold)).lineLimit(1).shadow(radius: remoteVisible(s) ? 4 : 0)

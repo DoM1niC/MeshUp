@@ -145,7 +145,7 @@ struct CallLogView: View {
         let name = r.ids.count > 1 ? "\(base) (\(r.ids.count))" : base
         let missed = entry.status == .missed && !entry.outgoing
         return HStack(spacing: 12) {
-            AvatarView(key: chat, name: base, size: 44, online: entry.groupId == nil && model.isOnline(entry.peerKey))
+            ChatAvatarView(id: chat, name: base, size: 44, online: entry.groupId == nil && model.isOnline(entry.peerKey))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(name).font(.body.weight(.medium)).foregroundStyle(missed ? .red : .primary).lineLimit(1)

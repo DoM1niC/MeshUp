@@ -92,7 +92,7 @@ struct NearbyView: View {
             Button { relayInfo = true } label: {
                 HStack {
                     TransportRow(icon: "shippingbox", label: String(localized: "Mesh-Weiterleitung"),
-                                 state: .plain(String(localized: "Aus · \(nearby.ownUnderway) eigene unterwegs")))
+                                 state: .plain(nearby.relayLine))
                     Image(systemName: "info.circle").foregroundStyle(.tint)
                 }
                 .contentShape(Rectangle())
@@ -225,7 +225,7 @@ private struct NearbyPeerRow: View {
     }
 
     private var subtitle: String {
-        let since = String(localized: "seit \(peer.since.formatted(date: .omitted, time: .shortened))")
+        let since = String(localized: "seit \(peer.since.clock)")
         return ([peer.via, since] + (peer.about.isEmpty ? [] : [peer.about])).joined(separator: " · ")
     }
 }

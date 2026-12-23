@@ -51,12 +51,6 @@ struct PseudonymRouting: Sendable {
         return tags
     }
 
-    /// Bietet iOS den eigenen Umschlag mit [tag] einer Verbindung an, die nicht dem Empfänger gehört? Nur, wenn er an ein
-    /// Pseudonym geht (iOS reicht nichts weiter und hat keine weiteren eigenen Geräte) – nach [InventoryRules].
-    static func offers(tag: String, nearby: Bool, hidden: Set<String>) -> Bool {
-        hidden.contains(tag) && InventoryRules.offer(own: true, tag: tag, nearby: nearby, ownDevice: false, hiddenTags: hidden)
-    }
-
     /// Inventar in Frames: nicht in der Nähe vorher die Größen (wer Pseudonyme hat, holt im Mobilfunk nur Kleines).
     static func inventoryFrames(_ entries: [(id: String, tag: String, size: Int)], nearby: Bool) -> [(type: UInt8, body: Data)] {
         var frames = [(type: UInt8, body: Data)]()
@@ -151,12 +145,11 @@ final class NetworkCost: @unchecked Sendable {
 }
 
 extension Store {
-    /// Köpfe eigener, noch gültiger Umschläge an [tags] (fürs Inventar): ID, Tag und Größe.
-    func envelopeHeads(tags: Set<String>, now: Int64) -> [(id: String, tag: String, size: Int)] {
-        guard !tags.isEmpty else { return [] }
+    /// Köpfe eigener, noch gültiger Umschläge (fürs Inventar): ID, Tag und Größe.
+    func envelopeHeads(now: Int64) -> [(id: String, tag: String, size: Int)] {
         let rows = (try? db.query("SELECT id, tag, length(data) AS size FROM envelopes WHERE expires_at > ? ORDER BY stored_at", [.int(now)])) ?? []
         return rows.compactMap { r in
-            guard let id = r.text("id"), let tag = r.text("tag"), tags.contains(tag) else { return nil }
+            guard let id = r.text("id"), let tag = r.text("tag") else { return nil }
             return (id, tag, Int(r.int("size")))
         }
     }

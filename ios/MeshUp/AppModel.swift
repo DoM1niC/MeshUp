@@ -22,6 +22,10 @@ final class AppModel {
     }
 
     private(set) var phase: Phase = .loading
+    /// Start gescheitert, weil der Schlüsselbund den eigenen Schlüssel nicht herausgibt (Views/StartErrorView.swift); wie oft schon von Hand
+    /// erneut versucht.
+    private(set) var keyUnreadable = false
+    private(set) var startRetries = 0
     private(set) var myKey = ""
     private(set) var myName = ""
     private(set) var card: ContactCard?
@@ -139,6 +143,16 @@ final class AppModel {
             for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: databaseURL.path + suffix) }
         }
         #endif
+        // Vor dem ersten Entsperren nach einem Neustart geweckt (Anruf, Push): Der Schlüsselbund ist noch zu – nichts anfassen, beim
+        // Öffnen noch einmal versuchen ([retryStart]).
+        do {
+            _ = try secrets.read(IdentityStore.names[0])
+        } catch {
+            keyUnreadable = true
+            phase = .failed(String(describing: error))
+            return
+        }
+        keyUnreadable = false
         // Identität aus Versionen ohne gemeinsame Schlüsselbund-Gruppe für die Erweiterungen lesbar machen.
         secrets.adoptAccessGroup(IdentityStore.names)
         // Konto umgezogen: zurücksetzen bzw. übernehmen, bevor ein Kern öffnet (Account/MoveModel.swift).
@@ -157,6 +171,28 @@ final class AppModel {
         } catch {
             phase = .failed(String(describing: error))
         }
+    }
+
+    /// Start gescheitert: noch einmal versuchen – von Hand (Views/StartErrorView.swift) und bei jedem Öffnen.
+    func retryStart(byHand: Bool = false) async {
+        guard case .failed = phase else { return }
+        if byHand { startRetries += 1 }
+        phase = .loading
+        await load()
+    }
+
+    /// „Mit neuem Schlüssel neu beginnen“ (MeshUpApp.startOver der App): Der unlesbare Schlüssel bleibt zur Seite gelegt, die Chats
+    /// bleiben auf dem Gerät.
+    func startOverWithNewKey() async {
+        guard keyUnreadable else { return }
+        do {
+            try secrets.setAside(IdentityStore.names)
+            _ = try IdentityStore(secrets: secrets).create()
+        } catch {
+            phase = .failed(String(describing: error))
+            return
+        }
+        await retryStart(byHand: true)
     }
 
     /// Einrichtung: Identität anlegen (Schlüsselbund), Profilnamen setzen, starten.
@@ -471,6 +507,7 @@ final class AppModel {
         // „Automatisch sperren“: sofort beim Verlassen bzw. beim Zurückkehren nach der Frist (Account/AppLockDelay.swift).
         if AppLockTimer.shouldLock(active: active, enabled: appLock) { locked = true }
         AccountModel.shared.sceneChanged(active: active)
+        if active { await retryStart() }
         if active && locked { await unlock() }
         guard let m = messenger else { return }
         if active {

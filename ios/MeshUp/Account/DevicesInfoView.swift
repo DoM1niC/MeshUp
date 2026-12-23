@@ -223,7 +223,7 @@ struct DevicesInfoView: View {
                         LabeledContent("Gemeldeter Name", value: device.reportedName)
                     }
                     if device.addedAt > 0 {
-                        LabeledContent("Verknüpft am", value: Date(timeIntervalSince1970: Double(device.addedAt) / 1000).formatted(date: .abbreviated, time: .shortened))
+                        LabeledContent("Verknüpft am", value: Date(timeIntervalSince1970: Double(device.addedAt) / 1000).dayAndClock())
                     }
                     LabeledContent("Geräte-ID") {
                         Text(Self.deviceId(device.key)).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)

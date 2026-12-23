@@ -67,6 +67,17 @@ public struct KeychainSecretStore: SecretStore {
         guard status == errSecSuccess else { throw SecretStoreError(status: status, description: "Schlüsselbund nicht beschreibbar (\(status))") }
     }
 
+    /// Einträge umbenennen statt löschen (IdentityStore.setAside der App): Ein unlesbarer Schlüssel bleibt erhalten, ist aber aus dem Weg.
+    public func setAside(_ names: [String]) throws {
+        for name in names {
+            try delete(name + ".aside")
+            let status = SecItemUpdate(query(name) as CFDictionary, [kSecAttrAccount as String: name + ".aside"] as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else {
+                throw SecretStoreError(status: status, description: "Schlüsselbund nicht beschreibbar (\(status))")
+            }
+        }
+    }
+
     public func delete(_ name: String) throws {
         let status = SecItemDelete(query(name) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {

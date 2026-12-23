@@ -105,9 +105,11 @@ struct StatusListView: View {
                 }
             }
             .navigationTitle("Status")
+            .navigationBarTitleDisplayMode(.inline)
             // „Gespeichert“, „Weitergeleitet“ … auch, wenn der Betrachter schon zu ist.
             .chatNotices(bottom: 12)
             .toolbar {
+                UpdatesPicker()
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showPrivacy = true } label: { Image(systemName: "lock") }
                         .accessibilityLabel("Status-Datenschutz")

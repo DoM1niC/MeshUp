@@ -21,7 +21,7 @@ public final class Store: @unchecked Sendable {
     /// (extension Store { static let …Migrations }); hier stehen sie nur aneinandergereiht.
     static var featureMigrations: [(name: String, statements: [String])] {
         groupMigrations + mediaMigrations + statusMigrations + callMigrations + deviceMigrations + communityMigrations + peerNodeMigrations
-            + feedMigrations + netMigrations + chatMigrations + chatDeleteMigrations + earlyMigrations
+            + feedMigrations + netMigrations + chatMigrations + chatDeleteMigrations + earlyMigrations + relayMigrations
     }
 
     func migrateFeatures(_ steps: [(name: String, statements: [String])]) throws {
@@ -484,10 +484,6 @@ public final class Store: @unchecked Sendable {
     func envelopeIds(tag: String, now: Int64) -> [String] {
         ((try? db.query("SELECT id FROM envelopes WHERE tag = ? AND expires_at > ? ORDER BY stored_at, rowid", [.text(tag), .int(now)])) ?? [])
             .compactMap { $0.text("id") }
-    }
-
-    func envelopeExists(_ id: String) -> Bool {
-        !((try? db.query("SELECT 1 AS x FROM envelopes WHERE id = ?", [.text(id)])) ?? []).isEmpty
     }
 
     /// Empfänger, für die noch etwas wartet (ohne reine Bestätigungen) – zu ihnen fragt der Mesh-Node einen Tunnel an.

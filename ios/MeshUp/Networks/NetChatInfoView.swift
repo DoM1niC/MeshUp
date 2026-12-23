@@ -32,7 +32,7 @@ struct NetChatInfoView: View {
                     let network = NetText.networkName(c.network, bridge: bridge)
                     header(c, network: network)
                     if let text = infoText(c) {
-                        Section(c.isDirect ? "Info" : "Beschreibung") { Text(text).textSelection(.enabled) }
+                        Section(infoTitle(c)) { Text(text).textSelection(.enabled) }
                     }
                     ChatInfoContent(chat: chat, title: c.title) { dismiss() }
                     ChatInfoSettings(chat: chat, storyAuthor: c.isDirect ? c.peer : nil)
@@ -104,6 +104,9 @@ struct NetChatInfoView: View {
                 if !ids.isEmpty {
                     Text(ids.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
                 }
+                if c.isDirect, let business = c.peer.flatMap({ ghosts[$0]?.business }) {
+                    Text("Unternehmen: \(business)").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
                 if c.isDirect { NetChatSubtitle(chat: c.id) } else {
                     Text("\(memberCount(c)) Teilnehmer").font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -115,6 +118,14 @@ struct NetChatInfoView: View {
             // Wie bei MeshUp-Kontakten: Anrufe nur, wo Bridge und Chat sie können.
             ChatInfoButtons(chat: chat, direct: c.isDirect, add: !c.isDirect && options.members.invite ? { sheet = .add } : nil) { dismiss() }
         }
+    }
+
+    /// „Info · 3. Mai 2026“ (Datum nur, wenn das Netz es nennt) bzw. „Beschreibung“.
+    private func infoTitle(_ c: NetChatInfo) -> String {
+        guard c.isDirect else { return String(localized: "Beschreibung") }
+        let label = String(localized: "Info")
+        guard let at = c.peer.flatMap({ ghosts[$0]?.aboutAt }), at > 0 else { return label }
+        return label + " · " + Date(timeIntervalSince1970: Double(at) / 1000).formatted(date: .abbreviated, time: .omitted)
     }
 
     /// Beschreibung der Gruppe bzw. Info-Text des Kontakts.

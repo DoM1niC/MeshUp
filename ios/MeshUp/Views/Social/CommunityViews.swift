@@ -51,6 +51,7 @@ struct CommunitiesView: View {
                     } actions: {
                         Button("Neue Community") { creating = true }
                             .prominentButton()
+                            .controlSize(.large)
                     }
                 }
             }

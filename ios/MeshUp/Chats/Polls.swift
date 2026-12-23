@@ -152,7 +152,7 @@ enum PollStatus {
         if m.pollClosed { return String(localized: "Endergebnis") }
         guard let end = m.poll?.endsAt, end > 0 else { return nil }
         if end <= now { return String(localized: "Beendet") }
-        let time = date(end).formatted(date: .omitted, time: .shortened)
+        let time = date(end).clock
         switch Scheduling.daysFromToday(end, now: now) {
         case ...0: return String(localized: "Endet heute um \(time)")
         case 1: return String(localized: "Endet morgen um \(time)")
@@ -179,7 +179,7 @@ enum PollStatus {
 
     private static func date(_ ms: Int64) -> Date { Date(timeIntervalSince1970: Double(ms) / 1000) }
 
-    private static func dateTime(_ ms: Int64) -> String { date(ms).formatted(date: .abbreviated, time: .shortened) }
+    private static func dateTime(_ ms: Int64) -> String { date(ms).dayAndClock() }
 }
 
 /// Ergebnisse der Umfragen, deren Stimmen nicht einzeln kommen (Telegram; Networks/NetPollResults.swift im Kern) – nur im Speicher.

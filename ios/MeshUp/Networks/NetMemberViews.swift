@@ -113,6 +113,9 @@ private struct NetMemberSheet: View {
                     if !ids.isEmpty {
                         Text(ids.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
                     }
+                    if let business = ghost?.business {
+                        Text("Unternehmen: \(business)").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
                     if let about = ghost?.about, !about.isEmpty {
                         Text(about).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }

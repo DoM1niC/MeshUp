@@ -577,6 +577,8 @@ public struct RouteInfo: Equatable, Sendable {
         public static let meshNode = 3
         public static let address = 4
         public static let mailbox = 5
+        /// Absenderseite: nur an andere Geräte zum Weiterreichen übergeben, nie direkt an den Empfänger.
+        public static let relayed = 9
     }
 
     public var envelope: Data

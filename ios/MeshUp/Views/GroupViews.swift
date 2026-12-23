@@ -245,6 +245,26 @@ struct AnonymousGroupBanner: View {
     }
 }
 
+/// Bild eines Chats, von dem nur die ID bekannt ist (Speicher, Anrufe, Unzugestelltes): Gruppe, Broadcast-Liste oder Kontakt wie in
+/// der Chatliste.
+struct ChatAvatarView: View {
+    let id: String
+    let name: String
+    var size: CGFloat = 48
+    var online = false
+
+    var body: some View {
+        let chat = AppModel.shared.chats.first { $0.id == id }
+        if chat?.broadcast != nil {
+            BroadcastAvatar(size: size)
+        } else if let g = chat?.group {
+            GroupAvatarView(id: g.id, name: g.name, hash: g.avatarHash, size: size)
+        } else {
+            AvatarView(key: id, name: name, size: size, online: online)
+        }
+    }
+}
+
 /// Gruppenbild (rund) bzw. Platzhalter mit Gruppensymbol in der Farbe der Gruppe; [hash] lädt neu, wenn es sich ändert.
 struct GroupAvatarView: View {
     @Environment(AppModel.self) private var model

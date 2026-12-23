@@ -163,7 +163,7 @@ enum InfoTime {
             let m = Int(seconds / 60)
             return m == 1 ? String(localized: "vor 1 Minute") : String(localized: "vor \(m) Minuten")
         }
-        let time = date.formatted(date: .omitted, time: .shortened)
+        let time = date.clock
         if Calendar.current.isDateInToday(date) { return String(localized: "Heute, \(time)") }
         if Calendar.current.isDateInYesterday(date) { return String(localized: "Gestern, \(time)") }
         return "\(date.formatted(date: .abbreviated, time: .omitted)), \(time)"
@@ -181,6 +181,7 @@ enum DeliveryRouteText {
             return (String(localized: "über \(via(r.routeVia))"), icon(r.routeVia))
         }
         if r.sentPath >= 0 && r.sentPath != RouteInfo.Via.unknown {
+            if r.sentPath == RouteInfo.Via.relayed { return (String(localized: "über andere Geräte weitergereicht"), "point.3.connected.trianglepath.dotted") }
             if r.sentPath == RouteInfo.Via.mailbox { return (String(localized: "im Postfach des Mesh-Nodes abgelegt"), "tray.and.arrow.down") }
             return (String(localized: "über \(via(r.sentPath))"), icon(r.sentPath))
         }
@@ -357,7 +358,7 @@ private struct StarredRow: View {
                     }
                     HStack(spacing: 3) {
                         Image(systemName: "star.fill").font(.system(size: 9)).accessibilityLabel("Markiert")
-                        Text(Date(timeIntervalSince1970: Double(message.receivedAt) / 1000).formatted(date: .omitted, time: .shortened)).font(.caption2)
+                        Text(Date(timeIntervalSince1970: Double(message.receivedAt) / 1000).clock).font(.caption2)
                     }
                     .foregroundStyle(message.outgoing ? look.metaOut : look.metaIn)
                     .frame(maxWidth: .infinity, alignment: .trailing)
