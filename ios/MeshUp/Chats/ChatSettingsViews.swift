@@ -1,3 +1,4 @@
+import MeshUpCore
 import SwiftUI
 import UIKit
 
@@ -71,7 +72,7 @@ struct AppearanceSettingsView: View {
                             Circle()
                                 .fill(a.argb == 0 ? Color("AccentColor") : Color(argb: a.argb))
                                 .frame(width: 36, height: 36)
-                                .overlay { if prefs.accent == a.argb { Image(systemName: "checkmark").font(.footnote.bold()).foregroundStyle(.white) } }
+                                .overlay { if prefs.accent == a.argb { Image(systemName: "checkmark").font(.footnote.bold()).foregroundStyle(a.argb == 0 ? .white : Color(argb: AccentContrast.on(a.argb))) } }
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text(a.title))

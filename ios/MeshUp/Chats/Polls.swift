@@ -36,7 +36,7 @@ struct PollView: View {
                             Image(systemName: mine.contains(i) ? "checkmark.circle.fill" : "circle")
                             Text(option)
                             Spacer()
-                            if closed && n > 0 && n == counts.max() { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow) }
+                            if closed && n > 0 && n == counts.max() { Image(systemName: "trophy.fill").font(.caption2).foregroundStyle(.yellow) }
                             Text("\(n)").foregroundStyle(.secondary)
                         }
                         ProgressView(value: Double(n), total: Double(total))
@@ -120,7 +120,7 @@ struct PollVotesSheet: View {
                     } header: {
                         HStack {
                             Text(option)
-                            if counts.indices.contains(i), counts[i] > 0, counts[i] == counts.max() { Image(systemName: "star.fill").foregroundStyle(.yellow) }
+                            if counts.indices.contains(i), counts[i] > 0, counts[i] == counts.max() { Image(systemName: "trophy.fill").foregroundStyle(.yellow) }
                             Spacer()
                             Text("\(split.named.count + split.others)")
                         }

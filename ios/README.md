@@ -469,6 +469,8 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   entschieden ist. `Vectors/ios-backup-room.json` schreibt
   `MESHUP_WRITE_IOS_VECTORS=1 swift test --filter AndroidAccountVectorTests/testMoveBackToAndroid`. Umwandeln geplanter Originale
   und die Hintergründe laufen in der App (`Chats/AndroidHandover.swift`) und sind nur gebaut.
+- **Akzentfarben** (`AccentContrastTests`): Fälle aus `ThemeContrastTest` der App – helle Farben sind im hellen Design so weit
+  abgedunkelt, dass Schrift und Knöpfe 4,5:1 erreichen; dunkle bleiben. Im dunklen Design gilt die gewählte Farbe selbst.
 - **Tausch des Kontos** (`AccountSwapTests`, `Backup/AccountSwap.swift`): Nach Backup und Umzug ersetzt ein Schritt Datenbank, Dateien
   und Schlüssel. Der Test beendet ihn an jeder Stelle: Der nächste Start hat nach einem Umzug immer das ganze neue Konto, nach einem
   Backup das bisherige oder das neue, nie eine Mischung. Scheitert der Tausch (Schlüsselbund), bleibt das umgezogene Konto liegen, bis

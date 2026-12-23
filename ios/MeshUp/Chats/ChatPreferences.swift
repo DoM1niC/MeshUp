@@ -1,4 +1,5 @@
 import Foundation
+import MeshUpCore
 import Observation
 import SwiftUI
 import UIKit
@@ -70,7 +71,13 @@ final class ChatPreferences {
         if let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) }
     }
 
-    var accentColor: Color? { accent == 0 ? nil : Color(argb: accent) }
+    /// Gewählte Akzentfarbe für Schrift, Symbole und Knöpfe; im hellen Design sind helle Farben abgedunkelt, damit sie lesbar bleiben
+    /// (AccentPalette.text der App). nil = Standard.
+    var accentColor: Color? {
+        guard accent != 0 else { return nil }
+        let own = UIColor(Color(argb: accent)), light = UIColor(Color(argb: AccentContrast.onLight(accent)))
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? own : light })
+    }
 
     // ---------------------------------------------------------------- Hintergrund
 
