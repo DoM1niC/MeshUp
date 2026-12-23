@@ -286,7 +286,7 @@ public final class Store: @unchecked Sendable {
         m.reactions = json(r.text("reactions")) ?? [:]
         m.poll = json(r.text("poll"))
         m.votes = json(r.text("votes")) ?? [:]
-        m.pollClosed = r.bool("poll_closed")
+        m.pollClosedAt = r.int("poll_closed")
         m.link = json(r.text("link"))
         m.thread = r.text("thread")
         m.forwarded = r.bool("forwarded")
@@ -351,10 +351,11 @@ public final class Store: @unchecked Sendable {
         }) ?? false
     }
 
-    /// Endstand des Erstellers übernehmen.
-    public func closePoll(chat: String, pollId: String, votes: [String: ChatMessage.Vote]) {
-        try? db.execute("UPDATE messages SET votes = ?, poll_closed = 1 WHERE chat = ? AND id = ? AND poll IS NOT NULL",
-                        [Store.jsonText(votes), .text(chat), .text(pollId)])
+    /// Endstand des Erstellers übernehmen; [at] = wann beendet (unbrauchbare Zeiten: jetzt).
+    public func closePoll(chat: String, pollId: String, votes: [String: ChatMessage.Vote], at: Int64 = 0) {
+        let now = Store.now()
+        try? db.execute("UPDATE messages SET votes = ?, poll_closed = ? WHERE chat = ? AND id = ? AND poll IS NOT NULL",
+                        [Store.jsonText(votes), .int((1...now).contains(at) ? at : now), .text(chat), .text(pollId)])
     }
 
     /// Nachgereichte Linkvorschau – nur, solange die Nachricht noch keine hat.

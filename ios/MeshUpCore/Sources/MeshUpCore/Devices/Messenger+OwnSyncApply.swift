@@ -68,11 +68,11 @@ extension Messenger {
         case .vote(let pollId, let choices, let groupId, let at):
             guard let c = ownChat(chat, groupId: groupId) else { return }
             if store.setVote(chat: c, pollId: pollId, voter: me ?? myKey, choices: choices, at: at) { emit(.changed(chat: c)) }
-        case .pollClose(let pollId, let groupId, _, let votes):
+        case .pollClose(let pollId, let groupId, let closedAt, let votes):
             guard let c = ownChat(chat, groupId: groupId), let poll = store.message(pollId, chat: c), poll.outgoing, poll.poll != nil else { return }
             var final = [String: ChatMessage.Vote]()
             for v in votes where v.voter.count == 32 { final[v.voter.hex] = .init(choices: v.choices, at: v.at) }
-            store.closePoll(chat: c, pollId: pollId, votes: final)
+            store.closePoll(chat: c, pollId: pollId, votes: final, at: closedAt)
             emit(.changed(chat: c))
         case .pin(let messageId, let durationMs, let groupId, let at):
             guard let c = ownChat(chat, groupId: groupId) else { return }

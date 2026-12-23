@@ -557,7 +557,7 @@ extension Messenger {
                 tallyChanged(m)
             }
             return true
-        case .pollClose(let pollId, let groupId, _, let votes):
+        case .pollClose(let pollId, let groupId, let closedAt, let votes):
             guard let groupId else { return false }
             // Nur der Ersteller beendet; gleiche ID eines anderen liegt unter „id~absender“. Fehlt die Umfrage noch (auch, weil der
             // Gruppenstand noch fehlt), wartet der Endstand auf sie (Chats/EarlyChanges.swift).
@@ -570,7 +570,7 @@ extension Messenger {
             guard let poll = candidates.first(where: { $0.sender == sender && !$0.outgoing }), poll.poll != nil, !poll.pollClosed else { return true }
             var final = [String: ChatMessage.Vote]()
             for v in votes.prefix(4096) where v.voter.count == 32 { final[v.voter.hex] = .init(choices: v.choices, at: v.at) }
-            store.closePoll(chat: groupId, pollId: poll.id, votes: final)
+            store.closePoll(chat: groupId, pollId: poll.id, votes: final, at: closedAt)
             emit(.changed(chat: groupId))
             return true
         case .timer(let groupId, let disappearingMs, let at):

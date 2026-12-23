@@ -437,9 +437,9 @@ extension Messenger {
                 if !choices.isEmpty { votes[v.voter] = .init(choices: choices, at: v.at) }
             }
         }
-        let closed = (a.item.poll?.closedAt ?? 0) > 0 && poll != nil
-        if !reactions.isEmpty || !votes.isEmpty || closed {
-            store.setAnswers(chat: chat.id, id: a.item.id, reactions: reactions, votes: votes, closed: closed)
+        let closed = poll == nil ? 0 : a.item.poll?.closedAt ?? 0
+        if !reactions.isEmpty || !votes.isEmpty || closed > 0 {
+            store.setAnswers(chat: chat.id, id: a.item.id, reactions: reactions, votes: votes, closedAt: closed)
         }
         for (emoji, image) in a.reactionImages where reactions.values.contains(where: { $0.emoji == emoji }) {
             store.setReactionImage(chat: chat.id, id: a.item.id, emoji: emoji, file: image)
@@ -479,9 +479,9 @@ extension Store {
     }
 
     /// Reaktionen und Stimmen einer gerade übernommenen Nachricht.
-    func setAnswers(chat: String, id: String, reactions: [String: ChatMessage.Reaction], votes: [String: ChatMessage.Vote], closed: Bool) {
+    func setAnswers(chat: String, id: String, reactions: [String: ChatMessage.Reaction], votes: [String: ChatMessage.Vote], closedAt: Int64) {
         func json<T: Encodable>(_ v: T, empty: Bool) -> V { empty ? .null : (try? JSONEncoder().encode(v)).map { .text(String(decoding: $0, as: UTF8.self)) } ?? .null }
         try? db.execute("UPDATE messages SET reactions = ?, votes = ?, poll_closed = ? WHERE chat = ? AND id = ?",
-                        [json(reactions, empty: reactions.isEmpty), json(votes, empty: votes.isEmpty), .bool(closed), .text(chat), .text(id)])
+                        [json(reactions, empty: reactions.isEmpty), json(votes, empty: votes.isEmpty), .int(max(0, closedAt)), .text(chat), .text(id)])
     }
 }

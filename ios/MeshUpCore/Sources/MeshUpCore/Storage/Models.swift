@@ -87,10 +87,11 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     public var deleted: Bool
     /// Reaktionen: Schlüssel des Reagierenden → Emoji (nur die jeweils neueste je Person).
     public var reactions: [String: Reaction] = [:]
-    /// Umfrage (Frage in [text]) und Stimmen je Schlüssel; [pollClosed] = vom Ersteller beendet.
+    /// Umfrage (Frage in [text]) und Stimmen je Schlüssel; [pollClosedAt] = vom Ersteller beendet (1 = Zeitpunkt nicht bekannt).
     public var poll: PollInfo?
     public var votes: [String: Vote] = [:]
-    public var pollClosed = false
+    public var pollClosedAt: Int64 = 0
+    public var pollClosed: Bool { pollClosedAt > 0 }
     public var link: LinkPreview?
     /// Thread: ID der Wurzel-Nachricht.
     public var thread: String?
@@ -125,6 +126,11 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     public struct Vote: Codable, Equatable, Sendable {
         public var choices: [Int]
         public var at: Int64
+
+        public init(choices: [Int], at: Int64) {
+            self.choices = choices
+            self.at = at
+        }
     }
 
     public init(id: String, chat: String, outgoing: Bool, kind: MessageKind, text: String, sentAt: Int64, receivedAt: Int64,

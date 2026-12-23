@@ -40,7 +40,7 @@ struct MessageMenu: View {
                     Button { edit(m) } label: { Label("Bearbeiten", systemImage: "pencil") }
                 }
                 if abilities.pollEnd && m.outgoing && m.poll != nil && !m.pollClosed {
-                    Button { Task { await model.closePoll(m) } } label: { Label("Umfrage beenden", systemImage: "checkmark.circle") }
+                    Button { extras.closingPoll = m } label: { Label("Umfrage beenden", systemImage: "checkmark.circle") }
                 }
             }
             Section {

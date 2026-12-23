@@ -192,7 +192,7 @@ extension Messenger {
         }
         if withContent, let p = m.poll {
             let options = (try? JSONEncoder().encode(p.options)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
-            item.poll = GapPoll(options: options, multiple: p.multiple, endsAt: p.endsAt ?? 0, closedAt: m.pollClosed ? max(1, m.receivedAt) : 0,
+            item.poll = GapPoll(options: options, multiple: p.multiple, endsAt: p.endsAt ?? 0, closedAt: m.pollClosedAt == 1 ? max(1, m.receivedAt) : m.pollClosedAt,
                                 votes: m.votes.prefix(Messenger.gapMaxList).map { GapVote(voter: $0.key, choices: $0.value.choices.sorted().map(String.init).joined(separator: ","), at: $0.value.at) })
         }
         if withContent { item.reactions = m.reactions.prefix(Messenger.gapMaxList).map { GapReaction(reactor: $0.key, emoji: $0.value.emoji, at: $0.value.at) } }
@@ -318,7 +318,7 @@ extension Messenger {
             for v in poll.votes.prefix(Messenger.gapMaxList) where v.voter.isMeshKey {
                 _ = store.setVote(chat: item.chat, pollId: item.id, voter: v.voter, choices: Messenger.gapChoices(v.choices), at: v.at)
             }
-            if poll.closedAt > 0, let m = store.message(item.id, chat: item.chat) { store.closePoll(chat: item.chat, pollId: item.id, votes: m.votes) }
+            if poll.closedAt > 0, let m = store.message(item.id, chat: item.chat) { store.closePoll(chat: item.chat, pollId: item.id, votes: m.votes, at: poll.closedAt) }
         }
         if item.outgoing { gapReceipts(item.receipts, chat: item.chat, id: item.id) }
         store.clearOwnPending(item.id)

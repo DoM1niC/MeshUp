@@ -21,6 +21,8 @@ final class ChatExtras {
     var forwarding: MessageBatch?
     /// „Nachricht löschen?“ (Chats/MessageMenu.swift).
     var deleting: MessageBatch?
+    /// „Umfrage beenden?“
+    var closingPoll: ChatMessage?
     var showStarred = false
     var showThreads = false
     var showMedia = false
@@ -162,6 +164,11 @@ struct ChatExtrasSheets: ViewModifier {
             }
             .sheet(item: $extras.forwarding, onDismiss: { extras.selection = [] }) { batch in ForwardTargetsSheet(messages: batch.messages) }
             .modifier(DeleteMessagesDialog(batch: $extras.deleting) { extras.selection = [] })
+            .alert("Umfrage beenden?", isPresented: Binding(get: { extras.closingPoll != nil }, set: { if !$0 { extras.closingPoll = nil } }),
+                   presenting: extras.closingPoll) { m in
+                Button("Abbrechen", role: .cancel) {}
+                Button("Beenden", role: .destructive) { Task { await model.closePoll(m) } }
+            } message: { _ in Text("Danach kann niemand mehr abstimmen.") }
             .sheet(isPresented: $extras.showStarred) {
                 NavigationStack {
                     StarredMessagesView(chat: chat) { m in extras.jump = m.id }

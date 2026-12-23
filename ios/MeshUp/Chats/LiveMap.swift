@@ -156,6 +156,14 @@ struct LiveMapView: View {
             .navigationTitle(focus == nil ? String(localized: "Live-Standorte") : String(localized: "Standort"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if people.count > 1 {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Alle zeigen") {
+                            follow = nil
+                            withAnimation { position = .automatic }
+                        }
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }.accessibilityIdentifier("livemap.done")
                 }
@@ -204,7 +212,7 @@ struct LiveMapView: View {
                 .frame(maxHeight: min(CGFloat(people.count) * 66 + 8, 260))
             }
         }
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .glassSurface(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
     }

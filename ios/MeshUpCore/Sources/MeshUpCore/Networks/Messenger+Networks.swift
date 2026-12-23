@@ -17,6 +17,8 @@ final class NetRuntime {
     var mediaProblems = [String: NetError]()
     /// Datei-ID → wann zuletzt geprüft wurde, ob das Gateway ihr Medium wiederherstellen muss (nur im Speicher).
     var restoreChecked = [String: Date]()
+    /// Umfrageergebnisse über die Bridge (Networks/NetPollResults.swift).
+    var polls = NetPollResultCache()
     /// Man selbst je Bridge (eigenes Konto, weitere eigene Nummern) – kurz zwischengespeichert.
     var ownKeys = [String: (at: Date, keys: Set<String>)]()
     /// Kontaktlisten der Netze (Bridge|Netz → Liste, Zeit), zehn Minuten frisch (NetContactBook).

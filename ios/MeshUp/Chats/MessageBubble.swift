@@ -308,9 +308,8 @@ struct MessageBubble: View {
             Label(outgoing ? "Du hast diese Nachricht gelöscht" : "Diese Nachricht wurde gelöscht", systemImage: "nosign")
                 .italic().foregroundStyle(MeshTheme.chat.metaIn).modifier(TextInset())
         } else if let poll = message.poll {
-            PollView(question: message.text, poll: poll, counts: message.voteCounts(), mine: message.votes[myKey]?.choices ?? [], closed: message.pollEnded(),
-                     vote: actions.vote, votes: message.votes, outgoing: outgoing, me: myKey)
-                .modifier(TextInset())
+            PollView(message: message, poll: poll, me: myKey, vote: actions.vote)
+                .padding(.vertical, BubbleMetrics.textY)
                 .frame(width: maxWidth - BubbleMetrics.pad * 2)
         } else if message.sharedStory, let story = message.storyId {
             // Geteilter Status: nur die Karte – der Text ist bloß der Hinweis für ältere Versionen.

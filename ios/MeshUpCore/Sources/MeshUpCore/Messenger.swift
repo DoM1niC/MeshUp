@@ -564,10 +564,11 @@ public actor Messenger: MeshEngineDelegate {
     /// Eigene Umfrage beenden – mit dem Endstand, den alle übernehmen.
     public func closePoll(_ pollId: String, in chat: String) async throws {
         guard let m = store.message(pollId, chat: chat), m.outgoing, m.poll != nil, !m.pollClosed else { return }
-        store.closePoll(chat: chat, pollId: pollId, votes: m.votes)
+        let now = Store.now()
+        store.closePoll(chat: chat, pollId: pollId, votes: m.votes, at: now)
         emit(.changed(chat: chat))
         let votes = m.votes.compactMap { key, v in Data(hex: key).map { PollVote(voter: $0, choices: v.choices, at: v.at) } }.sorted { $0.voter.hex < $1.voter.hex }
-        try await sendControl(.pollClose(pollId: pollId, closedAt: Store.now(), votes: votes), to: chat)
+        try await sendControl(.pollClose(pollId: pollId, closedAt: now, votes: votes), to: chat)
     }
 
     /// Nachricht für beide anpinnen ([durationMs] > 0) bzw. lösen (0).
@@ -1032,14 +1033,14 @@ public actor Messenger: MeshEngineDelegate {
             store.editMessage(chat: sender, id: id, text: body)
             store.noteEdited(id, at: editedAt)
             emit(.changed(chat: sender))
-        case .pollClose(let pollId, let groupId, _, let votes):
+        case .pollClose(let pollId, let groupId, let closedAt, let votes):
             // Nur der Ersteller beendet: im Einzelchat eine Umfrage des Absenders.
             guard groupId == nil else { return }
             guard let poll = store.message(pollId, chat: sender) else { return try rememberEarlyPollClose(sender, content) }
             guard !poll.outgoing, poll.poll != nil else { return }
             var final = [String: ChatMessage.Vote]()
             for v in votes where v.voter.count == 32 { final[v.voter.hex] = .init(choices: v.choices, at: v.at) }
-            store.closePoll(chat: sender, pollId: pollId, votes: final)
+            store.closePoll(chat: sender, pollId: pollId, votes: final, at: closedAt)
             emit(.changed(chat: sender))
         default: break
         }

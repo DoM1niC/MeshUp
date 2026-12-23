@@ -192,7 +192,7 @@ struct MessageSelectionBar: View {
                     } label: { Label("Speichern", systemImage: "square.and.arrow.down") }
                 }
                 if closable, let m = one {
-                    Button { done(); Task { await model.closePoll(m) } } label: { Label("Umfrage beenden", systemImage: "checkmark.circle") }
+                    Button { done(); extras.closingPoll = m } label: { Label("Umfrage beenden", systemImage: "checkmark.circle") }
                 }
                 if info, let m = one {
                     Button { done(); extras.info = m } label: { Label("Info", systemImage: "info.circle") }
