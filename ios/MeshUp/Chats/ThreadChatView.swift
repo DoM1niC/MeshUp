@@ -27,7 +27,7 @@ struct ThreadView: View {
                 .bottomBar {
                     if extras.selecting {
                         MessageSelectionBar(chat: chat, extras: extras, thread: root, reply: composer.reply, edit: composer.edit)
-                    } else if let notice = model.chatNotice(chat) {
+                    } else if let notice = model.chatNotice(chat, inThread: true) {
                         ComposerNotice(text: notice.text, symbol: notice.symbol, action: notice.action)
                     } else {
                         ChatComposer(chat: chat, state: composer, abilities: model.openAbilities, thread: root,
@@ -71,7 +71,7 @@ struct ThreadView: View {
 
     /// Wie im Chat, ohne Anpinnen und ohne weiteren Thread.
     private func menu(for m: ChatMessage) -> some View {
-        MessageMenu(message: m, extras: extras, abilities: model.openAbilities, writable: model.chatNotice(chat) == nil, thread: root,
+        MessageMenu(message: m, extras: extras, abilities: model.openAbilities, writable: model.chatNotice(chat, inThread: true) == nil, thread: root,
                     reply: composer.reply, edit: composer.edit)
     }
 }

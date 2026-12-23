@@ -392,20 +392,12 @@ extension Messenger {
             guard GroupCatchUp.eligible(m) else { continue }
             let targets = GroupCatchUp.targets(fresh, haveIt: Set(store.groupReceipts(chat: id, messageId: m.id).keys))
             guard !targets.isEmpty else { continue }
-            var p = MessagePayload(id: m.id, sentAt: m.sentAt, text: m.text.isEmpty && m.hasImage ? nil : m.text, replyTo: m.replyTo, groupId: id,
-                                   expiresInMs: m.expiresAt > 0 ? max(0, m.expiresAt - m.receivedAt) : 0)
-            p.poll = m.poll
-            p.link = m.link
-            p.thread = m.thread
-            p.replyFallback = m.thread != nil && m.replyTo == m.thread
-            p.forwarded = m.forwarded
-            p.mentions = m.mentions
+            // Vollständig neu gebaut wie beim erneuten Senden (Chats/Messenger+Resend.swift); ist das Medium hier nicht mehr da, lieber
+            // gar nichts als eine leere Nachricht.
+            guard var p = await resendPayload(m) else { continue }
+            p.groupId = id
             p.tally = marksTally(g)
-            if m.hasImage {
-                p.image = store.image(chat: id, id: m.id)
-                p.imageWidth = m.imageWidth
-                p.imageHeight = m.imageHeight
-            }
+            if g.anonymous { p.sharedStory = nil }
             store.addGroupReceipts(chat: id, messageId: m.id, members: targets)
             for r in targets {
                 if let e = try? seal(.message(p), to: r, messageId: Messenger.groupEnvelopeTag(chat: id, messageId: m.id), from: sender) { ids.append(e) }
@@ -529,7 +521,9 @@ extension Messenger {
         guard let g = store.group(id), g.active else { return }
         let existing = Set(store.groupMembers(id).map(\.key))
         var seen = Set<String>()
-        let added = keys.filter { $0.isMeshKey && !isMine($0) && !existing.contains($0) && seen.insert($0).inserted }
+        // Ankündigungsgruppe einer Community: höchstens CommunityRules.maxMembers (jede Ankündigung geht an alle).
+        let room = communityOfAnnouncement(id) != nil ? max(CommunityRules.maxMembers - existing.count, 0) : Int.max
+        let added = Array(keys.filter { $0.isMeshKey && !isMine($0) && !existing.contains($0) && seen.insert($0).inserted }.prefix(room))
         guard !added.isEmpty else { return }
         if !isGroupAdmin(id) {
             // Moderatoren: Gesperrte nur zusammen mit dem Entsperren.

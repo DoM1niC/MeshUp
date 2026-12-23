@@ -110,7 +110,7 @@ extension Messenger {
     /// Profil über die Verbindung (linkProfile): Info und Bilder nach Datenschutz, die Push-Adresse nur an bekannte, nicht
     /// blockierte Kontakte – nicht an jedes Gerät in Reichweite.
     func ownLinkProfile(for key: String) -> LinkProfile {
-        let c = store.contact(key)
+        let c = store.contact(store.accountOf(key))
         let photo = ProfileRules.visible(to: c, photoVisibility)
         return LinkProfile(
             name: profileName,
@@ -123,7 +123,7 @@ extension Messenger {
 
     /// Info für eine Gegenstelle, als Antwortender nach dem Handshake (MeshEngineDelegate, aboutFor).
     func aboutFor(_ key: String) async -> AboutSignal {
-        ProfileRules.visible(to: store.contact(key), aboutVisibility) ? AboutSignal(about: profileAbout) : AboutSignal(hidden: true)
+        ProfileRules.visible(to: store.contact(store.accountOf(key)), aboutVisibility) ? AboutSignal(about: profileAbout) : AboutSignal(hidden: true)
     }
 
     /// Profil-Umschlag an [recipient] (Outbox.profilePayload): Info und Bilder nach Datenschutz; Blockierte bekommen weder
@@ -161,6 +161,7 @@ extension Messenger {
     /// Profil samt Bildern anfragen (PROFILE_REQUEST)? Nur bei Kontakten, deren Prüfsumme im Hello eine andere ist als die
     /// des gespeicherten Bilds (MeshEngineDelegate, needsProfileMedia).
     func needsProfileMedia(_ key: String, avatarHash: Data?, bannerHash: Data?) async -> Bool {
+        let key = store.accountOf(key)
         guard store.contact(key) != nil else { return false }
         let p = store.peerProfile(key)
         if let avatarHash, p.avatarHash != avatarHash.hex { return true }
@@ -170,10 +171,11 @@ extension Messenger {
 
     /// Profil über die Verbindung (onPeerProfile): immer vollständig und schon gefiltert – fehlt ein Bild, ist es weg bzw.
     /// nicht (mehr) sichtbar. Dazu die Push-Adresse. true = etwas geändert.
-    func applyLinkProfile(_ key: String, _ p: LinkProfile) -> Bool {
+    func applyLinkProfile(_ key: String, _ p: LinkProfile, primary: Bool = true) -> Bool {
         guard store.contact(key) != nil else { return false }
         let changed = applyProfileContent(key, about: p.about, avatar: p.avatar, banner: p.banner, complete: true)
-        store.setPushEndpoint(key, ProfileRules.validPushEndpoint(p.pushEndpoint))
+        // Die Push-Adresse gilt je Gerät; am Kontakt steht die seines Hauptgeräts.
+        if primary { store.setPushEndpoint(key, ProfileRules.validPushEndpoint(p.pushEndpoint)) }
         return changed
     }
 
@@ -186,6 +188,7 @@ extension Messenger {
     /// ABOUT der Gegenseite (MeshEngineDelegate, onPeerAbout): nur von Kontakten, die nicht blockiert sind; „verborgen“ lässt
     /// die gespeicherte Info stehen.
     func peerAbout(_ key: String, _ signal: AboutSignal) async {
+        let key = store.accountOf(key)
         guard !signal.hidden, let c = store.contact(key), !c.blocked else { return }
         if store.setAbout(key, ProfileRules.about(signal.about)) { emit(.changed(chat: key)) }
     }

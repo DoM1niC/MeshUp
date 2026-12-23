@@ -56,6 +56,8 @@ struct NetMessageAddons: View {
         if message.chat.isNetChat {
             if let invite = nets.openExtras.invites[message.id] {
                 NetInviteCard(message: message, invite: invite)
+            } else if let link = nets.inviteLink(in: message) {
+                NetInviteLinkButton(chat: message.chat, link: link)
             }
             if let fileId = message.media?.file?.fileId, let problem = nets.mediaProblems[fileId] {
                 NetMediaProblemRow(fileId: fileId, problem: problem, outgoing: message.outgoing)
@@ -68,6 +70,38 @@ struct NetMessageAddons: View {
                     .padding(.horizontal, 12)
             }
         }
+    }
+}
+
+/// „Gruppe beitreten“ unter einer Nachricht mit Einladungslink (NetInviteUi.kt der App).
+private struct NetInviteLinkButton: View {
+    @State private var nets = NetworksModel.shared
+    let chat: String
+    let link: String
+    @State private var joining = false
+    @State private var result: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                joining = true
+                Task {
+                    let r = await nets.join(chat: chat, link: link)
+                    joining = false
+                    result = r.text
+                    if let chat = r.chat { AppLinks.open(chat: chat) }
+                }
+            } label: {
+                Label(joining ? String(localized: "Trete bei …") : String(localized: "Gruppe beitreten"), systemImage: "person.2.badge.plus")
+            }
+            .quietButton()
+            .controlSize(.small)
+            .disabled(joining)
+            .accessibilityIdentifier("message.netInviteLink")
+            if let result { Text(result).font(.caption).foregroundStyle(.secondary) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
     }
 }
 

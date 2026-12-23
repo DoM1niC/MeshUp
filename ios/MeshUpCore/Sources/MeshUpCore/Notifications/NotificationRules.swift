@@ -21,6 +21,8 @@ public enum NotificationKeys {
     /// Reaktion auf eine eigene Nachricht: die Nachricht und wer reagiert hat (ReactionNotice).
     public static let reactionKey = "reaction"
     public static let reactorKey = "reactor"
+    /// Bitte um den Live-Standort, die das Gegenüber abgelehnt hat (LocationDeclinedNotice).
+    public static let locationDeclinedKey = "locDeclined"
     /// Ohne Namen und Text gezeigt (App-Sperre ohne Inhalt, gesperrter Chat) – muss nicht mehr verborgen werden.
     public static let concealedKey = "hidden"
     /// Weckruf des Nodes („t“: „wake“, relay/src/apns.js).
@@ -81,6 +83,8 @@ public struct ShownNotification: Sendable, Equatable {
         case missedCall(chat: String, entry: String)
         /// Reaktion von [reactor] auf meine Nachricht [message] in [chat] (ReactionNotice).
         case reaction(chat: String, message: String, reactor: String)
+        /// „… hat abgelehnt“ zu meiner Bitte um den Live-Standort (LocationDeclinedNotice).
+        case locationDeclined(chat: String)
         /// Feed-Hinweis bzw. Einladung zu einer Community, mit der Kennung, die die App dafür nimmt.
         case feed(kind: Int, about: String)
         case invite(String)
@@ -114,6 +118,8 @@ public struct ShownNotification: Sendable, Equatable {
             kind = .message(chat: chat, id: id)
         } else if let chat, let message = userInfo[NotificationKeys.reactionKey] as? String, let reactor = userInfo[NotificationKeys.reactorKey] as? String {
             kind = .reaction(chat: chat, message: message, reactor: reactor)
+        } else if let chat, userInfo[NotificationKeys.locationDeclinedKey] != nil {
+            kind = .locationDeclined(chat: chat)
         } else if let chat, let entry = userInfo[NotificationKeys.missedCallKey] as? String {
             kind = .missedCall(chat: chat, entry: entry)
         } else if let social = userInfo[NotificationKeys.socialKey] as? String, let k = ShownNotification.social(social) {
@@ -221,11 +227,25 @@ public struct NotificationFacts: Sendable, Equatable {
         public var gone = false
         /// Ich bin gemeint – persönlich oder mit „@alle“ (MentionNotifications der App).
         public var mentionsMe = false
+        /// Vom Absender bearbeitet: der Text, wie ihn die Benachrichtigung zeigen soll – und in Gruppen, wer schrieb.
+        public var edited: String?
+        public var author: String?
 
-        public init(read: Bool = false, gone: Bool = false, mentionsMe: Bool = false) {
+        public init(read: Bool = false, gone: Bool = false, mentionsMe: Bool = false, edited: String? = nil, author: String? = nil) {
             self.read = read
             self.gone = gone
             self.mentionsMe = mentionsMe
+            self.edited = edited
+            self.author = author
+        }
+
+        /// Neuer Text für eine Benachrichtigung, die [shown] zeigt; nil = stimmt schon. In Gruppen kann der Name vorn stehen
+        /// („Anna: …“) – dann bleibt er.
+        public func update(shown: String) -> String? {
+            guard let edited, !edited.isEmpty else { return nil }
+            let named = author.map { $0 + ": " }
+            let new = named.map { shown.hasPrefix($0) ? $0 + edited : edited } ?? edited
+            return new == shown ? nil : new
         }
     }
 
@@ -292,6 +312,10 @@ public enum NotificationRules {
             guard let c = facts.chats[chat] else { return facts.chatsKnown ? .remove : .keep }
             if c.muted || c.locked { return .remove }
             return facts.reactions.contains(NotificationFacts.reactionKey(chat: chat, id: id, reactor: reactor)) ? .keep : .remove
+        case .locationDeclined(let chat):
+            guard prefs.enabled, !prefs.hideContent, chat != facts.openChat, !facts.blocked.contains(chat) else { return .remove }
+            guard let c = facts.chats[chat] else { return facts.chatsKnown ? .remove : .keep }
+            return c.muted || c.locked ? .remove : .keep
         case .storyMention(_, let story):
             guard prefs.enabled, !facts.settledStories.contains(story) else { return .remove }
             return prefs.hideContent && !n.concealed ? .remove : .keep

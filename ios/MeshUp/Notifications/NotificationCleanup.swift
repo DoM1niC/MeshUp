@@ -90,6 +90,9 @@ final class NotificationCleanup {
     /// nachsehen. Was als MessengerEvent.changed kommt, merkt die App ohnehin an der Chatliste.
     func chatChanged(_ chat: String) { schedule(after: 0) }
 
+    /// Etwas in einem Chat ist anders (bearbeitet, gelöscht) – auch wenn die Chatliste gleich aussieht.
+    func contentChanged() { schedule() }
+
     /// Höchstens ein Nachsehen wartet; ein früheres ersetzt ein späteres (sonst schöbe jede Änderung es weiter hinaus).
     private func schedule(after seconds: TimeInterval = 1, change: NotificationPrefs.Change? = nil) {
         // Ausschalten wiegt schwerer als Verbergen – es geht nicht verloren, wenn gleich danach etwas anderes nachsehen lässt.
@@ -137,7 +140,7 @@ final class NotificationCleanup {
         Task {
             await NotificationContent.remove { _, kind in
                 switch kind {
-                case .message(let c, _), .reaction(let c, _, _): return c == chat
+                case .message(let c, _), .reaction(let c, _, _), .locationDeclined(let c): return c == chat
                 default: return false
                 }
             }
@@ -150,7 +153,7 @@ final class NotificationCleanup {
         Task {
             await NotificationContent.remove { _, kind in
                 switch kind {
-                case .message(let c, _), .missedCall(let c, _), .reaction(let c, _, _): return c == chat
+                case .message(let c, _), .missedCall(let c, _), .reaction(let c, _, _), .locationDeclined(let c): return c == chat
                 default: return false
                 }
             }

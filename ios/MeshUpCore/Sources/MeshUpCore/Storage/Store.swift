@@ -20,7 +20,7 @@ public final class Store: @unchecked Sendable {
     /// Transaktion; die Reihenfolge der Liste gilt. Jede Funktion legt ihre Schritte in ihrer eigenen Datei ab
     /// (extension Store { static let …Migrations }); hier stehen sie nur aneinandergereiht.
     static var featureMigrations: [(name: String, statements: [String])] {
-        groupMigrations + mediaMigrations + statusMigrations + callMigrations + deviceMigrations + communityMigrations
+        groupMigrations + mediaMigrations + statusMigrations + callMigrations + deviceMigrations + communityMigrations + peerNodeMigrations
             + feedMigrations + netMigrations + chatMigrations + chatDeleteMigrations + earlyMigrations
     }
 
@@ -264,12 +264,31 @@ public final class Store: @unchecked Sendable {
     public func editMessage(chat: String, id: String, text: String) {
         try? db.execute("UPDATE messages SET text = ?, edited = 1 WHERE chat = ? AND id = ? AND outgoing = 0 AND deleted = 0",
                         [.text(text), .text(chat), .text(id)])
+        dropStaleLink(chat: chat, id: id)
     }
 
-    public func deleteMessages(chat: String, ids: [String]) {
+    /// Von anderen für alle gelöscht (ChatRepository.applyDeletedByOthers): Mit der Nachricht geht ihr ganzer Inhalt.
+    public func deleteMessages(chat: String, ids: [String]) { blank(chat: chat, ids: ids, outgoing: false) }
+
+    /// Zeile bleibt als „gelöscht“ stehen, Text, Foto, Anhänge, Umfrage, Linkvorschau, Erwähnungen und Reaktionen gehen. Die Datei
+    /// räumt danach der Aufräumer weg (sweepOrphanedMedia), sofern sie sonst niemand mehr zeigt.
+    private func blank(chat: String, ids: [String], outgoing: Bool) {
         for id in ids {
-            try? db.execute("UPDATE messages SET text = '', deleted = 1 WHERE chat = ? AND id = ? AND outgoing = 0", [.text(chat), .text(id)])
+            guard ((try? db.update("""
+                UPDATE messages SET text = '', deleted = 1, poll = NULL, votes = NULL, link = NULL, media = NULL, has_image = 0, mentions = NULL,
+                    reactions = NULL, pinned_until = 0
+                WHERE chat = ? AND id = ? AND outgoing = ?
+                """, [.text(chat), .text(id), .bool(outgoing)])) ?? 0) > 0 else { continue }
+            for table in ["media", "attachments"] {
+                try? db.execute("DELETE FROM \(table) WHERE chat = ? AND id = ? AND NOT \(Store.copyShows(table))", [.text(chat), .text(id)])
+            }
         }
+    }
+
+    /// Bearbeitet: Eine Linkvorschau bleibt nur, wenn ihr Link noch im Text steht (ChatRepository.applyEdit).
+    func dropStaleLink(chat: String, id: String) {
+        guard let m = message(id, chat: chat), let link = m.link, !link.belongs(to: m.text) else { return }
+        try? db.execute("UPDATE messages SET link = NULL WHERE chat = ? AND id = ?", [.text(chat), .text(id)])
     }
 
     public func deleteExpiredMessages(now: Int64 = Store.now()) {
@@ -327,7 +346,9 @@ public final class Store: @unchecked Sendable {
     @discardableResult
     public func setReaction(chat: String, messageId: String, from: String, emoji: String, at: Int64) -> Bool {
         (try? db.transaction {
-            guard var m = message(messageId, chat: chat) else { return false }
+            guard var m = message(messageId, chat: chat), !m.deleted, m.kind != .system else { return false }
+            // Eine Uhr, die vorgeht, sperrte sonst jede spätere Änderung.
+            let at = min(at, Store.now())
             if let old = m.reactions[from], old.at > at { return true }
             if emoji.isEmpty { m.reactions[from] = nil } else { m.reactions[from] = .init(emoji: emoji, at: at) }
             try db.execute("UPDATE messages SET reactions = ? WHERE chat = ? AND id = ?", [Store.jsonText(m.reactions), .text(chat), .text(messageId)])
@@ -358,9 +379,13 @@ public final class Store: @unchecked Sendable {
                         [Store.jsonText(votes), .int((1...now).contains(at) ? at : now), .text(chat), .text(pollId)])
     }
 
-    /// Nachgereichte Linkvorschau – nur, solange die Nachricht noch keine hat.
-    public func addLinkPreview(chat: String, id: String, link: LinkPreview) {
+    /// Nachgereichte Linkvorschau – nur, solange die Nachricht noch keine hat, nur zu einem Link, der wirklich in ihrem Text steht,
+    /// und nur vom Absender selbst ([own]: eigene Nachricht, sonst eine eingegangene). true = eingetragen.
+    @discardableResult
+    public func addLinkPreview(chat: String, id: String, link: LinkPreview, own: Bool) -> Bool {
+        guard let m = message(id, chat: chat), m.outgoing == own, !m.deleted, m.link == nil, link.belongs(to: m.text) else { return false }
         try? db.execute("UPDATE messages SET link = ? WHERE chat = ? AND id = ? AND link IS NULL", [Store.jsonText(link), .text(chat), .text(id)])
+        return true
     }
 
     public func setPinned(chat: String, id: String, until: Int64) {
@@ -371,14 +396,10 @@ public final class Store: @unchecked Sendable {
     public func editOwn(chat: String, id: String, text: String) {
         try? db.execute("UPDATE messages SET text = ?, edited = 1 WHERE chat = ? AND id = ? AND outgoing = 1 AND deleted = 0",
                         [.text(text), .text(chat), .text(id)])
+        dropStaleLink(chat: chat, id: id)
     }
 
-    public func deleteOwn(chat: String, ids: [String]) {
-        for id in ids {
-            try? db.execute("UPDATE messages SET text = '', deleted = 1, poll = NULL, link = NULL WHERE chat = ? AND id = ? AND outgoing = 1",
-                            [.text(chat), .text(id)])
-        }
-    }
+    public func deleteOwn(chat: String, ids: [String]) { blank(chat: chat, ids: ids, outgoing: true) }
 
     /// Nur auf diesem Gerät löschen.
     public func removeMessages(chat: String, ids: [String]) {
@@ -482,7 +503,7 @@ public final class Store: @unchecked Sendable {
 
     /// Empfänger eigener Umschläge, die weder übertragen noch im Postfach abgelegt sind.
     func unsentRecipients(now: Int64) -> Set<String> {
-        Set(((try? db.query("SELECT DISTINCT recipient FROM envelopes WHERE expires_at > ? AND transmitted = 0 AND mailbox = ? AND \(Store.notStory)",
+        Set(((try? db.query("SELECT DISTINCT recipient FROM envelopes WHERE expires_at > ? AND transmitted = 0 AND mailbox = ? AND \(Store.notStory) AND (message_id IS NULL OR message_id <> '\(seenTag)')",
                             [.int(now), .int(Int64(MailboxState.open))])) ?? []).compactMap { $0.text("recipient") })
     }
 

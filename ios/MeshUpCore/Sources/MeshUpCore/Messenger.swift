@@ -51,12 +51,15 @@ public struct ConnectionStatus: Sendable, Equatable {
     public var linked: Set<String> = []
     /// Davon gerade in der App und für mich sichtbar („online“; wer den eigenen Status verbirgt, sieht auch den der anderen nicht).
     public var online: Set<String> = []
+    /// Konten mit mindestens einem verbundenen Gerät ([linked] nennt die Geräte selbst).
+    public var accounts: Set<String> = []
     public var mailboxNodes: [String] = []
 
-    public init(nodes: [String] = [], linked: Set<String> = [], online: Set<String> = [], mailboxNodes: [String] = []) {
+    public init(nodes: [String] = [], linked: Set<String> = [], online: Set<String> = [], accounts: Set<String> = [], mailboxNodes: [String] = []) {
         self.nodes = nodes
         self.linked = linked
         self.online = online
+        self.accounts = accounts
         self.mailboxNodes = mailboxNodes
     }
 }
@@ -104,7 +107,10 @@ public actor Messenger: MeshEngineDelegate {
     var openChat: String?
     /// Im offenen Chat steht man unten ([setReading]).
     var reading = true
-    private var presence = [String: PresenceSignal]()
+    var presence = [String: PresenceSignal]()
+    /// Im offenen Chat Mitgelesenes, das gleich gebündelt gemeldet wird (Chats/Messenger+LiveRead.swift).
+    var liveReads = [String: [String]]()
+    var liveReadTask: Task<Void, Never>?
     private var pendingRoutes = [String: [RouteInfo]]()
     private var housekeeping: Task<Void, Never>?
     /// Wer in welchem Chat gerade tippt bzw. aufnimmt ([typists]).
@@ -163,8 +169,9 @@ public actor Messenger: MeshEngineDelegate {
         failInterruptedSends()
         await engine.start()
         let blocked = blockedKeys()
-        await engine.setRefused(blocked)
-        await relay.setRefused(blocked)
+        let refused = refusedDevices(blocked)
+        await engine.setRefused(refused)
+        await relay.setRefused(refused)
         await mailbox.setBlocked(blocked)
         await relay.setCallbacks(
             nodesChanged: { [weak self] nodes in await self?.nodesChanged(nodes) },
@@ -215,9 +222,13 @@ public actor Messenger: MeshEngineDelegate {
     /// Die App geht in den Hintergrund: alles Wartende ins Postfach, dann ruhen (iOS hält Verbindungen nicht offen).
     public func willSleep() async -> Int {
         // Nach einem Abruf im Hintergrund war niemand in der App: „zuletzt online“ bleibt, wie es war.
-        if foreground { noteActive() }
+        let left = foreground
+        if left { noteActive() }
         foreground = false
+        await flushLiveReads()
+        await netOpenChatChanged(nil)
         await engine.broadcastPresence()
+        if left { await leaveSeenNotes() }
         return await mailbox.deposit(beforeSleep: true)
     }
 
@@ -225,6 +236,7 @@ public actor Messenger: MeshEngineDelegate {
     public func didWake() async {
         foreground = true
         await reconnect()
+        if let openChat, openChat.isNetChat { await netOpenChatChanged(openChat) }
         if let openChat, reading { await markRead(chat: openChat) }
     }
 
@@ -317,6 +329,7 @@ public actor Messenger: MeshEngineDelegate {
         let fresh = isNewChat(card.key)
         var c = store.contact(card.key) ?? Contact(key: card.key, name: String(card.name.prefix(Messenger.maxName)), saved: true, createdAt: Store.now())
         let wasSaved = c.saved && store.contact(card.key) != nil
+        let released = c.blocked
         c.saved = true
         c.blocked = false
         if verified { c.verified = true }
@@ -324,6 +337,7 @@ public actor Messenger: MeshEngineDelegate {
         if !card.nodes.isEmpty && c.nodes.isEmpty { c.nodes = card.nodes }
         store.upsert(c)
         syncContact(c.key, saved: true, blocked: false, verified: verified ? true : nil) // Devices/Messenger+OwnSyncSend.swift
+        if released { await blockChanged(c.key, false) }
         if !wasSaved { try await introduce(c.key) }
         if fresh { await applyDefaultTimer(c.key) }
         await contactsChanged()
@@ -334,10 +348,12 @@ public actor Messenger: MeshEngineDelegate {
     /// Kontaktanfrage annehmen: speichern und vorstellen.
     public func acceptRequest(_ key: String) async throws {
         guard var c = store.contact(key) else { return }
+        let released = c.blocked
         c.saved = true
         c.blocked = false
         store.upsert(c)
         syncContact(key, saved: true, blocked: false)
+        if released { await blockChanged(key, false) }
         try await introduce(key)
         await contactsChanged()
         emit(.changed(chat: key))
@@ -345,11 +361,19 @@ public actor Messenger: MeshEngineDelegate {
 
     public func setBlocked(_ key: String, _ blocked: Bool) async {
         guard var c = store.contact(key) else { return }
+        guard c.blocked != blocked else { return }
+        // Gespeichert bleibt er: Nach dem Freigeben ist alles wie vorher (ChatRepository.setBlocked).
         c.blocked = blocked
-        if blocked { c.saved = false }
         store.upsert(c)
-        syncContact(key, saved: blocked ? false : nil, blocked: blocked)
+        syncContact(key, blocked: blocked)
+        await blockChanged(key, blocked)
+        emit(.changed(chat: nil))
+    }
+
+    /// Kontakt hier oder auf einem anderen eigenen Gerät blockiert bzw. freigegeben (ChatRepository.onBlockChanged).
+    func blockChanged(_ key: String, _ blocked: Bool) async {
         if blocked {
+            for pin in liveLocations() where pin.outgoing && pin.chat == key { await stopLiveLocation(pin.messageId, in: key) }
             // Laufende Status zurückziehen (Messenger+Status), Profil und Online-Status zurücknehmen und trennen (Messenger+Profile).
             await withdrawStories(from: key)
             await shutOut(key)
@@ -358,7 +382,13 @@ public actor Messenger: MeshEngineDelegate {
         }
         await contactsChanged()
         if blocked { await engine.disconnect(key) }
-        emit(.changed(chat: nil))
+        // Ohne Verbindung erfährt er es über das Profil: blockiert das eingeschränkte (ohne Bild und Info), freigegeben wieder das volle –
+        // mit neuer Version, sonst nähme er es nicht an. Nur, wenn er es schon einmal hatte: ungefragt stellt man sich nicht vor.
+        guard isPrimary, let c = store.contact(key), c.profileSentVersion > 0 else { return }
+        bumpProfileVersion()
+        guard let ids = try? await profileIfNeeded(key), !ids.isEmpty else { return }
+        await engine.announce(ids)
+        await refreshWanted()
     }
 
     public func rename(_ key: String, alias: String?) {
@@ -369,12 +399,18 @@ public actor Messenger: MeshEngineDelegate {
         emit(.changed(chat: key))
     }
 
-    public func markVerified(_ key: String) {
+    /// Sicherheitsnummer verglichen: bestätigt und damit auch gespeichert (ChatRepository.setVerified).
+    public func markVerified(_ key: String) async {
         guard var c = store.contact(key) else { return }
+        let fresh = !c.saved
         c.verified = true
+        c.saved = true
         store.upsert(c)
-        syncContact(key, verified: true)
+        syncContact(key, saved: fresh ? true : nil, verified: true)
         emit(.changed(chat: key))
+        guard fresh else { return }
+        try? await introduce(key)
+        await contactsChanged()
     }
 
     /// Sicherheitsnummer mit [key] (12 Fünfergruppen).
@@ -387,8 +423,9 @@ public actor Messenger: MeshEngineDelegate {
 
     func contactsChanged() async {
         let blocked = blockedKeys()
-        await engine.setRefused(blocked)
-        await relay.setRefused(blocked)
+        let refused = refusedDevices(blocked)
+        await engine.setRefused(refused)
+        await relay.setRefused(refused)
         await relay.setWatch(watchKeys())
         await mailbox.setBlocked(blocked)
         // Neu gespeicherte bzw. entsperrte Kontakte bekommen die laufenden Status nachgeliefert (Messenger+Status).
@@ -417,13 +454,13 @@ public actor Messenger: MeshEngineDelegate {
         // Postfach ausgeschaltet (Transport/Messenger+Connections.swift): keins eingerichtet.
         let boxes = await mailbox.isEnabled ? nodes.filter { $0.value.hasMailbox }.keys.sorted() : []
         let linked = await engine.linkedKeys
-        let online = Set(privacy.canSeeOnline ? linked.filter { presence[$0]?.active ?? true } : [])
-        return ConnectionStatus(nodes: nodes.keys.sorted(), linked: linked, online: online, mailboxNodes: boxes)
+        let online = privacy.canSeeOnline ? activeAccounts(of: linked) : []
+        return ConnectionStatus(nodes: nodes.keys.sorted(), linked: linked, online: online, accounts: accounts(of: linked), mailboxNodes: boxes)
     }
 
     public func isOnline(_ key: String) async -> Bool {
-        guard privacy.canSeeOnline, await engine.hasLink(key) else { return false }
-        return presence[key]?.active ?? true
+        guard privacy.canSeeOnline else { return false }
+        return activeAccounts(of: await engine.linkedKeys).contains(key)
     }
 
     /// Steht man im offenen Chat unten? Liest man weiter oben im Verlauf, bleibt Neues ungelesen, bis man wieder unten ist (LiveRead der
@@ -461,6 +498,7 @@ public actor Messenger: MeshEngineDelegate {
         if draft.replyTo == nil { draft.replyTo = draft.thread }
         if chat.isNetChat { return try await sendNet(draft, to: chat) }
         if BroadcastRules.isListId(chat) { return try await sendBroadcast(draft, list: chat) }
+        try refuseBlocked(chat)
         let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || draft.image != nil, chat.isMeshKey || mayPostInGroup(chat) else { throw ProtocolError("Leere Nachricht") }
         let body = String(draft.text.prefix(Messenger.maxText))
@@ -502,9 +540,10 @@ public actor Messenger: MeshEngineDelegate {
         // Dieselbe Regel wie beim Empfang: Was die anderen verwerfen, stünde sonst nur hier.
         guard ReactionRules.accepts(emoji) else { return }
         let now = Store.now()
+        let undo = netUndo(chat, messageId)
         store.setReaction(chat: chat, messageId: messageId, from: chatSelfKey(chat), emoji: emoji, at: now)
         emit(.changed(chat: chat))
-        try await sendControl(.reaction(messageId: messageId, emoji: emoji, at: now), to: chat)
+        try await sendControl(.reaction(messageId: messageId, emoji: emoji, at: now), to: chat, undo: undo)
     }
 
     /// Eigene Textnachricht bearbeiten; [mentions] = Erwähnungen im neuen Text (nur in Gruppen, Groups/Messenger+Mentions.swift).
@@ -513,13 +552,14 @@ public actor Messenger: MeshEngineDelegate {
         guard let m = store.message(messageId, chat: chat), m.outgoing, !m.deleted, m.poll == nil else { return }
         // Nach der Frist verwerfen die Empfänger die Änderung – dann stünde bei mir etwas anderes als bei ihnen.
         guard abilities(chat).canEdit(m) else { throw EditTooLate() }
-        let body = String(text.prefix(Messenger.maxText))
+        let body = store.netChat(chat).map { netText(text, $0) } ?? String(text.prefix(Messenger.maxText))
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, body != m.text || mentions != m.mentions else { return }
         let spans = allowsMentions(chat) ? Mention.clean(mentions, text: body) : []
+        let undo = netUndo(chat, messageId)
         store.editOwn(chat: chat, id: messageId, text: body)
         if allowsMentions(chat) { store.setMentions(chat: chat, id: messageId, spans) }
         emit(.changed(chat: chat))
-        try await sendControl(.edit(id: messageId, text: body, editedAt: Store.now(), mentions: spans), to: chat)
+        try await sendControl(.edit(id: messageId, text: body, editedAt: Store.now(), mentions: spans), to: chat, undo: undo)
     }
 
     /// Eigene Nachrichten für alle löschen.
@@ -529,15 +569,22 @@ public actor Messenger: MeshEngineDelegate {
         let own = ids.filter { store.message($0, chat: chat).map { $0.outgoing && (can.net == nil || can.canDeleteForAll($0)) } == true }
         guard !own.isEmpty else { return }
         store.deleteOwn(chat: chat, ids: own)
+        withdrawEnvelopes(own, chat: chat)
         emit(.changed(chat: chat))
         for chunk in own.chunks(of: Messenger.maxDeleteIds) { try await sendControl(.delete(ids: chunk), to: chat) }
     }
 
     /// Nur auf diesem Gerät löschen.
     public func deleteForMe(_ ids: [String], in chat: String) {
+        withdrawEnvelopes(ids, chat: chat)
         store.removeMessages(chat: chat, ids: ids)
         syncDeleteForMe(ids, chat: chat)
         emit(.changed(chat: chat))
+    }
+
+    /// An einen blockierten Kontakt geht nichts hinaus – auch nichts Geplantes, Weitergeleitetes oder aus einer Benachrichtigung.
+    func refuseBlocked(_ chat: String) throws {
+        if chat.isMeshKey, store.contact(chat)?.blocked == true { throw ProtocolError("Kontakt ist blockiert") }
     }
 
     /// Weiterleiten: als neue Nachricht mit „Weitergeleitet“ in die Ziel-Chats.
@@ -555,10 +602,11 @@ public actor Messenger: MeshEngineDelegate {
     public func vote(_ choices: [Int], poll pollId: String, in chat: String) async throws {
         let now = Store.now()
         let me = chatSelfKey(chat)
+        let undo = netUndo(chat, pollId)
         guard store.setVote(chat: chat, pollId: pollId, voter: me, choices: choices, at: now) else { return }
         emit(.changed(chat: chat))
         let stored = store.message(pollId, chat: chat)?.votes[me]?.choices ?? []
-        try await sendControl(.vote(pollId: pollId, choices: stored, at: now), to: chat)
+        try await sendControl(.vote(pollId: pollId, choices: stored, at: now), to: chat, undo: undo)
     }
 
     /// Eigene Umfrage beenden – mit dem Endstand, den alle übernehmen.
@@ -616,8 +664,9 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     /// Steuerinhalt (Reaktion, Bearbeitung, Löschen …) an den Chat – wie die App als gewöhnlicher Umschlag.
-    func sendControl(_ payload: Payload, to chat: String) async throws {
-        if chat.isNetChat { return try await sendNetControl(payload, to: chat) }
+    /// [undo]: worauf es zurückgeht, wenn ein Netz es ablehnt.
+    func sendControl(_ payload: Payload, to chat: String, undo: NetOpUndo? = nil) async throws {
+        if chat.isNetChat { return try await sendNetControl(payload, to: chat, undo: undo) }
         if isGroupChat(chat) { return try await sendGroupControl(payload, to: chat) }
         guard let c = store.contact(chat), !c.blocked else { return }
         let id = try seal(payload, to: chat, messageId: nil)
@@ -790,7 +839,7 @@ public actor Messenger: MeshEngineDelegate {
     func refreshWanted() async {
         let linked = await engine.linkedKeys
         // Auch zu Kontakten, von denen eine Datei geladen wird (Media/FileTransfers).
-        await relay.setWanted(store.pendingRecipients(now: Store.now()).union(await fileSources()).subtracting(linked))
+        await relay.setWanted(store.wantedRecipients(now: Store.now()).union(await fileSources()).subtracting(linked))
         await guestsMayChange()
     }
 
@@ -809,8 +858,10 @@ public actor Messenger: MeshEngineDelegate {
     func peerConnected(_ key: String, hello: Hello) async -> Bool {
         noteDeviceHello(key, hello)
         notePeerFeatures(key, hello.features)
+        // Verbunden ist ein Gerät; Name, Info und Bilder gehören seinem Konto (Contacts/Messenger+Presence.swift).
+        if belongsToBlocked(key, hello: hello) { return false }
+        let key = store.accountOf(key)
         guard let c = store.contact(key) else { return true }
-        if c.blocked { return false }
         let name = String(hello.name.prefix(Messenger.maxName))
         var changed = applyHelloProfile(key, hello)
         if !name.isEmpty && name != c.name {
@@ -824,7 +875,8 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     func peersChanged(_ keys: Set<String>) async {
-        presence = presence.filter { keys.contains($0.key) }
+        dropPresence(except: keys)
+        dropNetPresence(linked: keys)
         await files.peersChanged(keys)
         await callsPeersChanged(keys)
         await devicesPeersChanged(keys)
@@ -835,7 +887,7 @@ public actor Messenger: MeshEngineDelegate {
     func envelopeSent(_ id: String) async {
         await noteEnvelopeSent(id)
         // Je Gerät versiegelt: Status gilt dem Konto (Devices/Messenger+DeviceRouting.swift).
-        guard let e = store.envelope(id).map({ accountEnvelope($0) }), let messageId = e.messageId, messageId != receiptTag else { return }
+        guard let e = store.envelope(id).map({ accountEnvelope($0) }), let messageId = e.messageId, messageId != receiptTag, messageId != seenTag else { return }
         if groupEnvelopeStatus(e, .sent) { return }
         store.raiseStatus(chat: e.recipient, ids: [messageId], to: .sent)
         emit(.changed(chat: e.recipient))
@@ -845,7 +897,7 @@ public actor Messenger: MeshEngineDelegate {
         deviceEnvelopeDelivered(raw)
         let e = accountEnvelope(raw)
         noteEnvelopeDelivered(e)
-        if let messageId = e.messageId, messageId != receiptTag, !groupEnvelopeStatus(e, .delivered) {
+        if let messageId = e.messageId, messageId != receiptTag, messageId != seenTag, !groupEnvelopeStatus(e, .delivered) {
             store.raiseStatus(chat: e.recipient, ids: [messageId], to: .delivered)
             emit(.changed(chat: e.recipient))
         }
@@ -865,11 +917,9 @@ public actor Messenger: MeshEngineDelegate {
 
     func peerPresence(_ key: String, _ signal: PresenceSignal) async {
         presence[key] = signal
-        if !signal.active, let ago = signal.lastActiveAgoMs, var c = store.contact(key) {
-            c.lastSeen = max(c.lastSeen, Store.now() - max(0, ago))
-            store.upsert(c)
-        }
-        emit(.changed(chat: key))
+        // Ohne Angabe teilt er „zuletzt online“ nicht (mehr).
+        noteLastSeen(key, at: signal.lastActiveAgoMs.map { Store.now() - max(0, $0) } ?? 0)
+        emit(.changed(chat: store.accountOf(key)))
         emit(.connectivity(await connectionStatus()))
     }
 
@@ -923,13 +973,15 @@ public actor Messenger: MeshEngineDelegate {
         emit(.typing(chat: chat, typing: !left.isEmpty))
     }
 
-    func peerProfile(_ key: String, _ profile: LinkProfile) async {
+    func peerProfile(_ device: String, _ profile: LinkProfile) async {
+        if isOwnDevice(device) { return }
+        let key = store.accountOf(device)
         guard var c = store.contact(key) else { return }
         if !profile.name.isEmpty {
             c.name = String(profile.name.prefix(Messenger.maxName))
             store.upsert(c)
         }
-        _ = applyLinkProfile(key, profile)
+        _ = applyLinkProfile(key, profile, primary: device == key)
         emit(.changed(chat: key))
     }
 
@@ -978,11 +1030,8 @@ public actor Messenger: MeshEngineDelegate {
         case .profile(let p): onProfile(sender, p)
         case .nodes(let n): onNodes(sender, n)
         case .lastSeen(let at):
-            if var c = store.contact(sender), at > c.lastSeen {
-                c.lastSeen = min(at, Store.now())
-                store.upsert(c)
-                emit(.changed(chat: sender))
-            }
+            // 0 = er teilt es nicht mehr.
+            noteLastSeen(sender, at: at)
         case .route(let entries): await onRoute(sender, entries)
         case .delete(let ids):
             store.deleteMessages(chat: sender, ids: ids)
@@ -1004,8 +1053,7 @@ public actor Messenger: MeshEngineDelegate {
             if applyPin(chat: sender, id: messageId, durationMs: durationMs, at: at, by: displayName(sender)) { emit(.changed(chat: sender)) }
         case .addLinkPreview(let id, let link):
             guard link.url.hasPrefix("https://") || link.url.hasPrefix("http://") else { return }
-            store.addLinkPreview(chat: sender, id: id, link: link)
-            emit(.changed(chat: sender))
+            if store.addLinkPreview(chat: sender, id: id, link: link, own: false) { emit(.changed(chat: sender)) }
         case .group(let p): try await onGroupPayload(sender, p, arrival: arrival)
         case .media(let p): try await onMediaPayload(sender, p, arrival: arrival)
         case .status(let p): try await onStatusPayload(sender, p, arrival: arrival)
@@ -1026,7 +1074,7 @@ public actor Messenger: MeshEngineDelegate {
         case .edit(let id, let text, let editedAt, _):
             // Beide Zeitpunkte stammen aus der Uhr des Absenders – das Zeitfenster lässt sich also prüfen. Kommen zwei Bearbeitungen
             // vertauscht an, gilt die neuere. Was noch gar nicht hier ist, hat sich onGroupEdit schon gemerkt.
-            guard let m = store.message(id, chat: sender), !m.outgoing, !m.deleted,
+            guard let m = store.message(id, chat: sender), !m.outgoing, !m.deleted, m.kind == .text, m.poll == nil,
                   Messenger.difference(editedAt, m.sentAt) <= Messenger.editWindowMs + 60_000, editedAt > store.editedAt(id) else { return }
             let body = String(text.prefix(Messenger.maxText))
             guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -1101,6 +1149,7 @@ public actor Messenger: MeshEngineDelegate {
         }
         // Weitergereicht bzw. aus dem Postfach angekommen: dem Absender den Weg melden (mit Quittung, wenn aus dem Postfach).
         if contact.saved && (!arrival.fromSender || arrival.mailbox) { reportRoute(sender, arrival) }
+        if read && !ahead.read { readAlong(sender, id: m.id) }
         if read, let id = try? seal(.readReceipt(ids: [m.id], at: now), to: sender, messageId: receiptTag) {
             await engine.announce([id])
         }
@@ -1116,21 +1165,25 @@ public actor Messenger: MeshEngineDelegate {
         }
         // Hat uns gerade hinzugefügt und steht schon bei uns: jetzt darf er die laufenden Status sehen (Messenger+Status).
         if p.intro && c.saved && !c.blocked { Task { await self.shareActiveStories(with: sender) } }
-        if let nodes = p.nodes { c.nodes = NodeAddress.clean(nodes, allowLocal: configuration.allowLocalNodes) }
-        if let hints = p.mailboxes { c.mailboxes = cleanHints(hints) }
+        if p.nodes != nil || p.mailboxes != nil, store.acceptNodes(of: sender, version: p.version) {
+            if let nodes = p.nodes { c.nodes = NodeAddress.clean(nodes, allowLocal: configuration.allowLocalNodes) }
+            if let hints = p.mailboxes { c.mailboxes = cleanHints(hints) }
+        }
         store.upsert(c)
         if p.intro && !c.saved && (!existed || store.messages(chat: sender, limit: 1).isEmpty) {
             // Kontaktanfrage: Chat mit Hinweis anlegen (mit „Hinzufügen/Blockieren“) – samt Herkunft (Gruppe bzw. Verzeichnis).
             let now = Store.now()
-            store.insert(ChatMessage(id: "intro-\(now)", chat: sender, outgoing: false, kind: .system, text: introSystemText(sender, p), sentAt: now, receivedAt: now,
+            let id = "intro-\(now)", text = introSystemText(sender, p)
+            store.insert(ChatMessage(id: id, chat: sender, outgoing: false, kind: .system, text: text, sentAt: now, receivedAt: now,
                                      status: .delivered, read: false, replyTo: nil, expiresAt: 0, edited: false, deleted: false))
+            if !DeviceBridge.quiet { emit(.incoming(chat: sender, messageId: id, sender: c.displayName, preview: text)) }
         }
         emit(.changed(chat: sender))
         Task { await self.contactsChanged() }
     }
 
     private func onNodes(_ sender: String, _ n: NodesPayload) {
-        guard var c = store.contact(sender) else { return }
+        guard var c = store.contact(sender), store.acceptNodes(of: sender, version: n.version) else { return }
         c.nodes = NodeAddress.clean(n.nodes, allowLocal: configuration.allowLocalNodes)
         if let hints = n.mailboxes { c.mailboxes = cleanHints(hints) }
         store.upsert(c)
@@ -1260,7 +1313,7 @@ public actor Messenger: MeshEngineDelegate {
         let now = Store.now()
         for raw in store.removeExpiredEnvelopes(now: now) {
             let e = accountEnvelope(raw)
-            if let m = e.messageId, m != receiptTag, !groupEnvelopeStatus(e, .failed) { store.raiseStatus(chat: e.recipient, ids: [m], to: .failed) }
+            if let m = e.messageId, m != receiptTag, m != seenTag, !groupEnvelopeStatus(e, .failed) { store.raiseStatus(chat: e.recipient, ids: [m], to: .failed) }
         }
         await groupHousekeeping()
         store.deleteExpiredMessages(now: now)

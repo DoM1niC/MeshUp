@@ -137,6 +137,11 @@ final class StickerTests: XCTestCase {
         installed = await b.stickerPackInstalled(card)
         XCTAssertTrue(installed)
 
+        // Weiterleiten: dieselbe Karte noch einmal, als weitergeleitet.
+        let forwardedValue = try await b.forwardMedia(card, to: a.myKey)
+        let forwarded = try XCTUnwrap(forwardedValue)
+        try await eventually("weitergeleitete Paketkarte bei Alice") { await at(a, b.myKey, forwarded)?.media?.stickerPack?.name == "Party" }
+
         // Großes Paket: passt nicht in den Umschlag → Datei mit Vorschau, lädt von selbst (≤ 5 MB).
         let big = await a.createStickerPack("Rauschen")
         for i in 0..<12 { _ = await a.addMySticker(Self.png(side: 150, seed: UInt8(i), noise: true), emoji: nil, pack: big) }

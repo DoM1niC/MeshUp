@@ -123,9 +123,9 @@ extension AppModel {
 
     /// Hinweis an Stelle der Eingabe im offenen Chat (BottomNotice der App); nil = schreiben erlaubt. Blockierte lassen sich gleich dort
     /// freigeben.
-    func chatNotice(_ chat: String) -> ChatNotice? {
+    func chatNotice(_ chat: String, inThread: Bool = false) -> ChatNotice? {
         if BroadcastRules.isListId(chat) { return nil }
-        if chat.isNetChat { return NetworksModel.shared.chatNotice(chat) }
+        if chat.isNetChat { return NetworksModel.shared.chatNotice(chat, inThread: inThread) }
         guard let g = openGroup(chat) else {
             guard openChat == chat, openContact?.blocked == true else { return nil }
             return ChatNotice(text: String(localized: "Du hast diesen Kontakt blockiert. Tippe zum Freigeben."), symbol: "hand.raised") {
@@ -196,7 +196,12 @@ extension AppModel {
     func setGroupDescription(_ id: String, _ text: String) async { await groupAction { await $0.setGroupDescription(id, text) } }
     func setGroupAnnounce(_ id: String, _ on: Bool) async { await groupAction { await $0.setGroupAnnounce(id, on) } }
     func setGroupPinAdminsOnly(_ id: String, _ on: Bool) async { await groupAction { await $0.setGroupPinAdminsOnly(id, on) } }
-    func addGroupMembers(_ id: String, _ keys: [String]) async { await groupAction { await $0.addGroupMembers(id, keys: keys) } }
+    func addGroupMembers(_ id: String, _ keys: [String]) async { 
+        // In die Ankündigungsgruppe einer Community kommt man nur auf Einladung (CommunityInvites.addOrInvite der App).
+        var invited = false
+        await groupAction { invited = await $0.addOrInvite(id, keys: keys) != nil }
+        if invited { ChatManage.shared.show(keys.count == 1 ? String(localized: "1 Einladung gesendet") : String(localized: "\(keys.count) Einladungen gesendet")) }
+    }
     func removeGroupMember(_ id: String, _ key: String) async { await groupAction { await $0.removeGroupMember(id, key: key) } }
     func banGroupMember(_ id: String, _ key: String) async { await groupAction { await $0.banGroupMember(id, key: key) } }
     func unbanGroupMember(_ id: String, _ key: String) async { await groupAction { await $0.unbanGroupMember(id, key: key) } }

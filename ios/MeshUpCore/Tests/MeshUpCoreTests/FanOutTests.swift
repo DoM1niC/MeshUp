@@ -262,6 +262,9 @@ final class FanOutTests: XCTestCase {
         XCTAssertEqual(FanRules.fingerprint([:]), "")
         XCTAssertFalse(FanRules.wakes(receiptTag))
         XCTAssertTrue(FanRules.wakes(nil))
+        XCTAssertFalse(FanRules.wakes(seenTag))
+        XCTAssertFalse(FanRules.wakes(FeedRules.envelopeTag("p")), "ein Beitrag weckt nicht alle Follower")
+        XCTAssertTrue(FanRules.wakes(FeedRules.noticeTag("p")))
     }
 
     func testHelloDeclaresSharedContent() {

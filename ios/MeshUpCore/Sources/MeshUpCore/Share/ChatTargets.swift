@@ -114,10 +114,7 @@ extension Messenger {
             fetchNetAvatar(ghost.bridge, uri: uri, owners: [peer, chat])
             return
         }
-        let now = Date()
-        if let asked = net.infoAsked[peer], now.timeIntervalSince(asked) < 300 { return }
-        net.infoAsked[peer] = now
-        _ = await netCommand(ghost.bridge, "ghost_info", ["ghostId": ghost.remoteId])
+        await refreshNetGhost(chat: chat)
     }
 
     /// Ziele fürs Teilen und Weiterleiten in Abschnitten ([ChatTargets]); [includeLocked] = gesperrte Chats sind gerade entsperrt.

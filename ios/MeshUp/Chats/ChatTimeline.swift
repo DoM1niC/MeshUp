@@ -243,7 +243,7 @@ struct TimelineRow<RowMenu: View>: View {
         .padding(.top, row.first ? 6 : 1)
         .padding(.bottom, 1)
         .background { if extras.flashed == row.id { MeshTheme.chat.selection.transition(.opacity) } }
-        .swipeToReply(reply: extras.selecting || !can.canReply(m) || model.chatNotice(chat) != nil ? nil : { actions.reply(m) },
+        .swipeToReply(reply: extras.selecting || !can.canReply(m) || model.chatNotice(chat, inThread: thread != nil) != nil ? nil : { actions.reply(m) },
                       edit: !extras.selecting && ChatPreferences.shared.swipeToEdit && can.canEdit(m) ? { actions.edit(m) } : nil)
         // Auswahl mehrerer Nachrichten: Antippen schaltet um (Chats/MessageSelection.swift).
         .messageSelection(m, parts: row.parts, extras: extras)

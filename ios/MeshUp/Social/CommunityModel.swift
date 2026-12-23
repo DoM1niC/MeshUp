@@ -106,6 +106,8 @@ final class CommunityModel {
         var names: [String: String]
         var pending: [CommunityInviteInfo]
         var linkable: [GroupInfo]
+        /// Wen ich aus der Community entfernen darf: als Admin alle außer ihren Admins, als Moderator gewöhnliche Mitglieder.
+        var removable: Set<String> = []
     }
 
     /// Eine verknüpfte Gruppe laut Stand und wie sie hier steht.
@@ -135,7 +137,7 @@ final class CommunityModel {
         return Detail(info: info, isAdmin: isAdmin, isAnnouncementAdmin: isAnnouncementAdmin, isMember: await m.isCommunityMember(id),
                       announcement: announcement, groups: groups, members: members, names: names,
                       pending: isAdmin ? await m.communityInvitesPending(id) : [],
-                      linkable: isAdmin ? await m.linkableGroups(id) : [])
+                      linkable: isAdmin ? await m.linkableGroups(id) : [], removable: await m.removableCommunityMembers(id))
     }
 
     func isMember(_ id: String) async -> Bool { await messenger?.isCommunityMember(id) ?? false }
@@ -283,10 +285,13 @@ final class CommunityModel {
     }
 
     func removeMember(_ id: String, key: String, name: String, alsoGroups: Bool, ban: Bool) async {
-        await messenger?.removeCommunityMember(id, key: key, alsoGroups: alsoGroups, ban: ban)
-        show(String(localized: "\(name) entfernt"))
+        let done = await messenger?.removeCommunityMember(id, key: key, alsoGroups: alsoGroups, ban: ban) == true
+        show(done ? String(localized: "\(name) entfernt") : String(localized: "Hat nicht geklappt"))
         await refresh()
     }
+
+    /// Aus wie vielen Gruppen der Community ich [key] mit entfernen kann.
+    func removableGroups(_ id: String, key: String) async -> Int { await messenger?.removableCommunityGroups(id, key: key).count ?? 0 }
 
     /// Einladung annehmen; false = gilt nicht mehr.
     func accept(_ invite: CommunityInviteInfo) async {

@@ -36,6 +36,27 @@ enum NotificationContent {
         content.userInfo = info
     }
 
+    /// Die Direktantwort ging nicht hinaus: Sie steht als nicht gesendet im Chat – Antippen führt hin. Ohne Namen und Text, sie zeigt
+    /// sich auch auf dem Sperrbildschirm.
+    nonisolated(nonsending) static func replyFailed(chat: String) async {
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "Antwort nicht gesendet")
+        content.body = String(localized: "Tippe, um sie im Chat erneut zu senden")
+        content.sound = .default
+        content.userInfo = [NotificationKeys.chatKey: chat]
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "reply-failed:" + chat, content: content, trigger: nil))
+    }
+
+    /// „Ben hat abgelehnt“ (MeshUpCore LocationDeclinedNotice): leise, ohne Direktantwort.
+    static func fill(_ content: UNMutableNotificationContent, _ notice: LocationDeclinedNotice, title: String, body: String) {
+        content.title = title
+        content.body = body
+        content.threadIdentifier = notice.chat
+        content.categoryIdentifier = ""
+        content.userInfo = notice.userInfo
+        silence(content)
+    }
+
     /// Still: ohne Ton und ohne Banner, nur in die Mitteilungszentrale.
     static func silence(_ content: UNMutableNotificationContent) {
         content.sound = nil
@@ -87,6 +108,20 @@ enum NotificationContent {
                 silence(content)
                 try? await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
             }
+        }
+        // Bearbeitet: still mit dem neuen Text ersetzen (Notifier.onMessagesEdited der App).
+        for (n, s) in zip(delivered, shown) where !s.concealed {
+            guard case .message(let chat, let id?) = s.kind, decided.first(where: { $0.identifier == n.request.identifier })?.action == .keep,
+                  let text = facts.messages[NotificationFacts.key(chat: chat, id: id)]?.update(shown: n.request.content.body),
+                  let content = n.request.content.mutableCopy() as? UNMutableNotificationContent else { continue }
+            content.body = text
+            // Der gezeigte Anhang gehört schon dem System – neu anlegen.
+            content.attachments = []
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("notify", isDirectory: true)
+            if let url = await messenger.notificationImage(chat: chat, messageId: id, directory: directory),
+               let image = try? UNNotificationAttachment(identifier: "image", url: url, options: nil) { content.attachments = [image] }
+            silence(content)
+            try? await center.add(UNNotificationRequest(identifier: n.request.identifier, content: content, trigger: nil))
         }
         return facts.nextChange.map { Date(timeIntervalSince1970: Double($0) / 1000) }
     }

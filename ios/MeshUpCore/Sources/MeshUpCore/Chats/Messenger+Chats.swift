@@ -134,12 +134,13 @@ extension Messenger {
     /// „Als ungelesen markieren“ (Chatliste): die Marke; öffnen bzw. „gelesen“ nimmt sie weg.
     public func markUnread(_ chat: String) {
         store.updateChatFlags(chat) { $0.unreadMark = true }
+        if chat.isNetChat { sendNetUnreadMark(chat, true) }
         emit(.changed(chat: nil))
     }
 
     /// „Als gelesen markieren“ (Chatliste): Marke weg, alles gelesen – auch in Threads.
     public func markChatRead(_ chat: String) async {
-        store.updateChatFlags(chat) { $0.unreadMark = false }
+        clearUnreadMark(chat)
         await markRead(chat: chat)
         await markThreadRead(chat: chat, root: nil)
         emit(.changed(chat: nil))
@@ -149,6 +150,7 @@ extension Messenger {
     public func clearUnreadMark(_ chat: String) {
         guard store.chatFlags()[chat]?.unreadMark == true else { return }
         store.updateChatFlags(chat) { $0.unreadMark = false }
+        if chat.isNetChat { sendNetUnreadMark(chat, false) }
         emit(.changed(chat: nil))
     }
 
@@ -184,7 +186,10 @@ extension Messenger {
         guard !rows.isEmpty else { return }
         emit(.changed(chat: chat))
         syncRead(chat: chat, ids: rows.map(\.id))
-        if chat.isNetChat { return }
+        if chat.isNetChat {
+            for thread in Set(rows.map(\.root)) { await sendNetRead(chat, thread: thread) }
+            return
+        }
         let ids = rows.map(\.id)
         if isGroupChat(chat) { return await sendGroupReadReceipts(chat, ids: ids) }
         guard let c = store.contact(chat), !c.blocked else { return }

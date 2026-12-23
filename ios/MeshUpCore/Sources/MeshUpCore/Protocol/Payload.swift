@@ -634,6 +634,14 @@ public struct LinkPreview: Equatable, Sendable, Codable {
         self.image = image
     }
 
+    /// Steht der Link im Text? Auch ohne „https://“ davor getippt (www.beispiel.de) und mit bzw. ohne Schrägstrich am Ende.
+    public func belongs(to text: String) -> Bool {
+        var bare = url
+        for scheme in ["https://", "http://"] where bare.lowercased().hasPrefix(scheme) { bare = String(bare.dropFirst(scheme.count)) }
+        if bare.hasSuffix("/") { bare.removeLast() }
+        return !bare.isEmpty && text.range(of: bare, options: .caseInsensitive) != nil
+    }
+
     init(_ o: KotlinxObject) throws {
         url = try o.requiredString("url")
         title = try o.string("title")

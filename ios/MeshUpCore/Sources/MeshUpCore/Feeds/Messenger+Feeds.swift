@@ -140,12 +140,17 @@ extension Messenger {
         store.saveFeedPerson(p)
     }
 
+    /// Kleines Bild des Verfassers für Follower, die ihn nicht kennen (FeedRepository.thumbOf der App); nil = keins bzw. zu groß.
+    private func feedThumb(_ key: String) -> Data? {
+        store.avatar(of: key).flatMap { CommunityThumbs.make($0, maxBytes: FeedRules.maxAuthorAvatar) }
+    }
+
     /// Kommentar von [sender] unter einem meiner Beiträge an meine Follower weiterreichen.
     private func relayComment(_ sender: String, _ p: FeedPost) async {
         let targets = feedFollowers().filter { $0 != sender }
         guard !targets.isEmpty else { return }
         var relayed = p
-        relayed.author = FeedAuthor(key: sender, name: feedName(sender), avatar: nil)
+        relayed.author = FeedAuthor(key: sender, name: feedName(sender), avatar: feedThumb(sender))
         // Wie die App je Weckart ein Aufruf (sealToChat): Was an mehrere geht, auch in die Sammel-Ablage.
         let (loud, quiet) = (targets.filter { $0 == p.quote?.author }, targets.filter { $0 != p.quote?.author })
         var ids = [String]()
@@ -283,6 +288,7 @@ extension Messenger {
         for row in store.latestFeedPosts(author: myKey, limit: FeedRules.catchUp).reversed() {
             var p = row.post
             p.mentions = []
+            if row.pollClosedAt > 0 { p.poll?.closedAt = row.pollClosedAt }
             if let id = try? seal(.feed(.post(p)), to: key, messageId: FeedRules.envelopeTag(row.id)) { ids.append(id) }
         }
         await announceFeed(ids)
@@ -573,7 +579,7 @@ extension Messenger {
             poll.closedAt = row.pollClosedAt
             original.poll = poll
         }
-        original.avatar = nil
+        original.avatar = feedThumb(original.author)
         let id = UUID().uuidString.lowercased()
         let now = Store.now()
         var post = FeedPost(id: id, sentAt: now, text: FeedRules.cleanText(comment))

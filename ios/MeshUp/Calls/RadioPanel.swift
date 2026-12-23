@@ -191,7 +191,7 @@ struct RadioPanel: View {
         }
     }
 
-    private var reachable: Int { audience.intersection(model.status.linked).count }
+    private var reachable: Int { audience.intersection(model.status.accounts).count }
 
     private func panel(_ s: RadioChatState) -> some View {
         let busy = s.speaker != nil && !s.talking

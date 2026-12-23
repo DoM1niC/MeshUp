@@ -101,6 +101,16 @@ final class OwnSyncMessengerTests: XCTestCase {
         XCTAssertTrue(main.core.store.ownPending("in-2").isEmpty)
     }
 
+    func testReadAlongIsReadOnTheTabletToo() async throws {
+        await main.core.setOpenChat(anna.key)
+        _ = try ownToTablet()
+        try await incoming("eins", id: "mit-1")
+        try await incoming("zwei", id: "mit-2")
+        await main.core.flushLiveReads()
+        let receipts = try ownToTablet().compactMap { p -> [String]? in if case .readReceipt(let ids, _) = p.inner { return ids } else { return nil } }
+        XCTAssertEqual(receipts, [["mit-1", "mit-2"]])
+    }
+
     func testDeletedForMeOnTabletIsGoneAndStaysGone() async throws {
         try await incoming("weg", id: "in-3")
         try await fromTablet(try own(nil, .device(.deleteMe(ids: ["in-3", "in-4"]))))

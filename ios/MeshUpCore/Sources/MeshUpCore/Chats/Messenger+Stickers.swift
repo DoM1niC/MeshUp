@@ -407,3 +407,23 @@ extension Messenger {
         return StickerData(id: Crypto.sha256(data).hex, mime: "image/png", data: data, emoji: d.emoji)
     }
 }
+
+extension Messenger {
+    /// Geteiltes Sticker-Paket weiterleiten (ChatRepository.forwardOne der App); nil = seine Datei ist (noch) nicht hier.
+    func forwardStickerPack(_ pack: MessageMedia.StickerPack, of message: ChatMessage, to target: String) async throws -> String? {
+        guard let data = store.attachment(chat: message.chat, id: message.id, kind: "pack") else { return nil }
+        var share = StickerPackShare(data: data)
+        if let fileId = pack.fileId {
+            guard let offer = await files.offer(fileId: fileId) else { return nil }
+            share.file = offer
+        }
+        var media = MessageMedia()
+        media.stickerPack = pack
+        let text = StickerRules.fallback(pack.name, count: pack.count), final = share
+        return try await sendMediaMessage(to: target, text: message.text, media: media, attachments: [.init(kind: "pack", data: data)]) { p in
+            p.forwarded = true
+            p.text = text
+            p.stickerPack = final
+        }
+    }
+}

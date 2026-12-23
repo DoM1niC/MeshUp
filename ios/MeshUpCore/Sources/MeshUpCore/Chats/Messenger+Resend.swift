@@ -220,7 +220,24 @@ extension Messenger {
     }
 }
 
+extension Messenger {
+    /// Gelöscht, bevor sie ankam: Die wartenden Umschläge der Nachrichten [ids] gehen gar nicht erst hinaus (ChatRepository.deleteForMe,
+    /// applyDeletedForEveryone) – sonst bekäme, wer offline war, sie noch.
+    func withdrawEnvelopes(_ ids: [String], chat: String) {
+        for id in ids {
+            store.deleteOwnEnvelopes(messageTag: isGroupChat(chat) ? Messenger.groupEnvelopeTag(chat: chat, messageId: id) : id)
+            store.deleteOwnRelays(messageId: id)
+        }
+    }
+}
+
 extension Store {
+    /// Weitergaben des Hauptgeräts für diese Nachricht (Devices/Store+OwnSync.swift).
+    func deleteOwnRelays(messageId: String) {
+        try? db.execute("DELETE FROM envelopes WHERE id IN (SELECT envelope_id FROM own_relays WHERE message_id = ?)", [.text(messageId)])
+        try? db.execute("DELETE FROM own_relays WHERE message_id = ?", [.text(messageId)])
+    }
+
     /// Eigene Umschläge einer Nachricht ([messageTag]: ID bzw. Kennung der Gruppennachricht) – vor dem erneuten Senden, damit
     /// nichts Altes doppelt hinausgeht.
     func deleteOwnEnvelopes(messageTag: String) {

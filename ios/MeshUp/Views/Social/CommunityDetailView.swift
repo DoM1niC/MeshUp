@@ -398,10 +398,11 @@ struct CommunityMembersView: View {
                                     } label: {
                                         Label(m.admin ? "Als Admin entfernen" : "Zum Admin machen", systemImage: "star")
                                     }
+                                }
+                                if d.removable.contains(m.key) {
                                     Button(role: .destructive) { removeTarget = m } label: {
                                         Label("Aus Community entfernen", systemImage: "person.badge.minus")
                                     }
-                                    .disabled(m.admin)
                                 }
                             }
                     }
@@ -447,9 +448,9 @@ struct CommunityMembersView: View {
                 Button(t.member.admin ? "Als Admin entfernen" : "Zum Admin machen") {
                     Task { await model.setAdmin(id, key: t.member.key, name: t.name, on: !t.member.admin) }
                 }
-                if !t.member.admin {
-                    Button("Aus Community entfernen", role: .destructive) { removeTarget = t.member }
-                }
+            }
+            if detail?.removable.contains(t.member.key) == true {
+                Button("Aus Community entfernen", role: .destructive) { removeTarget = t.member }
             }
         }
         .sheet(item: $removeTarget) { m in
@@ -478,9 +479,9 @@ struct CommunityRemoveMemberView: View {
     let name: String
     @State private var alsoGroups = true
     @State private var ban = false
+    @State private var groups = 0
 
     var body: some View {
-        let groups = detail.groups.filter { $0.joined }.count
         NavigationStack {
             Form {
                 Section {
@@ -510,6 +511,7 @@ struct CommunityRemoveMemberView: View {
             }
         }
         .presentationDetents([.medium])
+        .task { groups = await CommunityModel.shared.removableGroups(detail.info.id, key: member.key) }
     }
 }
 

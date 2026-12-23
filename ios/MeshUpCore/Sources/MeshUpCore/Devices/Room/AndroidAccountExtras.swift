@@ -351,7 +351,7 @@ extension Messenger {
     /// heißen auf beiden Seiten gleich.
     private func androidEnvelopeMessage(_ source: AndroidPairSource, _ id: String?, chats: [String: AndroidChat]) -> String? {
         guard let id else { return nil }
-        if id == receiptTag || id.hasPrefix("story:") || id.hasPrefix("feed:") { return id }
+        if id == receiptTag || id == seenTag || id.hasPrefix("story:") || id.hasPrefix("feed:") || id.hasPrefix("feednote:") { return id }
         guard let c = source.rows("SELECT conversationId FROM messages WHERE id = ?", [.text(id)]).first?.text("conversationId"), let chat = chats[c],
               store.message(id, chat: chat.id) != nil else { return nil }
         return chat.kind == .group ? Messenger.groupEnvelopeTag(chat: chat.id, messageId: id) : id

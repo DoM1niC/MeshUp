@@ -70,7 +70,7 @@ extension Store {
     func pendingContent(now: Int64) -> [String: Int64] {
         let rows = (try? db.query("""
             SELECT recipient, MAX(CASE WHEN message_id IS NULL OR message_id = ? OR mailbox = ? THEN 0 ELSE stored_at END) AS latest
-            FROM envelopes WHERE expires_at > ? AND \(Store.notStory) GROUP BY recipient
+            FROM envelopes WHERE expires_at > ? AND \(Store.urgent) GROUP BY recipient
             """, [.text(receiptTag), .int(Int64(MailboxState.deposited)), .int(now)])) ?? []
         var out = [String: Int64]()
         for r in rows {

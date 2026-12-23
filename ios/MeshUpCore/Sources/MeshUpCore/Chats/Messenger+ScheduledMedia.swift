@@ -173,7 +173,7 @@ extension Messenger {
             guard store.claimScheduled(s.id) else { return nil }
             emit(.changed(chat: s.chat))
             let draft = OutgoingMessage.typed(s.text, mentions: s.mentions, replyTo: s.replyTo, thread: s.thread)
-            return try? await send(draft, to: s.chat)
+            return await sendOrKeep(draft, to: s.chat)
         }
         let key = sendingKey(s.id)
         guard Messenger.sendingScheduled.withLock({ $0.insert(key).inserted }) else { return nil }
@@ -208,6 +208,40 @@ extension Messenger {
         }
         emit(.changed(chat: row.chat))
         return first
+    }
+
+    /// Senden ohne jemanden davor (geplant, Antwort aus der Benachrichtigung): Geht es nicht – kein Schreibrecht mehr, Gruppe
+    /// verlassen, Bridge entkoppelt –, bleibt der Text als nicht gesendete Nachricht im Chat, mit „Erneut senden“
+    /// (ChatRepository.addFailedText der App). Liefert die ID der gesendeten Nachricht.
+    @discardableResult
+    public func sendOrKeep(_ draft: OutgoingMessage, to chat: String) async -> String? {
+        let before = Set(store.messages(chat: chat, limit: 20).map(\.id))
+        do {
+            return try await send(draft, to: chat)
+        } catch {
+            log.warning("Ohne Aufsicht gesendet und gescheitert: \(error.localizedDescription, privacy: .public)")
+            // Steht sie schon im Chat (gescheitert ist erst das Versiegeln), nur den Stand setzen – nicht doppelt ablegen.
+            if let m = store.messages(chat: chat, limit: 20).last(where: { $0.outgoing && !before.contains($0.id) && $0.text == draft.text }) {
+                store.raiseStatus(chat: chat, ids: [m.id], to: .failed)
+                emit(.changed(chat: chat))
+            } else {
+                keepFailed(draft, in: chat)
+            }
+            return nil
+        }
+    }
+
+    private func keepFailed(_ draft: OutgoingMessage, in chat: String) {
+        let text = String(draft.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Messenger.maxText))
+        guard !text.isEmpty else { return }
+        let now = Store.now()
+        let id = UUID().uuidString.lowercased()
+        let ttl = store.chatSettings(chat).disappearingMs
+        store.insert(ChatMessage(id: id, chat: chat, outgoing: true, kind: .text, text: text, sentAt: now, receivedAt: now, status: .failed, read: true,
+                                 replyTo: draft.replyTo ?? draft.thread, expiresAt: ttl > 0 ? now + ttl : 0, edited: false, deleted: false))
+        if draft.thread != nil { store.setExtras(chat: chat, id: id, poll: nil, link: draft.link, thread: draft.thread, forwarded: false) }
+        if !draft.mentions.isEmpty { store.setMentions(chat: chat, id: id, draft.mentions) }
+        emit(.changed(chat: chat))
     }
 
     /// Ein Teil wie beim sofortigen Senden; fehlt seine Kopie (etwa nach dem Wiederherstellen einer Sicherung), geht er nicht.

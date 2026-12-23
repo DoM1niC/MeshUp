@@ -47,15 +47,17 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             NotificationContent.silence(content)
             return handler(content)
         }
+        // Leises („… hat abgelehnt“) ersetzt den Weckruf nur, wenn sonst nichts da ist.
+        let found = found.filter { !$0.quiet } + found.filter(\.quiet)
         guard let first = found.first else { return handler(content) }
-        NotificationFetch.fill(content, with: first)
         content.sound = NotificationSounds.sound(first.tone)
+        NotificationFetch.fill(content, with: first)
         for more in found.dropFirst() {
             let extra = UNMutableNotificationContent()
             extra.sound = NotificationSounds.sound(more.tone)
             NotificationFetch.fill(extra, with: more)
             let identifier = SocialNotice(messageId: more.messageId)?.notificationId ?? ReactionNotice(chat: more.chat, eventId: more.messageId)?.notificationId
-                ?? "\(more.chat)-\(more.messageId)"
+                ?? LocationDeclinedNotice(chat: more.chat, eventId: more.messageId)?.notificationId ?? "\(more.chat)-\(more.messageId)"
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier,
                                                                          content: CommunicationNotifications.decorate(extra, more.person), trigger: nil))
         }
@@ -78,6 +80,7 @@ enum NotificationFetch {
         var locked = false
         /// Ton nach Art (MeshUp/Notifications/NotificationSounds.swift); nil = der von iOS.
         var tone: ToneCategory?
+        var quiet: Bool { LocationDeclinedNotice(chat: chat, eventId: messageId) != nil }
     }
 
     static func run(timeout: TimeInterval) async -> [Item] {
@@ -97,7 +100,7 @@ enum NotificationFetch {
                 if case .incoming(let chat, let messageId, let sender, let preview) = event {
                     // Hinweise aus Feed und Communitys kommen ohne Person (kein Gespräch), Reaktionen mit dem Reagierenden.
                     let reaction = ReactionNotice(chat: chat, eventId: messageId)
-                    let person = SocialNotice(messageId: messageId) != nil ? nil
+                    let person = SocialNotice(messageId: messageId) != nil || LocationDeclinedNotice(chat: chat, eventId: messageId) != nil ? nil
                         : reaction.map { ReactionNotifications.sender($0, title: sender, body: preview, store: messenger.store, myKey: messenger.myKey) }
                         ?? CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: messenger.store, myKey: messenger.myKey)
                     let tone = NotificationTones.category(chat: chat, eventId: messageId, group: NotificationSounds.isGroup(chat, store: messenger.store))
@@ -117,7 +120,7 @@ enum NotificationFetch {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("notify", isDirectory: true)
         for var item in await collector.value {
             // Reaktionen: ohne Inhalt gar nicht (ReactionNotifications), sonst ohne Bild und nicht in die Widgets.
-            if ReactionNotice(chat: item.chat, eventId: item.messageId) != nil {
+            if ReactionNotice(chat: item.chat, eventId: item.messageId) != nil || item.quiet {
                 if !hidden && !locked.contains(item.chat) { items.append(item) }
                 continue
             }
@@ -135,7 +138,7 @@ enum NotificationFetch {
         // Was inzwischen erledigt ist (gelesen, Status abgelaufen …), weg – die App läuft ja nicht (Notifications/NotificationContent.swift).
         await NotificationContent.review(messenger)
         // Widgets nachziehen, solange die App schläft (Intents/WidgetNudge.swift).
-        await WidgetNudge.apply(items.filter { ReactionNotice(chat: $0.chat, eventId: $0.messageId) == nil }.map { .init(chat: $0.chat, title: $0.sender, preview: $0.preview) },
+        await WidgetNudge.apply(items.filter { !$0.quiet && ReactionNotice(chat: $0.chat, eventId: $0.messageId) == nil }.map { .init(chat: $0.chat, title: $0.sender, preview: $0.preview) },
                                 messenger: messenger)
         return items
     }
@@ -164,6 +167,9 @@ enum NotificationFetch {
             content.categoryIdentifier = ""
             content.userInfo = reaction.userInfo
             return
+        }
+        if let notice = LocationDeclinedNotice(chat: item.chat, eventId: item.messageId) {
+            return NotificationContent.fill(content, notice, title: item.sender, body: item.preview)
         }
         if item.messageId.hasPrefix(storyPrefix) {
             content.title = String(localized: "\(item.sender) hat dich in einem Status erwähnt")

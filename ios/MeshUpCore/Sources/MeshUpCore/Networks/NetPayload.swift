@@ -925,6 +925,11 @@ public struct NetNotice: Equatable, Sendable {
     public var kind: String
     public var text: String
 
+    public init(kind: String, text: String) {
+        self.kind = kind
+        self.text = text
+    }
+
     init(_ o: KotlinxObject) throws {
         kind = try o.requiredString("kind")
         text = try o.requiredString("text")

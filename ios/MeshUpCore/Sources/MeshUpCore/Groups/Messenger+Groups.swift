@@ -17,8 +17,8 @@ extension Messenger {
     static let groupImageMax = 56 * 1024 * 2
     static let groupBannerMax = 120 * 1024 * 2
     /// Nach einer Moderations-Aktion zieht ein Admin den Stand frühestens so spät nach (zufällig gestreut, wie die App).
-    static let moderationRepublishMinMs: UInt64 = 30_000
-    static let moderationRepublishSpreadMs: UInt64 = 90_000
+    static let moderationRepublishMinMs: UInt64 = 3_000
+    static let moderationRepublishSpreadMs: UInt64 = 12_000
     /// Höchstens so viele Admins fragt ein von einem Moderator Aufgenommener nach.
     static let maxAdmissionAsks = 5
     /// Höchstens eine Absage je Person und Stunde.
@@ -252,6 +252,8 @@ extension Messenger {
         let viaLink = placeholder && existing?.peerKey == sender
         if existing != nil && !placeholder && !rejoin { return }
         if !viaLink && placeholder { return }
+        // „Wer darf mich hinzufügen: Meine Kontakte“ gilt auch für Moderatoren; wer über einen Link beitritt, will es selbst.
+        if !viaLink && me == myKey && !mayAddToGroup(sender) { return }
         guard case .valid(let adminBy, _) = GroupAuth.verify(base, chain: true, isRevokedDevice: revokedDevice) else {
             log.warning("Aufnahme in \(String(m.groupId.prefix(8)), privacy: .public): beigelegter Stand ungültig")
             return
@@ -780,6 +782,7 @@ extension Messenger {
             let body = m.poll != nil ? "📊 " + shown : (edited == nil ? mediaPreview : nil) ?? (m.image != nil ? "📷 " + shown : voice ?? shown)
             emit(.incoming(chat: groupId, messageId: message.id, sender: g.name, preview: "\(Messenger.plainLabel(name)): \(ThreadRules.preview(body, thread: thread))"))
         }
+        if read && !ahead.read { readAlong(groupId, id: message.id) }
         if read { await sendGroupReadReceipts(groupId, ids: [message.id]) }
         return notifies
     }

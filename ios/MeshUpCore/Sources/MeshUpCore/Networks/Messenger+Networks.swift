@@ -5,12 +5,20 @@ import UniformTypeIdentifiers
 /// Laufzeitstand der verbundenen Netze (nur im Speicher): wartende Befehle, laufende Anmeldungen, Abgleich, Online-Status.
 final class NetRuntime {
     var waiting = [String: CheckedContinuation<NetResult?, Never>]()
+    /// Verschickte Befehle, auf die noch niemand wartet – und Antworten, die in dieser Lücke schon kamen.
+    var sending = Set<String>()
+    var early = [String: NetResult]()
     var logins = [String: NetLoginView]()
     var sync = [String: NetSync]()
     var presence = [String: NetPresence]()
     var fetchingAvatars = Set<String>()
+    var avatarBackoff = NetAvatarBackoff()
     /// Eigene Bearbeitungen, Reaktionen, Löschungen und Stimmen, bis die Bridge sie bestätigt (txn → Art und Chat).
-    var pendingOps = [String: (kind: String, chat: String)]()
+    var pendingOps = [String: (kind: String, chat: String, undo: NetOpUndo?)]()
+    /// Änderungen an eigenen Nachrichten, die die Bridge noch nicht bestätigt hat (Nachrichten-ID → Inhalte): gehen danach hinaus.
+    var deferred = [String: [(payload: Payload, undo: NetOpUndo?)]]()
+    /// Einstellungen von Chats, die das Netz ablehnte – bis die Oberfläche sie zeigt.
+    var chatProblems = [NetChatProblem]()
     var watchTask: Task<Void, Never>?
     var watched: String?
     /// Medien, die die Bridge nicht holen konnte (Datei-ID → Fehler; NetResult „file:<id>“).
@@ -85,6 +93,8 @@ extension Messenger {
     static let netPairTtlMs: Int64 = 15 * 60_000
     static let netLoginTtlMs: Int64 = 10 * 60_000
     static let netCommandTimeout: TimeInterval = 30
+    /// Beitreten und Blockieren: Das Netz selbst antwortet oft erst spät (JOIN_INVITE_TIMEOUT_MS der App).
+    static let netSlowTimeout: TimeInterval = 70
     static let netMaxBackfill = 2000
     static let netMaxMembers = 1024
     static let netTypingMs: Int64 = 6_000
@@ -257,7 +267,11 @@ extension Messenger {
     func netCommand(_ bridge: String, _ cmd: String, _ args: [String: Any]? = nil, timeout: TimeInterval = Messenger.netCommandTimeout) async -> NetResult? {
         let id = "\(cmd):\(UUID().uuidString.lowercased())"
         let json = args.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }.flatMap { String(data: $0, encoding: .utf8) }
-        guard await sendToBridge(bridge, .command(id: id, cmd: cmd, args: json)) else { return nil }
+        net.sending.insert(id)
+        let sent = await sendToBridge(bridge, .command(id: id, cmd: cmd, args: json))
+        net.sending.remove(id)
+        if let result = net.early.removeValue(forKey: id) { return result }
+        guard sent else { return nil }
         let wait = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
             await self?.resolveNetCommand(id, nil)
@@ -269,7 +283,11 @@ extension Messenger {
     }
 
     private func resolveNetCommand(_ id: String, _ result: NetResult?) {
-        net.waiting.removeValue(forKey: id)?.resume(returning: result)
+        if let waiting = net.waiting.removeValue(forKey: id) {
+            waiting.resume(returning: result)
+        } else if let result, net.sending.contains(id) {
+            net.early[id] = result
+        }
     }
 
     static func netData(_ r: NetResult?) -> [String: Any]? {
@@ -283,7 +301,7 @@ extension Messenger {
         }
         var args: [String: Any] = ["chatId": c.remoteId, "block": blocked]
         if blocked && reportSpam { args["reportSpam"] = true }
-        let r = await netCommand(b.key, "block", args)
+        let r = await netCommand(b.key, "block", args, timeout: Messenger.netSlowTimeout)
         guard let r else { return NetError(code: "timeout") }
         guard r.ok else { return r.error ?? NetError(code: "unknown") }
         if var now = store.netChat(chat) {
@@ -301,11 +319,29 @@ extension Messenger {
         var args: [String: Any] = ["chatId": c.remoteId, "jid": invite.jid, "code": invite.code]
         if invite.expiresAt > 0 { args["expiresAt"] = invite.expiresAt }
         if let inviter = invite.inviter { args["inviter"] = inviter }
-        guard let r = await netCommand(b.key, "join_invite", args) else { return .failed(NetError(code: "timeout")) }
+        return await joinNet(c, args, name: invite.name, parent: invite.parent)
+    }
+
+    /// Über einen Einladungslink im Text beitreten ([NetGroupInvites.link]).
+    public func joinNetInvite(chat: String, link: String) async -> NetJoinResult {
+        guard let c = store.netChat(chat), let b = store.netBridge(c.bridge), b.has("groupinvite.v1") else { return .failed(NetError(code: "unsupported")) }
+        return await joinNet(c, ["chatId": c.remoteId, "link": link], name: nil, parent: false)
+    }
+
+    private func joinNet(_ c: NetChatInfo, _ args: [String: Any], name: String?, parent: Bool) async -> NetJoinResult {
+        guard let r = await netCommand(c.bridge, "join_invite", args, timeout: Messenger.netSlowTimeout) else { return .failed(NetError(code: "timeout")) }
         guard r.ok else { return .failed(r.error) }
         let data = Messenger.netData(r)
         if data?["pending"] as? Bool == true { return .pending }
-        return .joined(chat: (data?["chatId"] as? String).map { NetIds.chat(b.key, $0) })
+        guard let remote = data?["chatId"] as? String else { return .joined(chat: nil) }
+        let id = NetIds.chat(c.bridge, remote)
+        // Bis die Bridge ihren Stand schickt, steht der Chat schon mit dem Namen aus der Einladung da.
+        if store.netChat(id) == nil {
+            store.upsertNetChat(NetChatInfo(id: id, bridge: c.bridge, remoteId: remote, network: c.network, kind: parent ? NetCommunityRules.kindSpace : "group",
+                                            login: c.login, title: name.map { String($0.prefix(Messenger.maxName)) } ?? c.network, createdAt: Store.now()))
+            emit(.changed(chat: id))
+        }
+        return .joined(chat: id)
     }
 
     /// Älteren Verlauf eines Chats bei der Bridge anfordern.
@@ -397,7 +433,7 @@ extension Messenger {
     }
 
     private func onNetResult(_ b: NetBridge, _ r: NetResult) {
-        if net.waiting[r.id] != nil {
+        if net.waiting[r.id] != nil || net.sending.contains(r.id) {
             resolveNetCommand(r.id, r)
             return
         }
@@ -477,7 +513,9 @@ extension Messenger {
         info.readOnly = c.readOnly
         info.sendRole = c.sendRole
         info.memberCount = max(0, c.memberCount)
-        info.threadReplies = c.threadReplies
+        info.threadReplies = c.readOnly == true && c.threadReplies
+        info.netArchived = c.userLocal?.archived ?? false
+        info.netFavorite = c.userLocal?.favorite ?? existing?.netFavorite
         info.members = c.members.filter { $0.membership == "join" }.prefix(Messenger.netMaxMembers).map { m in
             let key = NetIds.isOwner(m.id, owner: owner) ? myKey : NetIds.ghost(b.key, c.network, m.id)
             if key != myKey, NetIds.ghostIdOf(key) != m.id { net.memberGhosts[key] = m.id }
@@ -498,18 +536,18 @@ extension Messenger {
         let local = c.userLocal
         let muteUntil: Int64 = local.map { $0.mutedUntil == -1 ? Int64.max / 2 : ($0.mutedUntil > now ? $0.mutedUntil : 0) } ?? 0
         let current = store.chatSettings(id)
-        if current.mutedUntil != muteUntil || current.pinned != (local?.pinned ?? false) || current.archived != (local?.archived ?? false)
-            || current.disappearingMs != max(0, c.disappearingMs) {
+        // Archiviert ist getrennt: Was am Handy im Archiv liegt, verschwindet hier nicht aus der Liste.
+        if current.mutedUntil != muteUntil || current.pinned != (local?.pinned ?? false) || current.disappearingMs != max(0, c.disappearingMs) {
             store.updateChatSettings(id) {
                 $0.mutedUntil = muteUntil
                 $0.pinned = local?.pinned ?? false
-                $0.archived = local?.archived ?? false
                 $0.disappearingMs = max(0, c.disappearingMs)
             }
         }
+        if !info.hidden { applyNetFlags(id, local, lastFavorite: existing?.netFavorite ?? false) }
         // Gelesen bis … (auf einem anderen Gerät bzw. im Netz).
         if let upTo = local?.readUpTo, let mid = store.netMessageId(chat: id, eventOrTxn: upTo), let m = store.message(mid, chat: id) {
-            store.markNetRead(chat: id, upTo: m.receivedAt)
+            store.markNetRead(chat: id, upTo: m)
         }
         if info != existing { emit(.changed(chat: id)) }
         // Bild: Gruppen haben ihr eigenes, Einzelchats zeigen das des Gegenübers (kommt mit dessen NetGhost).
@@ -609,7 +647,9 @@ extension Messenger {
             return
         }
         guard let innerData = e.inner else {
-            if let notice = e.notice {
+            if e.notice?.kind == "view_once_unavailable" {
+                onNetViewOnceElsewhere(b, chat, e, sender: sender, quiet: quiet, backfill: backfill)
+            } else if let notice = e.notice {
                 insertNetNotice(chat.id, id: e.eventId, at: e.at, text: "notice|\(notice.kind)|\(notice.text)")
             }
             return
@@ -618,16 +658,11 @@ extension Messenger {
         switch inner {
         case .message(let m):
             try await onNetMessage(b, chat, e, m, innerData: innerData, sender: sender, quiet: quiet, backfill: backfill)
-        case .edit(let id, let text, _, let mentions):
+        case .edit(let id, let text, let editedAt, let mentions):
             guard let mid = store.netMessageId(chat: chat.id, eventOrTxn: id), let m = store.message(mid, chat: chat.id), !m.deleted else { return }
-            let body = String(text.prefix(Messenger.maxText))
-            // Eigene Emoji des Netzes ersetzt die Bearbeitung (Chats/CustomEmojis.swift).
-            if m.outgoing { if sender == myKey { store.editOwn(chat: chat.id, id: mid, text: body); applyNetEditEmojis(chat: chat.id, m, inner: innerData, text: body) } }
-            else if (m.sender ?? peerOf(chat)) == sender { store.editMessage(chat: chat.id, id: mid, text: body); applyNetEditEmojis(chat: chat.id, m, inner: innerData, text: body) }
-            if !chat.isDirect, m.outgoing ? sender == myKey : m.sender == sender {
-                store.setMentions(chat: chat.id, id: mid, Mention.clean(mentionsFromNet(mentions, bridge: b, network: chat.network), text: body))
-            }
-            emit(.changed(chat: chat.id))
+            // Nur der Absender bearbeitet (die Bridge prüft das im Netz; hier gegen Verwechslungen).
+            guard m.outgoing ? sender == myKey : (m.sender ?? peerOf(chat)) == sender else { return }
+            await applyNetEdit(b, chat, m, text: String(text.prefix(Messenger.maxText)), editedAt: editedAt > 0 ? editedAt : e.at, mentions: mentions, inner: innerData)
         case .delete(let ids):
             let local = ids.prefix(100).compactMap { store.netMessageId(chat: chat.id, eventOrTxn: $0) }
             store.deleteOwn(chat: chat.id, ids: local)
@@ -671,6 +706,7 @@ extension Messenger {
             store.setNetRef(ref)
             store.raiseStatus(chat: chat.id, ids: [ref.id], to: .sent)
             emit(.changed(chat: chat.id))
+            sendDeferredNetControls(ref.id, chat: chat.id)
             return
         }
         if store.netMessageId(chat: chat.id, eventOrTxn: e.eventId) != nil { return }
@@ -705,11 +741,14 @@ extension Messenger {
             return ThreadRules.normalize(local, known: store.message(local, chat: chat.id))
         }
         let read = outgoing || backfill || (reads(chat.id) && thread == nil)
+        // Selbstlöschend ab ihrer eigenen Zeit: Nachgeladener Verlauf lebt nicht noch einmal die volle Dauer, schon Abgelaufenes kommt nicht.
+        let expiresAt = Messenger.expiry(from: at, after: m.expiresInMs)
+        if expiresAt > 0 && expiresAt <= now { return }
         let quoted = m.replyTo.flatMap { store.netMessageId(chat: chat.id, eventOrTxn: $0) ?? $0 }
         let reply = ThreadRules.fallback(m.replyFallback, replyTo: quoted, thread: thread) ? thread : quoted
         var message = ChatMessage(id: e.eventId, chat: chat.id, outgoing: outgoing, kind: .text, text: String(text.prefix(Messenger.maxText)), sentAt: e.at,
                                   receivedAt: incoming.receivedAt ?? at, status: outgoing ? .sent : .delivered, read: read, replyTo: reply,
-                                  expiresAt: Messenger.expiry(from: now, after: m.expiresInMs), edited: false, deleted: false)
+                                  expiresAt: expiresAt, edited: false, deleted: false)
         message.sender = outgoing || chat.isDirect ? nil : sender
         guard try store.insertNew(message) else { return }
         store.setNetRef(NetMessageRef(chat: chat.id, id: e.eventId, eventId: e.eventId, txn: e.txn))
@@ -732,6 +771,7 @@ extension Messenger {
             applyNetCustomEmojis(chat: chat.id, id: e.eventId, m.emojis, text: message.text)
         }
         emit(.changed(chat: chat.id))
+        if read && !outgoing && !backfill { readAlong(chat.id, id: e.eventId) }
         guard !read, !quiet, mayNotify(chat.id, message: e.eventId) else { return }
         let body = ThreadRules.preview(m.poll != nil ? "📊 " + text : (incoming.preview ?? text), thread: thread)
         let preview = chat.isDirect ? body : "\(Messenger.plainLabel(netNames(chat.id)[sender] ?? store.netGhost(sender)?.name ?? "?")): \(body)"
@@ -758,7 +798,7 @@ extension Messenger {
               let m = store.message(mid, chat: chatId) else { return }
         if r.played || r.opened, !r.delivered { return onNetOpened(b, chat, r, m) }
         if NetIds.isOwner(r.reader, owner: b.owner) || r.reader == "self" {
-            store.markNetRead(chat: chatId, upTo: m.receivedAt)
+            store.markNetRead(chat: chatId, upTo: m)
         } else if r.delivered {
             store.raiseStatus(chat: chatId, ids: [mid], to: .delivered)
             recordNetReceipt(b, chat, r, upTo: m, delivered: true)
@@ -789,8 +829,10 @@ extension Messenger {
                 store.setNetRef(ref)
                 store.raiseStatus(chat: ref.chat, ids: [ref.id], to: a.deliveredTo.isEmpty ? .sent : .delivered)
                 confirmNetAck(b, chat: ref.chat, id: ref.id, a)
+                sendDeferredNetControls(ref.id, chat: ref.chat)
             } else {
                 ref.error = a.error?.code ?? "unknown"
+                net.deferred[ref.id] = nil
                 store.setNetRef(ref)
                 store.raiseStatus(chat: ref.chat, ids: [ref.id], to: .failed)
                 log.warning("Sendung von der Bridge abgelehnt: \(a.error?.code ?? "?", privacy: .public)")
@@ -804,6 +846,7 @@ extension Messenger {
     /// Eigene Bearbeitung, Reaktion, Löschung bzw. Stimme abgelehnt: als Hinweis im Chat sagen, woran es lag.
     private func finishNetOp(_ txn: String, ok: Bool, error: NetError?) {
         guard let op = net.pendingOps.removeValue(forKey: txn), !ok else { return }
+        if let undo = op.undo { revertNetOp(op.kind, chat: op.chat, undo) }
         insertNetNotice(op.chat, id: "op-\(txn)", at: Store.now(), text: "op-failed|\(op.kind)|\(error?.code ?? "unknown")")
     }
 
@@ -827,6 +870,7 @@ extension Messenger {
             let local = String(NetIds.localpart(p.ghostId, "@").prefix { $0 != "_" })
             let id = NetIds.ghost(b.key, NetIds.cleanNetwork(local) == local ? local : network, p.ghostId)
             net.presence[id] = p
+            noteNetLastSeen(id, p)
             emit(.changed(chat: store.netChats(bridge: b.key).first { $0.peer == id }?.id))
         default:
             break
@@ -842,6 +886,7 @@ extension Messenger {
         net.watched = nil
         if let previous, let c = store.netChat(previous) {
             _ = await engine.sendFrame(to: c.bridge, NetFrame.watch, NetWatch(chatId: c.remoteId, watching: false).encode())
+            leaveNetPresence(c)
         }
         guard let chat, let c = store.netChat(chat), let b = store.netBridge(c.bridge), b.has("presence.v1"), netPresenceAllowed else { return }
         net.watched = chat
@@ -867,8 +912,10 @@ extension Messenger {
     }
 
     /// Darf ich hier schreiben? (readonly.v1, Ankündigungsgruppe, verlassene Gruppe, blockierter Kontakt.)
-    public func netMayWrite(_ chat: String) -> Bool {
+    /// [inThread]: Kommentare in der Ankündigungsgruppe einer WhatsApp-Community gehen auch ohne Schreibrecht (threadreplies.v1).
+    public func netMayWrite(_ chat: String, inThread: Bool = false) -> Bool {
         guard let c = store.netChat(chat), c.active, !c.blocked else { return false }
+        if inThread && c.threadReplies { return true }
         if let readOnly = c.readOnly { return !readOnly }
         if c.announce || c.kind == "channel" { return c.selfAdmin }
         return true
@@ -877,10 +924,10 @@ extension Messenger {
     /// Nachricht in einen Netz-Chat (aus Messenger.send): wie in MeshUp-Chats gespeichert, als NetSend an die Bridge.
     func sendNet(_ draft: OutgoingMessage, to chat: String) async throws -> String {
         guard let c = store.netChat(chat), let b = store.netBridge(c.bridge), b.paired else { throw ProtocolError("Netz-Chat ohne Bridge") }
-        guard netMayWrite(chat) else { throw ProtocolError("Kein Recht, hier zu schreiben") }
+        guard netMayWrite(chat, inThread: draft.thread != nil) else { throw ProtocolError("Kein Recht, hier zu schreiben") }
         let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || draft.image != nil else { throw ProtocolError("Leere Nachricht") }
-        let body = String(draft.text.prefix(Messenger.maxText))
+        let body = netText(draft.text, c)
         let id = UUID().uuidString.lowercased()
         let now = Store.now()
         let ttl = store.chatSettings(chat).disappearingMs
@@ -916,8 +963,8 @@ extension Messenger {
                       image: (data: Data, width: Int, height: Int)?, attachments: [IncomingMedia.Attachment], mentions: [Mention] = [],
                       build: (inout MessagePayload) -> Void) async throws -> String {
         guard let c = store.netChat(chat), let b = store.netBridge(c.bridge), b.paired else { throw MediaError("Netz-Chat ohne Bridge") }
-        guard netMayWrite(chat) else { throw MediaError("Kein Recht, hier zu schreiben") }
-        let body = String(text.prefix(Messenger.maxText))
+        guard netMayWrite(chat, inThread: mediaThread(chat) != nil) else { throw MediaError("Kein Recht, hier zu schreiben") }
+        let body = netText(text, c)
         let now = sentAt ?? Store.now()
         let ttl = store.chatSettings(chat).disappearingMs
         var payload = MessagePayload(id: id, sentAt: now, text: body.isEmpty ? nil : body, replyTo: replyTo.map { store.netEventId(chat: chat, id: $0) ?? $0 },
@@ -951,9 +998,14 @@ extension Messenger {
     }
 
     /// Reaktion, Bearbeitung, Löschen, Stimme in einem Netz-Chat (aus Messenger.sendControl): Ziel ist die Ereignis-ID.
-    func sendNetControl(_ payload: Payload, to chat: String) async throws {
+    func sendNetControl(_ payload: Payload, to chat: String, undo: NetOpUndo? = nil) async throws {
         guard let c = store.netChat(chat), let b = store.netBridge(c.bridge), b.paired else { return }
         let ev = { (id: String) in self.store.netEventId(chat: chat, id: id) }
+        // Eben erst gesendet: Die Bridge nennt die Kennung im Netz gleich – bis dahin wartet die Änderung.
+        if let undo, ev(undo.id) == nil, store.message(undo.id, chat: chat)?.status == .pending {
+            net.deferred[undo.id, default: []].append((payload, undo))
+            return
+        }
         let inner: Payload
         let kind: String
         switch payload {
@@ -980,7 +1032,7 @@ extension Messenger {
             return
         }
         let txn = UUID().uuidString.lowercased()
-        net.pendingOps[txn] = (kind, chat)
+        net.pendingOps[txn] = (kind, chat, undo)
         try await sendNetPayload(b, c, txn: txn, inner, messageId: nil)
     }
 
@@ -990,25 +1042,11 @@ extension Messenger {
         _ = await engine.sendFrame(to: c.bridge, NetFrame.signal, NetSignal(chatId: c.remoteId, typing: typing, recording: recording).encode())
     }
 
-    /// Stumm, angeheftet, archiviert hier geändert (aus Messenger.updateChat): auch im Netz.
-    func netChatSettingsChanged(_ chat: String, from before: ChatSettings) {
-        guard let c = store.netChat(chat) else { return }
-        let after = store.chatSettings(chat)
-        var commands = [(String, [String: Any])]()
-        if before.muted != after.muted { commands.append(("mute", ["chatId": c.remoteId, "until": after.muted ? -1 : 0])) }
-        if before.pinned != after.pinned { commands.append(("pin", ["chatId": c.remoteId, "pinned": after.pinned])) }
-        if before.archived != after.archived { commands.append(("archive", ["chatId": c.remoteId, "archived": after.archived])) }
-        for (cmd, args) in commands {
-            let json = (try? JSONSerialization.data(withJSONObject: args, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) }
-            Task { await self.sendToBridge(c.bridge, .command(id: "\(cmd):\(UUID().uuidString.lowercased())", cmd: cmd, args: json)) }
-        }
-    }
-
     // ---------------------------------------------------------------- Profilbilder aus dem Netz
 
     /// Bild über die Bridge holen (Befehl „avatar“) und unter allen [owners] ablegen (profiles – wie Profilbilder von Kontakten).
     func fetchNetAvatar(_ bridge: String, uri: String, owners: [String]) {
-        guard !net.fetchingAvatars.contains(uri) else { return }
+        guard let owner = owners.first, !net.fetchingAvatars.contains(uri), net.avatarBackoff.mayFetch(owner, uri: uri) else { return }
         net.fetchingAvatars.insert(uri)
         Task { [weak self] in
             guard let self else { return }
@@ -1020,7 +1058,11 @@ extension Messenger {
     private func storeNetAvatar(uri: String, result: NetResult?, owners: [String]) {
         net.fetchingAvatars.remove(uri)
         guard let result, result.ok, let image = (Messenger.netData(result)?["image"] as? String).flatMap({ Data(base64Encoded: $0) }),
-              let jpeg = Messenger.netThumbnail(image, side: 256) else { return }
+              let jpeg = Messenger.netThumbnail(image, side: 256) else {
+            if let owner = owners.first { net.avatarBackoff.failed(owner, uri: uri) }
+            return
+        }
+        if let owner = owners.first { net.avatarBackoff.succeeded(owner, uri: uri) }
         var changed = false
         for key in owners where store.setAvatar(key, jpeg) { changed = true }
         if changed { emit(.changed(chat: nil)) }
@@ -1041,8 +1083,12 @@ extension Messenger {
 }
 
 extension Store {
-    /// Fremde Nachrichten bis [upTo] als gelesen (auf einem anderen Gerät bzw. im Netz gelesen).
-    func markNetRead(chat: String, upTo: Int64) {
-        try? db.execute("UPDATE messages SET read = 1 WHERE chat = ? AND outgoing = 0 AND read = 0 AND received_at <= ?", [.text(chat), .int(upTo)])
+    /// Fremde Nachrichten bis [m] als gelesen (auf einem anderen Gerät bzw. im Netz gelesen) – nur in ihrer Timeline: Wer den Hauptverlauf
+    /// liest, hat die Antworten in Threads noch nicht gesehen und umgekehrt.
+    func markNetRead(chat: String, upTo m: ChatMessage) {
+        let thread = m.thread.flatMap { $0 == m.id ? nil : $0 }
+        let line = thread == nil ? "(thread IS NULL OR thread = id)" : "thread = ? AND thread != id"
+        try? db.execute("UPDATE messages SET read = 1 WHERE chat = ? AND outgoing = 0 AND read = 0 AND received_at <= ? AND \(line)",
+                        [.text(chat), .int(m.receivedAt)] + (thread.map { [.text($0)] } ?? []))
     }
 }

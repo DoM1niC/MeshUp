@@ -279,6 +279,7 @@ enum FanRules {
         boxes.isEmpty ? "" : "shared;" + boxes.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")
     }
 
-    /// Soll der Node den Empfänger wecken? Für Bestätigungen nie (MailboxRules.wakes).
-    static func wakes(_ messageId: String?) -> Bool { messageId != receiptTag }
+    /// Soll der Node den Empfänger wecken? Für Bestätigungen und „zuletzt online“ nie, auch nicht für Beiträge im Feed – sonst weckte jeder
+    /// Beitrag alle Follower; was einen Hinweis auslöst, trägt FeedRules.noticeTag (MailboxRules.wakes).
+    static func wakes(_ messageId: String?) -> Bool { messageId != receiptTag && messageId != seenTag && messageId?.hasPrefix(FeedRules.envelopeTag("")) != true }
 }

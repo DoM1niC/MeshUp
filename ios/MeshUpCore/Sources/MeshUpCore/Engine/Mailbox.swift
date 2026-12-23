@@ -369,15 +369,18 @@ actor Mailbox {
         // Sammel-Ablagen zuerst (Fan/Mailbox+Fan.swift) – sofort, nicht erst nach einer Minute; was dort nicht ging, kommt unten
         // einzeln dran (sofern es so weit ist).
         var stored = await fanOut(nodes: nodes, linked: linked)
-        for recipient in store.pendingRecipients(now: Store.now()) where !linked.contains(recipient) {
+        // „Zuletzt online“ zuletzt: Nachrichten gehen vor (Contacts/Messenger+SeenNotes.swift).
+        let notes = store.seenNoteRecipients(now: Store.now())
+        let pending = store.pendingRecipients(now: Store.now()).map { ($0, false) } + notes.map { ($0, true) }
+        for (recipient, seen) in pending where !linked.contains(recipient) {
             // Ein Gerät eines Kontakts (je Gerät versiegelt) hat eigene Postfächer (Devices/DeviceListStore.swift).
             let contact = store.contact(recipient)
             guard let boxes = contact.map({ $0.blocked ? nil : $0.mailboxes }) ?? store.deviceMailboxes(recipient) else { continue }
-            let usable = Set(nodes.keys.filter { (pausedUntil[$0] ?? .distantPast) <= now })
+            let usable = Set(nodes.keys.filter { (pausedUntil[$0] ?? .distantPast) <= now && (!seen || nodes[$0]?.mailboxSlots == true) })
             guard let hint = boxes.first(where: { usable.contains($0.node) }), let info = nodes[hint.node] else { continue }
-            for e in store.mailboxCandidates(recipient: recipient, now: Store.now()) {
+            envelopes: for e in store.mailboxCandidates(recipient: recipient, now: Store.now()) where (e.messageId == seenTag) == seen {
                 if (retryAt[e.id] ?? .distantPast) > now { continue }
-                let delay = e.messageId == receiptTag ? policy.receiptDelay : policy.contentDelay
+                let delay = e.messageId == receiptTag || seen ? policy.receiptDelay : policy.contentDelay
                 let age = now.timeIntervalSince1970 - Double(e.storedAt) / 1000
                 guard beforeSleep || age >= delay else { continue }
                 // Sonst ginge, während die übrigen Empfänger desselben Inhalts noch versiegelt werden, der erste schon einzeln hinaus.
@@ -387,11 +390,12 @@ actor Mailbox {
                     retryAt[e.id] = .distantFuture
                     continue
                 }
-                let message = RelayMessage([
+                var put: [String: Any] = [
                     "t": "mbox-put", "id": hint.id.hex, "label": hint.label.hex, "token": hint.token.hex,
-                    "env": e.data.base64EncodedString(), "wake": e.messageId != receiptTag,
-                ])
-                let reply = await relay.mailboxCall(hint.node, message, last: "mbox-stored")?.last
+                    "env": e.data.base64EncodedString(), "wake": FanRules.wakes(e.messageId),
+                ]
+                if seen { put["slot"] = seenTag }
+                let reply = await relay.mailboxCall(hint.node, RelayMessage(put), last: "mbox-stored")?.last
                 switch reply?.string("status") {
                 case "stored", "duplicate":
                     store.setMailbox(e.id, reply?.bool("wake") == true ? MailboxState.deposited : MailboxState.depositedSelfWake)
@@ -409,12 +413,16 @@ actor Mailbox {
                     } else {
                         store.dropDeviceMailbox(recipient, node: hint.node)
                     }
+                    break envelopes
                 case "too-large", "invalid":
                     retryAt[e.id] = .distantFuture
                 case "limited":
                     pausedUntil[hint.node] = now.addingTimeInterval(TimeInterval(min(max(reply?.int("retryAfter") ?? 60, 1), 3600)))
+                    break envelopes
                 case nil:
+                    // Keine Antwort: nicht mit jedem weiteren Umschlag erneut darauf warten.
                     pausedUntil[hint.node] = now.addingTimeInterval(60)
+                    break envelopes
                 default:
                     retryAt[e.id] = now.addingTimeInterval(30 * 60)
                 }

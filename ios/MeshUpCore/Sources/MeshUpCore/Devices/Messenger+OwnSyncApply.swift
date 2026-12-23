@@ -59,6 +59,7 @@ extension Messenger {
         case .delete(let ids):
             guard let c = ownChat(chat) else { return }
             store.deleteOwn(chat: c, ids: Array(ids.prefix(Messenger.ownMaxIds)))
+            withdrawEnvelopes(Array(ids.prefix(Messenger.ownMaxIds)), chat: c)
             emit(.changed(chat: c))
         case .device(.deleteMe(let ids)):
             applyDeleteForMe(Array(ids.prefix(Messenger.ownMaxIds)))
@@ -83,7 +84,7 @@ extension Messenger {
             applyTimer(chat: c, ms: disappearingMs, at: at, byMe: true)
         case .addLinkPreview(let id, let link):
             guard let c = ownChat(chat), link.url.hasPrefix("https://") || link.url.hasPrefix("http://") else { return }
-            store.addLinkPreview(chat: c, id: id, link: link)
+            store.addLinkPreview(chat: c, id: id, link: link, own: true)
             emit(.changed(chat: c))
         case .readReceipt(let ids, _):
             applyOwnRead(chat: chat, ids: Array(ids.prefix(Messenger.ownMaxReadIds)))
@@ -200,6 +201,7 @@ extension Messenger {
         for id in ids where id.range(of: GapItems.messageIdPattern, options: .regularExpression) != nil {
             store.addOwnPending(id, kind: OwnPending.deleted, at: now)
             guard let c = store.chatOfMessage(id) else { continue }
+            withdrawEnvelopes([id], chat: c)
             store.removeMessages(chat: c, ids: [id])
             chats.insert(c)
         }
@@ -270,11 +272,11 @@ extension Messenger {
         guard let update = OwnStateRules.applyContact(key, current: current, e, clocks: StoreOwnClocks(store), now: Store.now(), maxName: Messenger.maxName) else { return }
         store.upsert(update.contact)
         store.setOwnClocks(Array(update.items), at: e.at)
-        if update.contact.blocked && current?.blocked != true {
-            await withdrawStories(from: key)
-            await engine.disconnect(key)
+        if update.contact.blocked != (current?.blocked ?? false) {
+            await blockChanged(key, update.contact.blocked)
+        } else {
+            await contactsChanged()
         }
-        await contactsChanged()
         emit(.changed(chat: key))
     }
 

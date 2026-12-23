@@ -46,7 +46,7 @@ extension Messenger {
     /// Presence an [key] nach Datenschutz (IncomingHandler.presenceFor).
     func privacyPresence(for key: String) -> PresenceSignal {
         if foreground { noteActive() }
-        return PrivacyRules.presence(for: store.contact(key), settings: privacy, active: foreground, lastActive: lastActive, now: Store.now())
+        return PrivacyRules.presence(for: store.contact(store.accountOf(key)), settings: privacy, active: foreground, lastActive: lastActive, now: Store.now())
     }
 
     /// Vor dem Versiegeln: Bestätigungen gehen mit „Lesebestätigungen aus“ nicht hinaus (ChatRepository.markRead, sendOpened,

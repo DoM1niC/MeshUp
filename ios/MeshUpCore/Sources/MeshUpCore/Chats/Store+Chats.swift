@@ -245,15 +245,15 @@ extension Store {
     }
 
     /// Ungelesene Thread-Antworten eines Chats als gelesen markieren (nur [root] bzw. alle); liefert die IDs je Absender.
-    func markThreadRead(chat: String, root: String?) -> [(id: String, sender: String?)] {
+    func markThreadRead(chat: String, root: String?) -> [(id: String, sender: String?, root: String)] {
         (try? db.transaction {
-            var sql = "SELECT id, sender FROM messages WHERE chat = ? AND outgoing = 0 AND read = 0 AND thread IS NOT NULL AND thread != id"
+            var sql = "SELECT id, sender, thread FROM messages WHERE chat = ? AND outgoing = 0 AND read = 0 AND thread IS NOT NULL AND thread != id"
             var params: [V] = [.text(chat)]
             if let root {
                 sql += " AND thread = ?"
                 params.append(.text(root))
             }
-            let rows = try db.query(sql, params).map { (id: $0.text("id") ?? "", sender: $0.text("sender")) }
+            let rows = try db.query(sql, params).map { (id: $0.text("id") ?? "", sender: $0.text("sender"), root: $0.text("thread") ?? "") }
             for r in rows { try db.execute("UPDATE messages SET read = 1 WHERE chat = ? AND id = ?", [.text(chat), .text(r.id)]) }
             return rows
         }) ?? []

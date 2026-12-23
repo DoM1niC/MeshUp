@@ -89,6 +89,9 @@ public struct NetChatInfo: Codable, Sendable, Equatable, Identifiable {
     public var banned: [NetMemberInfo]?
     public var threadReplies = false
     public var createdAt: Int64
+    /// Im Netz archiviert bzw. dort Favorit (zuletzt gemeldet) – nil = noch nichts gemeldet, auch in älteren gespeicherten Ständen.
+    public var netArchived: Bool?
+    public var netFavorite: Bool?
 
     public var isDirect: Bool { kind == "dm" }
     /// Nicht in der Chatliste: Space (Community-Hülle) und der Status-Chat.
@@ -273,6 +276,8 @@ extension Store {
         // Der ganze Verlauf, auch Abgelaufenes – nicht nur, was der Chat gerade geladen hätte.
         let ids = ((try? db.query("SELECT id FROM messages WHERE chat = ?", [.text(id)])) ?? []).compactMap { $0.text("id") }
         if !ids.isEmpty { removeMessages(chat: id, ids: ids) }
+        // Geplantes, Einstellungen, Favorit, Sperre und Listen dieses Chats gehen mit.
+        forgetChat(id)
     }
 
     // ---------------------------------------------------------------- Kontakte im Netz
@@ -363,8 +368,11 @@ extension Store {
     }
 
     /// Neueste fremde Nachricht im Chat (für NetRead).
-    func newestIncoming(chat: String) -> ChatMessage? {
-        (try? db.query("SELECT id FROM messages WHERE chat = ? AND outgoing = 0 AND kind != 1 ORDER BY received_at DESC, rowid DESC LIMIT 1", [.text(chat)]))?
+    /// In der Haupt-Timeline bzw. im Thread [thread]: Die Netze zählen „gelesen bis“ für beide getrennt.
+    func newestIncoming(chat: String, thread: String? = nil) -> ChatMessage? {
+        let line = thread == nil ? "(thread IS NULL OR thread = id)" : "thread = ? AND thread != id"
+        return (try? db.query("SELECT id FROM messages WHERE chat = ? AND outgoing = 0 AND kind != 1 AND \(line) ORDER BY received_at DESC, rowid DESC LIMIT 1",
+                              [.text(chat)] + (thread.map { [.text($0)] } ?? [])))?
             .first.flatMap { message($0.text("id") ?? "", chat: chat) }
     }
 

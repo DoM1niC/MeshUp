@@ -282,7 +282,8 @@ extension Messenger {
         guard storyRecipients().contains(key) else { return }
         let now = Store.now()
         var ids = [String]()
-        for s in store.stories(by: myKey, now: now) where s.expiresAt - now >= StoryRules.minResendMs {
+        // Im Netz gepostete (etwa am Handy in WhatsApp) sah dort nur, wer dort gewählt war – sie gehen nie an MeshUp-Kontakte.
+        for s in store.stories(by: myKey, now: now) where s.expiresAt - now >= StoryRules.minResendMs && store.netStory(s.id) == nil {
             let remaining = s.expiresAt - now
             guard let payload = storyPayload(s, remaining: remaining) else { continue }
             if let e = try? seal(.status(.story(payload)), to: key, messageId: StoryRules.envelopeTag(s.id), ttlMs: remaining) { ids.append(e) }
@@ -293,7 +294,7 @@ extension Messenger {
 
     /// Eben blockiert (withdrawFrom): Laufende eigene Status verschwinden bei ihm.
     func withdrawStories(from key: String) async {
-        let ids = store.stories(by: myKey).map(\.id)
+        let ids = store.stories(by: myKey).map(\.id).filter { store.netStory($0) == nil }
         guard !ids.isEmpty, let e = try? seal(.status(.storyDelete(ids: ids)), to: key, messageId: nil, ttlMs: StoryRules.ttlMs) else { return }
         await engine.announce([e])
     }

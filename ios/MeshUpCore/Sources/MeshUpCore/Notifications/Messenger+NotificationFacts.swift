@@ -10,7 +10,7 @@ extension Messenger {
         facts.appActive = appActive
         let aboutChats = shown.contains {
             switch $0.kind {
-            case .message, .missedCall, .reaction: return true
+            case .message, .missedCall, .reaction, .locationDeclined: return true
             default: return false
             }
         }
@@ -33,6 +33,10 @@ extension Messenger {
                 guard facts.messages[key] == nil, let m = store.message(id, chat: chat) else { continue }
                 let expired = m.expiresAt > 0 && m.expiresAt <= now
                 facts.messages[key] = NotificationFacts.Message(read: m.read, gone: m.deleted || expired, mentionsMe: mentionsMe(m))
+                if m.edited, !m.outgoing, !m.deleted {
+                    facts.messages[key]?.edited = notificationText(m)
+                    facts.messages[key]?.author = notificationAuthor(m)
+                }
                 if m.expiresAt > 0 { later(m.expiresAt) }
             case .reaction(let chat, let id, let reactor):
                 // Steht noch, auf einer Nachricht, die es noch gibt (Notifications/ReactionNotice.swift).
@@ -52,5 +56,22 @@ extension Messenger {
         }
         facts.nextChange = next
         return facts
+    }
+
+    /// Text einer Nachricht in ihrer Benachrichtigung – wie beim Eintreffen.
+    private func notificationText(_ m: ChatMessage) -> String {
+        let text = m.poll != nil ? "📊 " + m.text : m.media?.preview(text: m.text, outgoing: false) ?? (m.hasImage ? "📷 " + m.text : m.text)
+        return ThreadRules.preview(text, thread: m.thread == m.id ? nil : m.thread)
+    }
+
+    /// In Gruppen der Name vor dem Text; nil im Einzelchat.
+    private func notificationAuthor(_ m: ChatMessage) -> String? {
+        guard let sender = m.sender else { return nil }
+        if let c = store.netChat(m.chat) {
+            return c.isDirect ? nil : Messenger.plainLabel(netNames(m.chat)[sender] ?? store.netGhost(sender)?.name ?? "?")
+        }
+        guard store.group(m.chat) != nil else { return nil }
+        let member = store.groupMembers(m.chat).first { $0.key == sender }
+        return Messenger.plainLabel(member.map { $0.anonymous ? GroupNote.anonymous($0.name.nilIfEmpty) : displayName(sender, fallback: $0.name) } ?? displayName(sender))
     }
 }

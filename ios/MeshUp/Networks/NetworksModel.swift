@@ -140,6 +140,8 @@ final class NetworksModel {
         if presenceNetworks != presenceNets { presenceNetworks = presenceNets }
         let statusNotes = await m.takeNetStatusProblems()
         if !statusNotes.isEmpty { statusProblems += statusNotes }
+        // Stumm, angeheftet, archiviert, ungelesen: vom Netz abgelehnt – hier gilt wieder der alte Stand.
+        if let p = await m.takeNetChatProblems().last { ChatManage.shared.show(String(localized: "Im Netz nicht übernommen: \(NetText.errorText(p.error))")) }
         await refreshOpen(m)
     }
 
@@ -182,13 +184,14 @@ final class NetworksModel {
     }
 
     /// Hinweis statt Eingabezeile im offenen Netz-Chat; nil = schreiben erlaubt.
-    func composerNotice(_ chat: String) -> String? {
+    /// [inThread]: Kommentare in der Ankündigungsgruppe einer WhatsApp-Community gehen auch ohne Schreibrecht.
+    func composerNotice(_ chat: String, inThread: Bool = false) -> String? {
         guard let c = open, c.id == chat else { return nil }
         let network = NetText.networkName(c.network, bridge: bridge(c.bridge))
         if bridge(c.bridge)?.paired != true { return String(localized: "Bridge gerade nicht gekoppelt") }
         if c.blocked { return String(localized: "Du hast \(c.title) blockiert. Freigeben geht im Menü oben.") }
         if !c.active { return String(localized: "Du kannst in diesem Chat bei \(network) nicht mehr schreiben.") }
-        guard !openMayWrite else { return nil }
+        guard !openMayWrite, !(inThread && c.threadReplies) else { return nil }
         if c.kind == "channel" { return String(localized: "Kanal – nur lesen") }
         switch c.sendRole {
         case "moderator": return String(localized: "Nur Admins und Moderatoren können Nachrichten senden")
@@ -198,8 +201,8 @@ final class NetworksModel {
     }
 
     /// Dasselbe mit Symbol; ein blockierter Kontakt lässt sich antippen und freigeben, wo die Bridge es kann.
-    func chatNotice(_ chat: String) -> ChatNotice? {
-        guard let text = composerNotice(chat), let c = open else { return nil }
+    func chatNotice(_ chat: String, inThread: Bool = false) -> ChatNotice? {
+        guard let text = composerNotice(chat, inThread: inThread), let c = open else { return nil }
         guard c.blocked, bridge(c.bridge)?.paired == true else { return ChatNotice(text: text, symbol: c.active ? nil : "person.slash") }
         guard bridge(c.bridge)?.has("block.v1") == true else {
             let network = NetText.networkName(c.network, bridge: bridge(c.bridge))
@@ -284,9 +287,24 @@ final class NetworksModel {
 
     /// Einer Einladung aus dem Netz folgen; liefert den Satz zum Ergebnis und den Chat, falls schon da.
     func join(chat: String, messageId: String) async -> (text: String?, chat: String?) {
+        await join(chat) { await $0.joinNetInvite(chat: chat, messageId: messageId) }
+    }
+
+    /// Dasselbe über einen Einladungslink im Text.
+    func join(chat: String, link: String) async -> (text: String?, chat: String?) {
+        await join(chat) { await $0.joinNetInvite(chat: chat, link: link) }
+    }
+
+    /// Einladungslink in einer fremden Nachricht des offenen Chats, dem man hier folgen kann.
+    func inviteLink(in message: ChatMessage) -> String? {
+        guard !message.outgoing, !message.deleted, message.kind == .text, let c = open, c.id == message.chat, let b = bridge(c.bridge), b.has("groupinvite.v1") else { return nil }
+        return NetGroupInvites.link(in: message.text, prefixes: NetGroupInvites.prefixes(b.network(c.network)?.caps))
+    }
+
+    private func join(_ chat: String, _ run: @Sendable (Messenger) async -> NetJoinResult) async -> (text: String?, chat: String?) {
         guard let m = AppModel.shared.messenger else { return (nil, nil) }
         let network = networkName(of: chat) ?? NetText.genericNetwork
-        let result = await m.joinNetInvite(chat: chat, messageId: messageId)
+        let result = await run(m)
         await refresh()
         switch result {
         case .joined(let id): return (nil, id)
@@ -295,6 +313,11 @@ final class NetworksModel {
             return (String(localized: "Beitreten aus MeshUp geht mit dieser Bridge nicht – bitte in \(network) am Handy beitreten."), nil)
         case .failed(let e): return (NetText.errorText(e), nil)
         }
+    }
+
+    func setArchived(_ chat: String, _ on: Bool) async {
+        await AppModel.shared.messenger?.setNetArchived(chat, on)
+        await refresh()
     }
 
     func requestBackfill(_ chat: String) async {

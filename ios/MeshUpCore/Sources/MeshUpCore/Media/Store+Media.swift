@@ -115,8 +115,10 @@ extension Store {
         try? db.execute("UPDATE messages SET has_image = 0 WHERE chat = ? AND id = ?", [.text(chat), .text(id)])
     }
 
+    static let storyFileGraceMs: Int64 = 3_600_000
+
     /// Anhänge und Fotos, deren Nachricht es nicht mehr gibt (für mich gelöscht, abgelaufen); liefert die verwaisten Datei-IDs.
-    func sweepOrphanedMedia() -> [String] {
+    func sweepOrphanedMedia(now: Int64 = Store.now()) -> [String] {
         // Medien eines Originals bleiben, solange eine Kopie sie zeigt (Rundnachrichten, Store.copyShows).
         try? db.execute("""
             DELETE FROM attachments WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat = attachments.chat AND m.id = attachments.id)
@@ -128,14 +130,16 @@ extension Store {
         try? db.execute("UPDATE messages SET media = NULL WHERE deleted = 1 AND media IS NOT NULL")
         // Kopien mit demselben Manifest in anderen Chats (Weiterleiten, Teilen an mehrere Chats: sendFileCopy) halten die Datei
         // ebenfalls – geprüft nur für die wenigen Kandidaten, deren eigener Chat sie nicht mehr nennt; ebenso Kopien einer
-        // Rundnachricht (bc_id). Dateien des Feeds („feed:<ID>“) räumt der Feed selbst auf (Store.orphanedFeedFiles).
+        // Rundnachricht (bc_id). Dateien des Feeds („feed:<ID>“) räumt der Feed selbst auf (Store.orphanedFeedFiles). Videos in
+        // Status („story:<ID>“) leben so lange wie ihr Status; angemeldet wird die Datei kurz vor ihm, daher die Schonfrist.
         let rows = (try? db.query("""
             SELECT file_id FROM files f WHERE f.message_id NOT LIKE 'feed:%' AND NOT EXISTS (
               SELECT 1 FROM messages m WHERE m.chat = f.chat AND m.media IS NOT NULL AND
                 (json_extract(m.media, '$.file.fileId') = f.file_id OR json_extract(m.media, '$.stickerPack.fileId') = f.file_id))
               AND NOT EXISTS (SELECT 1 FROM messages m2 WHERE m2.chat != f.chat AND m2.media IS NOT NULL AND instr(m2.media, f.file_id) > 0)
               AND NOT EXISTS (SELECT 1 FROM messages c WHERE c.bc_id = f.message_id AND c.chat != f.chat AND c.deleted = 0)
-            """)) ?? []
+              AND NOT (f.message_id LIKE 'story:%' AND (f.created_at > ? OR EXISTS (SELECT 1 FROM stories s WHERE 'story:' || s.id = f.message_id)))
+            """, [.int(now - Store.storyFileGraceMs)])) ?? []
         return rows.compactMap { $0.text("file_id") }
     }
 

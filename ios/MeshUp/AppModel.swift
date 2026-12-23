@@ -230,6 +230,7 @@ final class AppModel {
         switch event {
         case .changed(let chat):
             if let chat { dirtyChats.insert(chat) } else { dirtyAll = true }
+            if chat != nil { NotificationCleanup.shared.contentChanged() }
             refreshChanged()
         case .connectivity(let s):
             status = s
@@ -345,6 +346,13 @@ final class AppModel {
         if let notice = ReactionNotice(chat: chat, eventId: messageId) {
             return await ReactionNotifications.post(notice, title: sender, body: preview, prefs: prefs, store: messenger?.store, myKey: myKey)
         }
+        // Bitte um den Live-Standort abgelehnt: leise, ohne Inhalt (App-Sperre) gar nicht.
+        if let notice = LocationDeclinedNotice(chat: chat, eventId: messageId) {
+            guard !prefs.hideContent else { return }
+            let content = UNMutableNotificationContent()
+            NotificationContent.fill(content, notice, title: sender, body: preview)
+            return await NotificationContent.add(UNNotificationRequest(identifier: notice.notificationId, content: content, trigger: nil))
+        }
         let active = UIApplication.shared.applicationState == .active
         if active && openChat == chat && !messageId.hasPrefix("story:") { return }
         let concealed = prefs.hideContent || AccountModel.shared.isLocked(chat)
@@ -381,12 +389,15 @@ final class AppModel {
     /// Direktantwort aus der Benachrichtigung zur Nachricht [messageId]: im Thread, wenn sie in einem steht.
     func reply(_ text: String, to chat: String, about messageId: String?) async {
         if messenger == nil { await load() }
+        guard let messenger else { return }
         let thread = await thread(of: messageId, in: chat)
-        _ = try? await messenger?.send(OutgoingMessage(text: text, thread: thread), to: chat)
-        await messenger?.markRead(chat: chat)
-        if let thread { await messenger?.markThreadRead(chat: chat, root: thread) }
+        // Erst gelesen, dann die Antwort: So kommen beim Gegenüber auch die blauen Haken zuerst an.
+        await messenger.markRead(chat: chat)
+        if let thread { await messenger.markThreadRead(chat: chat, root: thread) }
+        let sent = await messenger.sendOrKeep(OutgoingMessage(text: text, thread: thread), to: chat)
         NotificationCleanup.remove(chat: chat)
-        _ = await messenger?.depositNow(beforeSleep: UIApplication.shared.applicationState != .active)
+        if sent == nil { await NotificationContent.replyFailed(chat: chat) }
+        _ = await messenger.depositNow(beforeSleep: UIApplication.shared.applicationState != .active)
     }
 
     /// „Als gelesen markieren“ aus der Benachrichtigung: gelesen, Lesebestätigung gleich los (bzw. ins Postfach), Benachrichtigungen
@@ -423,6 +434,7 @@ final class AppModel {
         try? await Task.sleep(nanoseconds: 3_000_000_000)
         await m.fetchMailboxes()
         await m.sendDueScheduled()
+        await m.closeDuePolls()
         try? await Task.sleep(nanoseconds: 10_000_000_000)
         // Inzwischen geöffnet: dann ist die App wach und bleibt es.
         if UIApplication.shared.applicationState != .active { _ = await m.willSleep() }

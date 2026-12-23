@@ -17,7 +17,7 @@ public enum NotificationGroups {
         // Verpasste Anrufe bleiben am Chat: Wird er gelesen, gehen nur die Nachrichten (Anruf erst mit dem Öffnen).
         case .missedCall(let chat, _): return chat
         // Reaktionen am Chat wie in der App (nie ohne Inhalt: dann gibt es sie nicht).
-        case .reaction(let chat, _, _): return chat
+        case .reaction(let chat, _, _), .locationDeclined(let chat): return chat
         case .storyMention: return NotificationKeys.storyMentionThread
         case .feed: return NotificationKeys.feedThread
         case .invite: return NotificationKeys.inviteThread
@@ -39,7 +39,7 @@ public enum NotificationGroups {
     public static func delivery(_ kind: ShownNotification.Kind, identifier: String, shown: Bool) -> Delivery {
         guard shown else { return .alert }
         switch kind {
-        case .message, .missedCall, .storyMention: return .silent
+        case .message, .missedCall, .storyMention, .locationDeclined: return .silent
         // Eine weitere Reaktion im Chat ist Neues (der Kern meldet nur geänderte).
         case .reaction: return .alert
         case .feed: return NotificationKeys.alertsOnce(identifier) ? .silent : .alert

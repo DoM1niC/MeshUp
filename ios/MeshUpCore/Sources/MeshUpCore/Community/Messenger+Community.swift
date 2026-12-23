@@ -514,7 +514,7 @@ extension Messenger {
         guard let g = store.group(groupId) else { return nil }
         let members = store.groupMembers(groupId)
         let admins = Array(members.filter { $0.admin && !$0.anonymous }.map(\.key).sorted().prefix(CommunityCodec.maxGroupAdmins))
-        let thumb = store.groupImages(groupId).avatar.flatMap(CommunityThumbs.make)
+        let thumb = store.groupImages(groupId).avatar.flatMap { CommunityThumbs.make($0) }
         return FreshEntry(entry: CommunityGroupEntry(groupId: groupId, name: g.name, admins: admins, members: members.count, announcement: false,
                                                      position: position, thumbHash: thumb.map(Messenger.imageHash)), thumb: thumb)
     }
@@ -728,18 +728,37 @@ extension Messenger {
         emit(.changed(chat: Messenger.communityEventChat))
     }
 
-    /// Mitglied aus der Community entfernen (Admins): aus der Ankündigungsgruppe, mit [alsoGroups] auch aus allen Gruppen der
-    /// Community, in denen ich Admin bin; [ban] = erneuten Beitritt sperren. Nicht: mich, Admins der Community.
-    public func removeCommunityMember(_ id: String, key: String, alsoGroups: Bool, ban: Bool) async {
-        guard let info = store.community(id), info.active, isCommunityAdmin(id), key != myKey,
-              !info.admins.contains(where: { $0.key == key }), let a = info.announcement else { return }
-        if alsoGroups {
-            for g in info.linked where isGroupAdmin(g.groupId) && store.groupMembers(g.groupId).contains(where: { $0.key == key }) {
-                await removeGroupMember(g.groupId, key: key)
-            }
+    /// Darf ich Mitglieder aus der Community entfernen? Ihre Admins (die auch Admin der Ankündigungsgruppe sind) und deren Moderatoren.
+    public func canRemoveCommunityMembers(_ id: String) -> Bool {
+        guard let info = store.community(id), info.active, let a = info.announcement else { return false }
+        return (isCommunityAdmin(id) && isGroupAdmin(a)) || isGroupModerator(a)
+    }
+
+    /// Wen ich gerade entfernen darf: nie mich, nie Admins der Community; als Moderator nur gewöhnliche Mitglieder.
+    public func removableCommunityMembers(_ id: String) -> Set<String> {
+        guard canRemoveCommunityMembers(id), let info = store.community(id), let a = info.announcement else { return [] }
+        let admins = Set(info.admins.map(\.key)), any = isGroupAdmin(a)
+        return Set(store.groupMembers(a).filter { !isMine($0.key) && !admins.contains($0.key) && (any || (!$0.admin && !$0.moderator)) }.map(\.key))
+    }
+
+    /// Gruppen der Community, aus denen ich [key] mit entfernen kann: als Admin, als Moderator nur gewöhnliche Mitglieder.
+    public func removableCommunityGroups(_ id: String, key: String) -> [String] {
+        (store.community(id)?.linked ?? []).map(\.groupId).filter { g in
+            guard let info = store.group(g), info.active, info.selfKey == nil, info.communityId == id,
+                  let target = store.groupMembers(g).first(where: { $0.key == key }) else { return false }
+            return isGroupAdmin(g) || (isGroupModerator(g) && !target.admin && !target.moderator)
         }
+    }
+
+    /// Mitglied aus der Community entfernen: aus der Ankündigungsgruppe, mit [alsoGroups] auch aus allen Gruppen der Community, in denen
+    /// ich es darf ([removableCommunityGroups]); [ban] = erneuten Beitritt sperren. false = geht nicht ([removableCommunityMembers]).
+    @discardableResult
+    public func removeCommunityMember(_ id: String, key: String, alsoGroups: Bool, ban: Bool) async -> Bool {
+        guard removableCommunityMembers(id).contains(key), let a = store.community(id)?.announcement else { return false }
+        if alsoGroups { for g in removableCommunityGroups(id, key: key) { await removeGroupMember(g, key: key) } }
         if ban { await banGroupMember(a, key: key) } else { await removeGroupMember(a, key: key) }
         await revokeCommunityInvite(id, key: key)
+        return true
     }
 }
 

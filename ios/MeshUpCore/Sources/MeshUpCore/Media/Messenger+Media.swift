@@ -99,9 +99,11 @@ extension Messenger {
         case .locationUpdate(let u):
             applyLocationUpdate(u, chat: sender)
         case .locationAnswer(let requestId, let answer, _):
-            guard answer == MediaPayload.declined, let m = store.message(requestId, chat: sender), m.outgoing, m.media?.locationRequest != nil else { return }
+            guard answer == MediaPayload.declined, let m = store.message(requestId, chat: sender), m.outgoing, let asked = m.media?.locationRequest,
+                  asked.answer != MessageMedia.LocationRequest.declined else { return }
             store.updateMedia(chat: sender, id: requestId) { $0.locationRequest?.answer = MessageMedia.LocationRequest.declined }
             emit(.changed(chat: sender))
+            locationDeclined(sender, requestId: requestId)
         }
     }
 

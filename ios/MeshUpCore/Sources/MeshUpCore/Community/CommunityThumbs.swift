@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 enum CommunityThumbs {
     static let size = 96
 
-    static func make(_ jpeg: Data) -> Data? {
+    static func make(_ jpeg: Data, maxBytes: Int = CommunityCodec.maxGroupThumbBytes) -> Data? {
         guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
         let side = min(image.width, image.height)
         guard side > 0, let square = image.cropping(to: CGRect(x: (image.width - side) / 2, y: (image.height - side) / 2, width: side, height: side)),
@@ -18,7 +18,7 @@ enum CommunityThumbs {
         guard let small = context.makeImage() else { return nil }
         var quality = 0.8
         while quality >= 0.3 {
-            if let out = encode(small, quality: quality), out.count <= CommunityCodec.maxGroupThumbBytes { return out }
+            if let out = encode(small, quality: quality), out.count <= maxBytes { return out }
             quality -= 0.1
         }
         return nil

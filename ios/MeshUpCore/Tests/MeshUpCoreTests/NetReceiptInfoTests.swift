@@ -220,6 +220,47 @@ final class NetReceiptInfoTests: XCTestCase {
         XCTAssertEqual(inGroup.hints, [.noGroupDelivery])
     }
 
+    /// Mitgelesenes im offenen Chat geht gebündelt hinaus; Hauptverlauf und Threads zählen getrennt – hier wie im Netz.
+    func testReadAlongAndThreadsAreToldSeparately() async throws {
+        func incoming(_ chat: String, _ id: String, thread: String? = nil, at: Int64 = Store.now(), expiresInMs: Int64 = 0) throws -> NetPayload {
+            var ev = NetEvent(chatId: chat, eventId: id, sender: Self.annaId, at: at)
+            var m = MessagePayload(id: id, sentAt: at, text: "Hallo \(id)")
+            m.thread = thread
+            m.expiresInMs = expiresInMs
+            ev.inner = try Payload.message(m).encode()
+            return .event(ev)
+        }
+        let (phone, bridge, dm, _) = try await paired(features: [])
+        let chat = NetIds.chat(bridge.key, dm.chatId), store = phone.core.store
+        await phone.core.setOpenChat(chat)
+        try await bridgeSends(bridge, phone, [try incoming(dm.chatId, "$a"), try incoming(dm.chatId, "$b")])
+        await phone.core.flushLiveReads()
+        let along = reads(try await deliver(phone, bridge, open: false))
+        XCTAssertEqual(along.map(\.eventId), ["$b"], "einmal, bis zur neuesten")
+        // Eine Antwort im Thread liest erst, wer ihn öffnet.
+        try await bridgeSends(bridge, phone, [try incoming(dm.chatId, "$t", thread: "$a")])
+        await phone.core.flushLiveReads()
+        XCTAssertEqual(store.message("$t", chat: chat)?.read, false)
+        let silent = reads(try await deliver(phone, bridge, open: false))
+        XCTAssertEqual(silent, [])
+        await phone.core.markThreadRead(chat: chat, root: "$a")
+        let inThread = reads(try await deliver(phone, bridge, open: false))
+        XCTAssertEqual(inThread.map(\.eventId), ["$t"])
+        // Am Handy bis „$c“ gelesen: Die Antwort im Thread bleibt offen, bis auch sie gelesen ist.
+        await phone.core.setOpenChat(nil)
+        try await bridgeSends(bridge, phone, [try incoming(dm.chatId, "$u", thread: "$a"), try incoming(dm.chatId, "$c")])
+        try await bridgeSends(bridge, phone, [.receipt(NetReceipt(chatId: dm.chatId, reader: Self.owner, upTo: "$c"))])
+        XCTAssertEqual(store.message("$c", chat: chat)?.read, true)
+        XCTAssertEqual(store.message("$u", chat: chat)?.read, false)
+        try await bridgeSends(bridge, phone, [.receipt(NetReceipt(chatId: dm.chatId, reader: Self.owner, upTo: "$u"))])
+        XCTAssertEqual(store.message("$u", chat: chat)?.read, true)
+        // Selbstlöschende zählen ab ihrer eigenen Zeit.
+        let old = Store.now() - 3_600_000
+        try await bridgeSends(bridge, phone, [try incoming(dm.chatId, "$weg", at: old, expiresInMs: 60_000), try incoming(dm.chatId, "$noch", at: old, expiresInMs: 7_200_000)])
+        XCTAssertNil(store.message("$weg", chat: chat))
+        XCTAssertEqual(store.message("$noch", chat: chat)?.expiresAt, old + 7_200_000)
+    }
+
     func testReadReceiptsOffTellTheNetworkNothing() async throws {
         func incoming(_ chat: String, _ id: String) throws -> NetPayload {
             var ev = NetEvent(chatId: chat, eventId: id, sender: Self.annaId, at: Store.now())

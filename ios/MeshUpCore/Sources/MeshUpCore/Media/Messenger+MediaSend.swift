@@ -82,6 +82,7 @@ extension Messenger {
                                                 attachments: attachments, build: build)
         }
         guard chat.isMeshKey else { throw MediaError("Kein MeshUp-Kontakt") }
+        try refuseBlocked(chat)
         let body = String(text.prefix(Messenger.maxText))
         let now = sentAt ?? Store.now()
         let ttl = store.chatSettings(chat).disappearingMs
@@ -273,7 +274,10 @@ extension Messenger {
         media.voice = m.voice
         media.sticker = m.sticker
         media.card = m.card
-        if let l = m.location, !l.isLive { media.location = .init(lat: l.lat, lon: l.lon, accuracy: l.accuracy, name: l.name, address: l.address) }
+        // Ein Live-Standort geht als fester Standort (letzte Position) weiter.
+        if let l = m.location { media.location = .init(lat: l.lat, lon: l.lon, accuracy: l.accuracy, name: l.name, address: l.address) }
+        // Sticker-Paket: dieselbe Paketdatei bzw. dasselbe Manifest – nicht in Netz-Chats.
+        if let pack = m.stickerPack { return target.isNetChat ? nil : try await forwardStickerPack(pack, of: message, to: target) }
         var offer: FileOffer?
         var attachments = [IncomingMedia.Attachment]()
         if let f = m.file {

@@ -98,8 +98,9 @@ extension Messenger {
 
     /// Gelesen (aus Messenger.markRead): die neueste fremde Nachricht an die Bridge. Ohne Lesebestätigungen erfährt das Netz nichts, die
     /// eigenen anderen Geräte schon – nur, wenn das Gateway den Unterschied kennt.
-    func sendNetRead(_ chat: String) async {
-        guard let newest = store.newestIncoming(chat: chat) else { return }
+    /// [thread]: im Thread mit dieser Wurzel statt in der Haupt-Timeline.
+    func sendNetRead(_ chat: String, thread: String? = nil) async {
+        guard let newest = store.newestIncoming(chat: chat, thread: thread) else { return }
         await sendNetRead(chat, event: newest.id)
     }
 

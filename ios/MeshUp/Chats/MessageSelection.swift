@@ -83,7 +83,7 @@ struct MessageSelectionBar: View {
     /// In der Reihenfolge des Chats (die hat der Verlauf schon).
     private var selected: [ChatMessage] { model.messages.filter { extras.selection.contains($0.id) } }
     private var abilities: ChatAbilities { model.openAbilities }
-    private var canReply: Bool { model.chatNotice(chat) == nil }
+    private var canReply: Bool { model.chatNotice(chat, inThread: thread != nil) == nil }
     /// Anpinnen wie im Menü einer Nachricht: nicht in Netz-Chats, in Gruppen nur mit Recht.
     private var canPin: Bool { abilities.pin && (model.openGroup(chat) == nil || model.groups.mayPin) }
 

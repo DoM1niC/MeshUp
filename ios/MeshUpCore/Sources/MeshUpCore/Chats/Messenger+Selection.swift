@@ -75,9 +75,15 @@ extension Messenger {
         for target in targets {
             let albums = ForwardAlbums.plan(list, isVideo: ForwardAlbums.isVideo) { UUID().uuidString.lowercased() }
             for (m, album) in zip(list, albums) {
-                if m.media == nil && !m.hasImage {
-                    try await forward(m.id, from: m.chat, to: [target])
-                } else if try await forwardMedia(m, to: target, album: album) == nil {
+                // Ein Ziel ohne Schreibrecht oder ein fehlendes Medium hält die übrigen nicht auf.
+                do {
+                    if m.media == nil && !m.hasImage {
+                        try await forward(m.id, from: m.chat, to: [target])
+                    } else if try await forwardMedia(m, to: target, album: album) == nil {
+                        failed += 1
+                    }
+                } catch {
+                    log.warning("Weiterleiten an \(String(target.prefix(8)), privacy: .public) gescheitert: \(error.localizedDescription, privacy: .public)")
                     failed += 1
                 }
             }

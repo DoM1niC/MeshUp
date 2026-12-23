@@ -36,7 +36,7 @@ struct NetChatInfoView: View {
                     }
                     ChatInfoContent(chat: chat, title: c.title) { dismiss() }
                     ChatInfoSettings(chat: chat, storyAuthor: c.isDirect ? c.peer : nil)
-                    archiveSection(network)
+                    archiveSection(c, network)
                     if let space = community(c) {
                         Section("Community") {
                             NavigationLink { NetCommunityView(space: space.id) { dismiss() } } label: {
@@ -59,6 +59,7 @@ struct NetChatInfoView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
             .task(id: nets.chats[chat]) { await load() }
+            .task { await model.messenger?.refreshNetGhost(chat: chat) }
             .sheet(item: $sheet) { content($0) }
             .netMemberSheet($member) { dismiss() }
             .imageViewer($viewing)
@@ -114,10 +115,10 @@ struct NetChatInfoView: View {
         return text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? text : nil
     }
 
-    private func archiveSection(_ network: String) -> some View {
-        let settings = model.chats.first { $0.id == chat }?.settings ?? model.openSettings
-        return Section {
-            Toggle(isOn: Binding(get: { settings.archived }, set: { on in Task { await model.updateChat(chat) { $0.archived = on } } })) {
+    /// Nur im Netz – die Liste hier hat ihr eigenes Archiv.
+    private func archiveSection(_ c: NetChatInfo, _ network: String) -> some View {
+        Section {
+            Toggle(isOn: Binding(get: { c.netArchived ?? false }, set: { on in Task { await nets.setArchived(chat, on) } })) {
                 Label("In \(network) archiviert", systemImage: "archivebox")
             }
             .accessibilityIdentifier("net.info.archived")
