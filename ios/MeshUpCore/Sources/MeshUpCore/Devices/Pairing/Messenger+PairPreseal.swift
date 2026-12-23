@@ -45,6 +45,7 @@ extension Messenger {
             await engine.announce(ids)
             await refreshWanted()
         }
+        await handOverNetStories(to: device)
     }
 
     /// Beim Start: Die Kopplungsdatei eines abgebrochenen Versuchs mit [device] liegt noch (restorePairingDevice der App) – es
@@ -67,7 +68,7 @@ extension Messenger {
 
     /// Laufende Status an das eigene Gerät [device] (shareActiveWithOwnDevice der App): eigene als eigene (Abgleich), die der
     /// Kontakte über die Brücke ohne Benachrichtigung, samt eigenem „angesehen“ bzw. Like. Nur, was noch mindestens fünf
-    /// Minuten läuft; Status aus einem Netz nicht (die reicht die App als own-net-story nach – das kennt iOS nicht).
+    /// Minuten läuft; Status aus einem Netz gehen als own-net-story ([handOverNetStories]).
     func shareActiveStoriesWithOwnDevice(_ device: String) -> [String] {
         let now = Store.now()
         var ids = [String]()

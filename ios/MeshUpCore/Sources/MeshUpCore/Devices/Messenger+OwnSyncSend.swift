@@ -46,6 +46,19 @@ extension Messenger {
         sendOwnPayload(.media(.opened(ids: ids, at: Store.now())), chat: chat)
     }
 
+    /// Neue Position bzw. Ende eines eigenen Live-Standorts: Die anderen eigenen Geräte zeigen ihn mit; „Beenden“ dort geht an das
+    /// Gerät zurück, das ihn teilt. Nur der neueste Stand zählt – je Gerät wartet höchstens einer (Outbox.OWN_TAG_PREFIX).
+    /// Anonyme Gruppen gleichen über das Pseudonym ab (sealToGroup).
+    func syncLocationUpdate(_ update: Payload, chat: String, tag: String) {
+        let own = "own:" + tag
+        for old in store.envelopeIds(messageId: own) { store.deleteEnvelope(old) }
+        let targets = isPseudonymChat(chat) ? [] : syncDevices()
+        guard !targets.isEmpty, let inner = try? update.encode(),
+              let bytes = try? Payload.device(.own(OwnPayload(chat: chat, inner: inner, push: pushEndpoint))).encode() else { return }
+        let ids = targets.compactMap { try? sealToOwnDevice(bytes, device: $0, messageId: own, ttlMs: Messenger.liveUpdateTtlMs) }
+        if !ids.isEmpty { Task { await self.engine.announce(ids); await self.refreshWanted() } }
+    }
+
     /// „Für mich gelöscht“ (Messenger.deleteForMe): gemerkt (der Lückenfüller bringt es sonst zurück) und abgeglichen.
     func syncDeleteForMe(_ ids: [String], chat: String) {
         guard !ids.isEmpty, hasSyncDevices else { return }
@@ -61,6 +74,8 @@ extension Messenger {
         var values = accountSettings()
         storeSettingsSnapshot(values)
         guard var old else { return }
+        // Name, den der Stand noch nicht kennt (ältere Version): gilt als unverändert – sonst überschriebe die Vorgabe anderswo Geändertes.
+        for k in AccountSync.keys where old[k] == nil { old[k] = values[k] }
         // Stand von vor den Filter-Chips: deren Werte gelten als unverändert (sonst überschrieben die Standardzahlen anderswo Verschobenes).
         if !old.keys.contains(where: ChatFilterSync.isFilterKey) { old.merge(values.filter { ChatFilterSync.isFilterKey($0.key) }) { a, _ in a } }
         let changed = Set(values.keys).union(old.keys).filter { values[$0] != old[$0] }.sorted()
@@ -74,6 +89,15 @@ extension Messenger {
 
     /// Stand der abgeglichenen Einstellungen merken, ohne etwas zu senden (Start, nach einem Abgleich von anderswo).
     func refreshSettingsSnapshot() { storeSettingsSnapshot(accountSettings()) }
+
+    /// Beim Start: Stand anlegen bzw. um Namen ergänzen, die er noch nicht kennt – die nächste Änderung daran geht dann hinaus.
+    func completeSettingsSnapshot() {
+        guard var snapshot = settingsSnapshot() else { return refreshSettingsSnapshot() }
+        let missing = AccountSync.keys.filter { snapshot[$0] == nil }
+        guard !missing.isEmpty else { return }
+        for k in missing { snapshot[k] = AccountSync.encode(store, k) }
+        storeSettingsSnapshot(snapshot)
+    }
 
     private func accountSettings() -> [String: String] {
         var values = [String: String]()
@@ -175,10 +199,8 @@ extension Messenger {
         switch content {
         case .device(.own), .device(.bridged), .device(.deleteMe), .device(.ownReceipt), .device(.ownReceipts), .device(.ownContact), .device(.ownChat),
              .device(.ownSettings), .device(.ownCall), .device(.ownCallDelete), .device(.ownGroup), .device(.ownBroadcast), .device(.ownChatList),
-             .device(.ownStickers), .device(.pseudonymSync):
+             .device(.ownStickers), .device(.ownNetStory), .device(.pseudonymSync):
             return true
-        case .unknown(let type):
-            return type == "own-net-story"
         default:
             return false
         }

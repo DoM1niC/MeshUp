@@ -121,6 +121,119 @@ final class OwnSyncMessengerTests: XCTestCase {
         XCTAssertNil(main.core.store.message("in-4", chat: anna.key))
     }
 
+    // ---------------------------------------------------------------- Live-Standort
+
+    func testLiveLocationOfTheTabletIsShownButNeverMeasuredHere() async throws {
+        let at = Store.now() - 1000
+        var m = MessagePayload(id: "live-1", sentAt: at, text: "")
+        m.location = LocationInfo(lat: 52.5, lon: 13.4, accuracy: 5, liveUntil: at + 900_000)
+        try await fromTablet(try own(anna.key, .message(m), tag: m.id))
+        func location() -> MessageMedia.Location? { main.core.store.media(chat: anna.key, id: "live-1")?.location }
+        XCTAssertEqual(location()?.device, tabletKey)
+        XCTAssertEqual(location()?.isActive(now: Store.now()), true)
+        // Auf der Karte ja, aber dieses iPhone teilt seinen Ort nicht hinein.
+        let shown = await main.core.liveLocations(), mine = await main.core.activeLiveLocations()
+        XCTAssertEqual(shown.map(\.messageId), ["live-1"])
+        XCTAssertTrue(mine.isEmpty)
+        await main.core.updateLiveLocation("live-1", in: anna.key, lat: 1, lon: 1, accuracy: 1)
+        XCTAssertEqual(location()?.lat, 52.5)
+        // Neue Position von dort; eine ältere überholt sie nicht.
+        try await fromTablet(try own(anna.key, .media(.locationUpdate(LocationUpdate(messageId: "live-1", lat: 52.6, lon: 13.5, accuracy: 7, at: at + 500, liveUntil: at + 900_000)))))
+        try await fromTablet(try own(anna.key, .media(.locationUpdate(LocationUpdate(messageId: "live-1", lat: 40, lon: 10, accuracy: 7, at: at + 100, liveUntil: at + 900_000)))))
+        XCTAssertEqual(location()?.lat, 52.6)
+        // „Beenden“ hier geht an die Kontakte und an das Tablet zurück.
+        _ = try toTablet()
+        await main.core.stopLiveLocation("live-1", in: anna.key)
+        XCTAssertEqual(location()?.isActive(now: Store.now()), false)
+        let sent = try ownToTablet().compactMap { p -> LocationUpdate? in if case .media(.locationUpdate(let u)) = p.inner { return u } else { return nil } }
+        XCTAssertEqual(sent.map(\.messageId), ["live-1"])
+        XCTAssertEqual(sent.first.map { $0.liveUntil <= $0.at }, true)
+    }
+
+    func testOwnLiveLocationGoesToTheTabletAndEndsFromThere() async throws {
+        _ = try toTablet()
+        let id = try await main.core.sendLocation(lat: 48.1, lon: 11.5, accuracy: 5, to: anna.key, liveForMs: 900_000)
+        await main.core.updateLiveLocation(id, in: anna.key, lat: 48.2, lon: 11.6, accuracy: 5)
+        await main.core.updateLiveLocation(id, in: anna.key, lat: 48.3, lon: 11.7, accuracy: 5)
+        // Nur der neueste Stand wartet auf das Tablet.
+        let sent = try ownToTablet().compactMap { p -> LocationUpdate? in if case .media(.locationUpdate(let u)) = p.inner { return u } else { return nil } }
+        XCTAssertEqual(sent.map(\.lat), [48.3])
+        let running = await main.core.activeLiveLocations()
+        XCTAssertEqual(running.map(\.messageId), [id])
+        // Eine Position vom Tablet gilt hier nicht, ein Ende schon.
+        let now = Store.now()
+        try await fromTablet(try own(anna.key, .media(.locationUpdate(LocationUpdate(messageId: id, lat: 1, lon: 1, accuracy: 5, at: now, liveUntil: now + 60_000)))))
+        XCTAssertEqual(main.core.store.media(chat: anna.key, id: id)?.location?.lat, 48.3)
+        try await fromTablet(try own(anna.key, .media(.locationUpdate(LocationUpdate(messageId: id, lat: 48.3, lon: 11.7, accuracy: 5, at: now, liveUntil: now)))))
+        let after = await main.core.activeLiveLocations()
+        XCTAssertTrue(after.isEmpty)
+    }
+
+    // ---------------------------------------------------------------- Linkvorschauen (Konto-Einstellung)
+
+    func testLinkPreviewSettingIsSyncedAndAnOldSnapshotDoesNotOverwriteIt() async throws {
+        // Stand einer älteren Version, die den Namen noch nicht kannte.
+        var old = try XCTUnwrap(main.core.store.setting("devices.snap.settings").flatMap { try? JSONDecoder().decode([String: String].self, from: Data($0.utf8)) })
+        old[AccountSync.linkPreviews] = nil
+        main.core.store.setSetting("devices.snap.settings", String(decoding: try JSONEncoder().encode(old), as: UTF8.self))
+        await main.core.completeSettingsSnapshot()
+        _ = try toTablet()
+        func change(_ body: (inout PrivacySettings) -> Void) async throws -> [String: String] {
+            var p = await main.core.privacy
+            body(&p)
+            await main.core.setPrivacy(p)
+            var out = [String: String]()
+            for case .device(.ownSettings(let entries)) in try ownToTablet().map(\.inner) { for e in entries { out[e.key] = e.value } }
+            return out
+        }
+        let first = try await change { $0.typingIndicators = false }
+        XCTAssertEqual(first, [AccountSync.typing: "0"])
+        let second = try await change { $0.linkPreviews = false }
+        XCTAssertEqual(second, [AccountSync.linkPreviews: "0"])
+        try await fromTablet(try own(nil, .device(.ownSettings([OwnSetting(key: AccountSync.linkPreviews, value: "1", at: Store.now() + 10_000)]))))
+        let now = await main.core.privacy
+        XCTAssertTrue(now.linkPreviews)
+    }
+
+    // ---------------------------------------------------------------- Status aus Netzen
+
+    func testRunningNetStoriesAreHandedOverOnce() async throws {
+        let bridge = KeyPair.generate().publicKey.hex
+        let author = NetIds.ghost(bridge, "whatsapp", "@whatsapp_1:bridge.meshup.invalid"), chat = NetIds.chat(bridge, "!status:bridge.meshup.invalid")
+        var story = StoryPayload(id: "w1", sentAt: Store.now() - 60_000, kind: StoryKind.text, text: "Sonne!", expiresInMs: StoryRules.ttlMs)
+        story.font = 1
+        let handed = OwnNetStory(bridge: bridge, author: author, network: "whatsapp", chat: chat, event: "$s1", at: story.sentAt, story: story, viewed: true)
+        // Bridge hier nicht gekoppelt: verworfen.
+        try await fromTablet(try own(nil, .device(.ownNetStory(handed))))
+        let id = NetStoryRules.storyId(bridge: bridge, eventId: "$s1")
+        XCTAssertNil(main.core.store.story(id))
+        var b = NetBridge(key: bridge, name: "Bridge", createdAt: 1)
+        b.pairedAt = 1
+        main.core.store.upsertNetBridge(b)
+        try await fromTablet(try own(nil, .device(.ownNetStory(handed))))
+        let stored = try XCTUnwrap(main.core.store.story(id))
+        XCTAssertEqual(stored.author, author)
+        XCTAssertEqual(stored.text, "Sonne!")
+        XCTAssertTrue(stored.viewed)
+        XCTAssertEqual(main.core.store.netStory(id)?.chat, chat)
+        // Fremder Verfasser: gehört nicht zur Bridge.
+        var wrong = handed
+        wrong.author = anna.key
+        wrong.event = "$s2"
+        try await fromTablet(try own(nil, .device(.ownNetStory(wrong))))
+        XCTAssertNil(main.core.store.story(NetStoryRules.storyId(bridge: bridge, eventId: "$s2")))
+        // Und andersherum: das Hauptgerät reicht laufende einmal nach.
+        _ = try toTablet()
+        await main.core.handOverNetStories()
+        let out = try ownToTablet().compactMap { p -> OwnNetStory? in if case .device(.ownNetStory(let s)) = p.inner { return s } else { return nil } }
+        XCTAssertEqual(out.map(\.event), ["$s1"])
+        XCTAssertEqual(out.first?.author, author)
+        XCTAssertEqual(out.first?.story.text, "Sonne!")
+        XCTAssertEqual(out.first?.viewed, true)
+        await main.core.handOverNetStories()
+        XCTAssertTrue(try ownToTablet().isEmpty)
+    }
+
     func testContactAndChatFromTabletLastChangeWins() async throws {
         let now = Store.now()
         try await fromTablet(try own(nil, .device(.ownContact(OwnContact(key: anna.key, at: now + 10, alias: "Anni")))))

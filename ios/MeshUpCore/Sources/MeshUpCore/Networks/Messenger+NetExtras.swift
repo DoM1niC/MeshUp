@@ -216,7 +216,8 @@ extension Messenger {
     }
 
     /// Status eines Kontakts im Netz (StoryRepository.receiveNet): 24 Stunden ab der Zeit des Netzes, ohne Benachrichtigung.
-    /// Fotos über 600 KiB und Videos kommen als Datei-Angebot – hier steht ihr Vorschaubild.
+    /// Fotos über 600 KiB und Videos kommen als Datei-Angebot: Bis die Datei da ist, steht hier ihr Vorschaubild (Fotos lädt sonst der
+    /// Betrachter beim Ansehen).
     func receiveNetStory(_ b: NetBridge, author: String, network: String, chat: String, eventId: String, at: Int64, _ p: StoryPayload) {
         let now = Store.now()
         let expiresAt = NetStoryRules.expiresAt(at, now: now)
@@ -231,6 +232,7 @@ extension Messenger {
             if let bytes = p.image, bytes.count <= StoryRules.maxReceivedImage {
                 image = bytes
             } else if let offer = p.file, offer.mime.hasPrefix("image/") {
+                file = offer
                 image = offer.thumbnail.flatMap { $0.count <= StoryRules.maxThumbnail ? $0 : nil }
             } else {
                 return

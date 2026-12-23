@@ -29,12 +29,16 @@ final class AndroidPairSource: @unchecked Sendable {
         var groupsAddPolicy: Int?
         var silenceUnknownCallers: Bool?
         var defaultDisappearingMs: Int64?
+        var linkPreviews: Bool?
         var mapPreviews: Bool?
         var storyPrivacy: Int?
         var storyExcept: [String]?
         var storyOnly: [String]?
         var storyAllowSave: Bool?
         var storyMuted: [String]?
+        /// Filter-Chips der Chatliste: Zahl je Chip und ausgeblendete (ChatFilterOrder).
+        var chatFilterPositions: [String: Int64]?
+        var chatFiltersHidden: [String]?
     }
 
     /// PendingSettings der App: Einstellungen, App-Ordner des Hauptgeräts, Namen der eigenen Geräte, Zeitpunkt des Schnappschusses.
@@ -229,6 +233,7 @@ extension Messenger {
             (AccountSync.groupsAdd, a.groupsAddPolicy.map(String.init)),
             (AccountSync.silenceUnknown, flag(a.silenceUnknownCallers)),
             (AccountSync.defaultTimer, a.defaultDisappearingMs.map { String($0) }),
+            (AccountSync.linkPreviews, flag(a.linkPreviews)),
             (AccountSync.mapPreviews, flag(a.mapPreviews)),
             (AccountSync.storyPrivacy, a.storyPrivacy.map(String.init)),
             (AccountSync.storyExcept, a.storyExcept.map { $0.sorted().joined(separator: ",") }),
@@ -240,6 +245,12 @@ extension Messenger {
         }
         for author in (a.storyMuted ?? []).prefix(AccountSync.maxEntries) {
             _ = AccountSync.decode(store, AccountSync.storyMutedPrefix + author, "1")
+        }
+        if a.chatFilterPositions != nil || a.chatFiltersHidden != nil {
+            var chips = store.chatFilterSettings()
+            for (key, position) in a.chatFilterPositions ?? [:] { chips = ChatFilterSync.decode(chips, ChatFilterSync.posKey(key), String(position)) ?? chips }
+            for key in a.chatFiltersHidden ?? [] { chips = ChatFilterSync.decode(chips, ChatFilterSync.hiddenKey(key), "1") ?? chips }
+            store.setChatFilterSettings(chips)
         }
     }
 

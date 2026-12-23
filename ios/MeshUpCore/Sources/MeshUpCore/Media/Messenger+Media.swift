@@ -271,13 +271,14 @@ extension Messenger {
         return result
     }
 
-    /// Nach dem Speichern: Medien, Anhänge, Reihenfolge im Album; Anfragen und Live-Standorte abgleichen.
-    func applyIncomingMedia(_ sender: String, _ id: String, _ incoming: IncomingMedia, now: Int64) async {
+    /// Nach dem Speichern: Medien, Anhänge, Reihenfolge im Album; Anfragen und Live-Standorte abgleichen. [outgoing]: eigene Nachricht
+    /// von einem anderen eigenen Gerät – ihr Live-Standort beantwortet die Bitte des Gegenübers, nicht die eigene.
+    func applyIncomingMedia(_ sender: String, _ id: String, _ incoming: IncomingMedia, now: Int64, outgoing: Bool = false) async {
         guard let media = incoming.media else { return }
         for a in incoming.attachments { store.setAttachment(chat: sender, id: id, kind: a.kind, a.data) }
         store.setMedia(chat: sender, id: id, media)
         if let at = incoming.receivedAt { store.setReceivedAt(chat: sender, id: id, at) }
-        if media.locationRequest != nil {
+        if media.locationRequest != nil, !outgoing {
             // Je Chat höchstens eine offene Anfrage; teile ich schon live, ist sie damit beantwortet.
             for old in store.messagesWithMedia(chat: sender, outgoing: false, where: { $0.locationRequest?.answer == MessageMedia.LocationRequest.open })
             where old.id != id {
@@ -289,7 +290,11 @@ extension Messenger {
                 store.updateMedia(chat: sender, id: id) { $0.locationRequest?.answer = MessageMedia.LocationRequest.shared }
             }
         }
-        if let l = media.location, l.isLive {
+        if outgoing {
+            if let request = media.location?.requestId {
+                store.updateMedia(chat: sender, id: request) { $0.locationRequest?.answer = MessageMedia.LocationRequest.shared }
+            }
+        } else if let l = media.location, l.isLive {
             // Live-Standort des Gegenübers: die eigene offene Anfrage ist damit erledigt.
             for r in store.messagesWithMedia(chat: sender, outgoing: true, where: { $0.locationRequest?.answer == MessageMedia.LocationRequest.open }) {
                 store.updateMedia(chat: sender, id: r.id) { $0.locationRequest?.answer = MessageMedia.LocationRequest.shared }

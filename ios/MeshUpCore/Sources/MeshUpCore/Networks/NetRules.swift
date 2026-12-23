@@ -109,6 +109,14 @@ public enum NetStoryRules {
         "n" + String(Crypto.sha256(Data("\(bridge)|\(eventId)".utf8)).hex.prefix(31))
     }
 
+    /// Status aus dem Netz, den ein eigenes Gerät nachreicht (Payload.OwnNetStory): Verfasser (Kontakt im Netz bzw. das eigene Konto
+    /// [myKey]) und Status-Chat gehören zur Bridge, die Ereignis-ID ist vernünftig.
+    static func fromOwnDevice(bridge: String, author: String, chat: String, event: String, myKey: String) -> Bool {
+        guard bridge.count == 64, !event.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, event.count <= 255 else { return false }
+        let prefix = NetIds.prefix + NetIds.bridgeTag(bridge) + ":"
+        return chat.hasPrefix(prefix) && (author == myKey || author.hasPrefix(prefix))
+    }
+
     /// Ablauf: 24 Stunden ab der Zeit des Netzes ([at], höchstens jetzt).
     public static func expiresAt(_ at: Int64, now: Int64) -> Int64 { ((1...max(1, now)).contains(at) ? at : now) + StoryRules.ttlMs }
 

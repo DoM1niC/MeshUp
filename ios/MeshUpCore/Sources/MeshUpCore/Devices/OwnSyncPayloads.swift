@@ -336,3 +336,53 @@ public struct OwnStickers: Equatable, Sendable {
         reply = try o.bool("reply") ?? false
     }
 }
+
+/// Laufender Status aus dem Netz einer Bridge für ein eigenes Gerät (Payload.OwnNetStory): alles, was der Empfang vom Gateway
+/// braucht – ein neues Gerät bekommt von dort nur Status ab seiner Kopplung.
+public struct OwnNetStory: Equatable, Sendable {
+    public var bridge: String
+    /// Kontakt im Netz bzw. das eigene Konto.
+    public var author: String
+    public var network: String
+    /// Status-Chat und Ereignis im Netz.
+    public var chat: String
+    public var event: String
+    public var at: Int64
+    public var story: StoryPayload
+    public var viewed: Bool
+
+    public init(bridge: String, author: String, network: String, chat: String, event: String, at: Int64, story: StoryPayload, viewed: Bool = false) {
+        self.bridge = bridge
+        self.author = author
+        self.network = network
+        self.chat = chat
+        self.event = event
+        self.at = at
+        self.story = story
+        self.viewed = viewed
+    }
+
+    init(_ o: KotlinxObject) throws {
+        guard let s = try o.object("story") else { throw CBORError("own-net-story: story fehlt") }
+        self.init(bridge: try o.requiredString("bridge"), author: try o.requiredString("author"), network: try o.requiredString("network"),
+                  chat: try o.requiredString("chat"), event: try o.requiredString("event"), at: try o.requiredInt64("at"), story: try StoryPayload(s),
+                  viewed: try o.bool("viewed") ?? false)
+    }
+
+    func write(_ w: inout CBORWriter) {
+        for (name, value) in [("bridge", bridge), ("author", author), ("network", network), ("chat", chat), ("event", event)] {
+            w.text(name)
+            w.text(value)
+        }
+        w.text("at")
+        w.int(at)
+        w.text("story")
+        w.startMap()
+        story.write(&w)
+        w.end()
+        if viewed {
+            w.text("viewed")
+            w.bool(true)
+        }
+    }
+}

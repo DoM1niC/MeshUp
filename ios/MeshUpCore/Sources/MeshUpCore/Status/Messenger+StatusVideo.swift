@@ -43,13 +43,15 @@ extension Messenger {
     }
 
     /// Manifest eines empfangenen Videostatus bei der Dateiübertragung anmelden (registerIncoming). Aus einem Netz ([netChat] =
-    /// sein Status-Chat) erst auf Antippen: Das Gateway holt das Video dann bei der Bridge, oft ohne Prüfsummen.
+    /// sein Status-Chat) Videos erst auf Antippen: Das Gateway holt das Video dann bei der Bridge, oft ohne Prüfsummen.
     func registerStoryVideo(_ file: StoryFile, author: String, id: String, netChat: String? = nil) {
         guard let o = try? KotlinxObject(file.raw, context: "story.file"), let offer = try? FileOffer(o) else { return }
         let files = self.files
+        // Aus einem Netz nur große Fotos, wenn „Medien sofort laden“ an ist.
+        let auto = offer.size <= StoryRules.autoDownloadBytes && (netChat == nil || (netMediaAuto && offer.mime.hasPrefix("image/")))
         Task {
-            _ = await files.registerIncoming(offer, chat: netChat ?? author, messageId: StoryRules.envelopeTag(id),
-                                             autoDownload: netChat == nil && offer.size <= StoryRules.autoDownloadBytes, verifyByKey: netChat != nil)
+            _ = await files.registerIncoming(offer, chat: netChat ?? author, messageId: StoryRules.envelopeTag(id), autoDownload: auto,
+                                             verifyByKey: netChat != nil)
             await self.refreshWanted()
         }
     }

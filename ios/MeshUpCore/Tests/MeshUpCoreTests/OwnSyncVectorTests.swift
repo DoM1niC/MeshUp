@@ -24,6 +24,12 @@ final class OwnSyncVectorTests: XCTestCase {
         group.banned = [GroupMember(key: fill(32, 0x44), name: "X")]
         group.invite = fill(16, 0x33)
         let sticker = StickerData(id: String(repeating: "ab", count: 32), mime: "image/webp", data: Data([1, 2, 3]), still: Data([9]), emoji: "😀")
+        var text = StoryPayload(id: "n1", sentAt: at, kind: StoryKind.text, text: "Hallo", expiresInMs: 3_600_000)
+        text.background = Int(Int32(bitPattern: 0xFF11_2233))
+        var photo = StoryPayload(id: "n2", sentAt: at, kind: StoryKind.image, expiresInMs: 60_000)
+        photo.image = Data([1, 2, 3])
+        photo.width = 4
+        photo.height = 5
         let expected: [String: DevicePayload] = [
             "own-group": .ownGroup(OwnGroup(group: group, clocks: [OwnClockInfo(item: "g.name", at: at), OwnClockInfo(item: "g.m.\(bea)", at: at + 1)],
                                             joined: [bea], rejected: [String(repeating: "44", count: 32)])),
@@ -44,6 +50,10 @@ final class OwnSyncVectorTests: XCTestCase {
                 stickers: [sticker], want: [String(repeating: "12", count: 32)], merge: true, reply: true)),
             "own-stickers-plain": .ownStickers(OwnStickers()),
             "own-stickers-order-empty": .ownStickers(OwnStickers(order: [])),
+            "own-net-story": .ownNetStory(OwnNetStory(bridge: bea, author: "x:22232425:whatsapp:AbC", network: "whatsapp", chat: "x:22232425:QrS", event: "$event1",
+                                                      at: at, story: text, viewed: true)),
+            "own-net-story-plain": .ownNetStory(OwnNetStory(bridge: bea, author: "x:22232425:whatsapp:AbC", network: "whatsapp", chat: "x:22232425:QrS",
+                                                            event: "$event2", at: at, story: photo)),
         ]
         var seen = 0
         for c in v.list("payloads") {

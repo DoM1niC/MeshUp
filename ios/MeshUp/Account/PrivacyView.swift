@@ -75,7 +75,7 @@ struct PrivacyView: View {
                 }
             }
             Section {
-                Toggle("Linkvorschauen erstellen", isOn: Binding(get: { account.linkPreviews }, set: { account.linkPreviews = $0 }))
+                Toggle("Linkvorschauen erstellen", isOn: Binding(get: { account.privacy.linkPreviews }, set: { v in Task { await account.setPrivacy { $0.linkPreviews = v } } }))
                 Toggle("Kartenausschnitte laden", isOn: Binding(get: { account.privacy.mapPreviews }, set: { v in Task { await account.setPrivacy { $0.mapPreviews = v } } }))
             } header: {
                 Text("Erweitert")

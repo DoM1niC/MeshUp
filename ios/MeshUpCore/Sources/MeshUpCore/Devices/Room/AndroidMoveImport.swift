@@ -144,12 +144,15 @@ extension AndroidPairSource.AccountSettings {
         groupsAddPolicy = int(Key.groups)
         silenceUnknownCallers = bool(Key.silenceUnknown)
         if case .long(let v) = p[Key.defaultTimer] { defaultDisappearingMs = v }
+        linkPreviews = bool(Key.linkPreviews)
         mapPreviews = bool(Key.mapPreviews)
         storyPrivacy = int(Key.storyPrivacy)
         storyExcept = strings(Key.storyExcept)
         storyOnly = strings(Key.storyOnly)
         storyAllowSave = bool(Key.storyAllowSave)
         storyMuted = strings(Key.storyMuted)
+        chatFilterPositions = strings(Key.chatFilterPositions).map { ChatFilterOrder.decodePositions(Set($0)) }
+        chatFiltersHidden = strings(Key.chatFiltersHidden)
     }
 }
 

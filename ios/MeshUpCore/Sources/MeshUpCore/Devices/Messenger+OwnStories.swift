@@ -4,7 +4,8 @@ import Foundation
 /// gelöscht werden, erscheinen bzw. verschwinden auf den anderen eigenen Geräten als eigene (`own` ohne Chat, Inhalt
 /// story bzw. story-delete). Fremde Status, die hier angesehen oder geliked werden, gelten dort ebenso (`own` mit dem
 /// Verfasser als Chat, Inhalt story-view) – unabhängig von Lesebestätigungen. Ansichten und Likes der Kontakte für eigene
-/// Status schicken die Kontakte an alle Geräte des Kontos (bzw. über die Brücke des Hauptgeräts).
+/// Status schicken die Kontakte an alle Geräte des Kontos (bzw. über die Brücke des Hauptgeräts). Laufende Status aus einem Netz
+/// reicht das Hauptgerät einem eigenen Gerät einmal nach (own-net-story).
 extension Messenger {
     // ---------------------------------------------------------------- Senden (Haken in Status/Messenger+Status.swift)
 
@@ -98,5 +99,82 @@ extension Messenger {
             }
         }
         if changed { emit(.changed(chat: nil)) }
+    }
+
+    // ---------------------------------------------------------------- Status aus Netzen nachreichen
+
+    /// Eigene Geräte, die die laufenden Status aus den Netzen schon bekommen haben.
+    private static let netStoryHandoffKey = "net.storyHandoff"
+
+    /// Beim Start und nach einer Kopplung (AppContainer): Das Gateway schickt einem eigenen Gerät Status aus Netzen erst ab seiner
+    /// Kopplung – das Hauptgerät reicht jedem einmal nach, was gerade läuft.
+    func handOverNetStoriesLater(after delay: Duration = .seconds(8)) {
+        guard isPrimary, !store.netBridges().isEmpty else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            await self?.handOverNetStories()
+        }
+    }
+
+    func handOverNetStories() async {
+        guard isPrimary else { return }
+        for d in syncDevices() { await handOverNetStories(to: d) }
+    }
+
+    /// Die laufenden Status aus den Netzen einmal an das eigene Gerät [device].
+    func handOverNetStories(to device: String) async {
+        var done = store.setting(Messenger.netStoryHandoffKey).flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) } ?? []
+        guard !done.contains(device), !store.netBridges().isEmpty else { return }
+        done.append(device)
+        if let data = try? JSONEncoder().encode(Array(done.suffix(32))) { store.setSetting(Messenger.netStoryHandoffKey, String(decoding: data, as: UTF8.self)) }
+        let ids = shareNetStories(with: device)
+        guard !ids.isEmpty else { return }
+        log.info("Laufende Status aus den Netzen an das eigene Gerät \(String(device.prefix(8)), privacy: .public) (\(ids.count) Umschläge)")
+        await engine.announce(ids)
+        await refreshWanted()
+    }
+
+    /// Je laufendem Status aus einem Netz ein own-net-story (shareNetStoriesWithOwnDevice): Bilder klein im Inhalt, große und Videos
+    /// als Angebot – die Blöcke hat das Gateway, solange der Status läuft. Doppelte erkennt das Gerät an der festen ID.
+    private func shareNetStories(with device: String) -> [String] {
+        let now = Store.now()
+        var ids = [String]()
+        for s in store.stories(now: now) {
+            let remaining = s.expiresAt - now
+            guard remaining >= StoryRules.minResendMs, let link = store.netStory(s.id), let story = netDevicePayload(s, remaining: remaining) else { continue }
+            let payload = OwnNetStory(bridge: link.bridge, author: s.author, network: link.network, chat: link.chat, event: link.eventId, at: s.sentAt,
+                                      story: story, viewed: s.viewed)
+            guard let inner = try? Payload.device(.ownNetStory(payload)).encode() else { continue }
+            let own = OwnPayload(chat: nil, inner: inner, tag: StoryRules.envelopeTag(s.id), push: pushEndpoint)
+            if let bytes = try? Payload.device(.own(own)).encode(), let id = try? sealToOwnDevice(bytes, device: device, ttlMs: remaining) { ids.append(id) }
+        }
+        return ids
+    }
+
+    /// Inhalt eines laufenden Status aus dem Netz, wie ihn [receiveNetStory] vom Gateway erwartet.
+    private func netDevicePayload(_ s: Story, remaining: Int64) -> StoryPayload? {
+        if s.kind == StoryKind.image, let file = s.file {
+            var p = StoryPayload(id: s.id, sentAt: s.sentAt, kind: s.kind, text: s.text, expiresInMs: remaining)
+            p.file = file
+            p.width = s.width
+            p.height = s.height
+            p.link = s.link
+            return p
+        }
+        guard var p = storyPayload(s, remaining: remaining) else { return nil }
+        p.noSave = false
+        p.mentions = []
+        return p
+    }
+
+    /// Status aus dem Netz vom Hauptgerät (receiveNetFromOwn): wie vom Gateway ablegen, wenn die Bridge hier gekoppelt ist und Verfasser
+    /// und Status-Chat zu ihr gehören; dort schon angesehen → hier auch (ohne Rückmeldung ans Netz).
+    func applyOwnNetStory(_ p: OwnNetStory) {
+        guard NetStoryRules.fromOwnDevice(bridge: p.bridge, author: p.author, chat: p.chat, event: p.event, myKey: myKey),
+              let b = store.netBridge(p.bridge), b.paired else { return }
+        let network = p.network.lowercased()
+        guard !network.trimmingCharacters(in: .whitespaces).isEmpty, network.count <= 32 else { return }
+        receiveNetStory(b, author: p.author, network: network, chat: p.chat, eventId: p.event, at: p.at, p.story)
+        if p.viewed, store.markStoryViewed(NetStoryRules.storyId(bridge: p.bridge, eventId: p.event)) { emit(.changed(chat: nil)) }
     }
 }

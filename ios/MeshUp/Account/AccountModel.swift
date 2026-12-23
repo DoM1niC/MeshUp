@@ -26,17 +26,6 @@ final class AccountModel {
     /// Hinweis, wenn das Gerät keine Sperre hat (ohne Face ID bzw. Gerätecode lässt sich nichts sperren).
     var noDeviceLock = false
 
-    /// Linkvorschauen beim Senden laden (LinkPreviews.swift fragt hier nach).
-    var linkPreviews: Bool {
-        get { linkPreviewSetting }
-        set {
-            UserDefaults.standard.set(newValue, forKey: Self.linkPreviewsKey)
-            linkPreviewSetting = newValue
-        }
-    }
-    private var linkPreviewSetting = UserDefaults.standard.object(forKey: AccountModel.linkPreviewsKey) as? Bool ?? true
-    nonisolated static let linkPreviewsKey = "linkPreviews"
-
     private var messenger: Messenger? { AppModel.shared.messenger }
 
     /// Verzeichnis-Eintrag erneuern (alle 12 Stunden fällig, Discovery/Messenger+Discovery.swift) – höchstens alle 10 Minuten nachsehen.
@@ -49,6 +38,7 @@ final class AccountModel {
             Task { await m.reconcileDirectory() }
         }
         privacy = await m.privacy
+        if LinkPreviews.enabled != privacy.linkPreviews { LinkPreviews.enabled = privacy.linkPreviews }
         blocked = await m.blockedContacts()
         locked = await m.lockedChats()
         lockState = await m.chatLockState

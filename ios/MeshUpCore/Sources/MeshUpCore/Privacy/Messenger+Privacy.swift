@@ -11,6 +11,7 @@ extension Messenger {
         p.typingIndicators = store.setting("privacy.typing") != "0"
         p.groupsAdd = store.setting("privacy.groupsAdd") == "1" ? .contacts : .everyone
         p.silenceUnknownCallers = store.setting("privacy.silenceUnknown") == "1"
+        p.linkPreviews = store.setting("privacy.linkPreviews") != "0"
         p.mapPreviews = store.setting("privacy.mapPreviews") != "0"
         p.defaultTimerMs = DefaultTimer.clamp(Int64(store.setting(DefaultTimer.setting) ?? "") ?? 0)
         return p
@@ -26,6 +27,7 @@ extension Messenger {
         store.setSetting("privacy.typing", p.typingIndicators ? nil : "0")
         store.setSetting("privacy.groupsAdd", p.groupsAdd == .everyone ? nil : "1")
         store.setSetting("privacy.silenceUnknown", p.silenceUnknownCallers ? "1" : nil)
+        store.setSetting("privacy.linkPreviews", p.linkPreviews ? nil : "0")
         store.setSetting("privacy.mapPreviews", p.mapPreviews ? nil : "0")
         let timer = DefaultTimer.clamp(p.defaultTimerMs)
         store.setSetting(DefaultTimer.setting, timer > 0 ? String(timer) : nil)

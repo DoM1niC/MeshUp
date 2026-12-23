@@ -1,9 +1,8 @@
 import Foundation
 
 /// Welche Konto-Einstellungen sich zwischen den eigenen Geräten abgleichen und wie sie als Text gehen (data.AccountSync der
-/// App, Payload „own-settings“). Die Namen sind die der App; iOS übernimmt die, für die es eine Einstellung hat, und überliest
-/// die übrigen wie eine ältere App-Version unbekannte Namen (Linkvorschauen) – ihre Uhr bleibt dann auch hier unberührt. Die
-/// Filter-Chips über der Chatliste (Reihenfolge und „ausgeblendet“) führt Chats/Messenger+ChatFilters.swift.
+/// App, Payload „own-settings“). Die Namen sind die der App; Unbekannte
+/// überliest iOS wie eine ältere App-Version – ihre Uhr bleibt dann auch hier unberührt. Die Filter-Chips über der Chatliste (Reihenfolge und „ausgeblendet“) führt Chats/Messenger+ChatFilters.swift.
 public enum AccountSync {
     public static let readReceipts = "readReceipts"
     public static let typing = "typingIndicators"
@@ -15,6 +14,7 @@ public enum AccountSync {
     public static let silenceUnknown = "silenceUnknownCallers"
     /// Standard-Nachrichtendauer neuer Chats in ms (DEFAULT_TIMER der App, 0…90 Tage; Privacy/Messenger+DefaultTimer.swift).
     public static let defaultTimer = "defaultDisappearingMs"
+    public static let linkPreviews = "linkPreviews"
     public static let mapPreviews = "mapPreviews"
     public static let storyPrivacy = "storyPrivacy"
     public static let storyExcept = "storyExcept"
@@ -47,6 +47,7 @@ public enum AccountSync {
         groupsAdd: .number(setting: "privacy.groupsAdd", range: 0...1, storeZeroAsNil: true),
         silenceUnknown: .flag(setting: "privacy.silenceUnknown", defaultOn: false, onValue: "1", offValue: nil),
         defaultTimer: .number(setting: DefaultTimer.setting, range: 0...Int(DefaultTimer.maxMs), storeZeroAsNil: true),
+        linkPreviews: .flag(setting: "privacy.linkPreviews", defaultOn: true, onValue: nil, offValue: "0"),
         mapPreviews: .flag(setting: "privacy.mapPreviews", defaultOn: true, onValue: nil, offValue: "0"),
         storyPrivacy: .number(setting: "status.privacy", range: 0...2, storeZeroAsNil: false),
         storyExcept: .keys(setting: "status.except"),

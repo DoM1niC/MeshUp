@@ -5,6 +5,13 @@ import UIKit
 
 /// Linkvorschau beim Senden (LinkPresentation): Titel und ein kleines JPEG wie in der Android-App (net/), höchstens 4 s.
 enum LinkPreviews {
+    /// Abschaltbar unter Datenschutz → Erweitert. Die Einstellung gehört zum Konto (PrivacySettings.linkPreviews); ihr Abbild in der
+    /// App-Gruppe (Account/AccountModel.swift) lesen auch die Erweiterungen zum Teilen.
+    static var enabled: Bool {
+        get { AppGroup.defaults.object(forKey: "linkPreviews") as? Bool ?? true }
+        set { AppGroup.defaults.set(newValue, forKey: "linkPreviews") }
+    }
+
     static func firstURL(in text: String) -> URL? {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
         let range = NSRange(text.startIndex..., in: text)
@@ -13,8 +20,7 @@ enum LinkPreviews {
 
     @MainActor
     static func fetch(for text: String) async -> LinkPreview? {
-        // Abschaltbar unter Datenschutz → Erweitert (Account/AccountModel.swift, Schlüssel „linkPreviews“).
-        guard UserDefaults.standard.object(forKey: "linkPreviews") as? Bool ?? true, let url = firstURL(in: text) else { return nil }
+        guard enabled, let url = firstURL(in: text) else { return nil }
         // Mit Proxy: LinkPresentation ginge daran vorbei – die Seite über den Proxy laden (Transport/ProxiedPage.swift im Kern).
         if NetProxy.current != nil {
             guard let page = await ProxiedPage.preview(url) else { return nil }

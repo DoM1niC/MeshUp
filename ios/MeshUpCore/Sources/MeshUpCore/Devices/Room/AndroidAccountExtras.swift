@@ -119,11 +119,13 @@ extension Messenger {
             switch kind {
             case StoryKind.text:
                 guard s.text?.isEmpty == false else { continue }
-            case StoryKind.image:
-                guard image != nil else { continue }
-            case StoryKind.video:
-                guard let fileId = r.text("fileId"), let f = source.rows("SELECT * FROM files WHERE fileId = ?", [.text(fileId)]).first,
-                      var offer = Messenger.androidFileOffer(f, message: nil) else { continue }
+            case StoryKind.image, StoryKind.video:
+                // Große Fotos aus einem Netz haben wie Videos eine Datei, kleine Fotos nur das Bild.
+                let row = r.text("fileId").flatMap { source.rows("SELECT * FROM files WHERE fileId = ?", [.text($0)]).first }
+                guard var offer = row.flatMap({ Messenger.androidFileOffer($0, message: nil) }) else {
+                    if kind == StoryKind.image, image != nil { break }
+                    continue
+                }
                 offer.thumbnail = image.flatMap { $0.count <= StoryRules.maxThumbnail ? $0 : nil }
                 offer.width = s.width
                 offer.height = s.height

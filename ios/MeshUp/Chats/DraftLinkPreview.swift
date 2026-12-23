@@ -29,11 +29,10 @@ final class DraftLinkPreview {
     @ObservationIgnored private var cache = [String: LinkPreview]()
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    private static var enabled: Bool { UserDefaults.standard.object(forKey: "linkPreviews") as? Bool ?? true }
 
     /// Eingabe geändert: Vorschau zum ersten Link.
     func update(_ text: String) {
-        guard Self.enabled, let url = LinkPreviews.firstURL(in: text)?.absoluteString, url != dismissed else {
+        guard LinkPreviews.enabled, let url = LinkPreviews.firstURL(in: text)?.absoluteString, url != dismissed else {
             task?.cancel()
             if state != nil { state = nil }
             return
@@ -67,7 +66,7 @@ final class DraftLinkPreview {
     func take(for text: String) -> Choice {
         let url = LinkPreviews.firstURL(in: text)?.absoluteString
         let choice: Choice
-        if url == nil || !Self.enabled || url == dismissed {
+        if url == nil || !LinkPreviews.enabled || url == dismissed {
             choice = .none
         } else if let s = state, s.url == url, let p = s.preview {
             choice = .ready(p)

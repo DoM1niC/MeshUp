@@ -216,7 +216,7 @@ final class OwnSyncRulesTests: XCTestCase {
             OwnSetting(key: AccountSync.storyExcept, value: "\(ben),\(anna)", at: 10),
             OwnSetting(key: AccountSync.storyMutedPrefix + anna, value: "1", at: 10),
             // Unbekannt bzw. ungültig: überlesen, wie eine ältere App-Version.
-            OwnSetting(key: "linkPreviews", value: "0", at: 10),
+            OwnSetting(key: "spaeter", value: "0", at: 10),
             OwnSetting(key: AccountSync.lastSeenVisibility, value: "7", at: 10),
         ]) { clocks[$0] }
         XCTAssertEqual(Set(won.keys), [AccountSync.readReceipts, AccountSync.photoVisibility, AccountSync.groupsAdd, AccountSync.storyExcept,

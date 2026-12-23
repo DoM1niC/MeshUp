@@ -2,7 +2,7 @@ import Foundation
 
 /// Eigenes Profil und Konto-Einstellungen der App (data.AccountSettings) aus diesem iPhone: für account/settings.json der
 /// Kopplungsdatei ([json]) und den DataStore beim Umzug. Die Werte haben die Bedeutung der App (über die Namen des Abgleichs,
-/// [AccountSync]); was iOS nicht kennt (Linkvorschauen, Filter-Chips), fehlt – die App nimmt ihre Vorgabe.
+/// [AccountSync]); was iOS nicht kennt, fehlt – die App nimmt ihre Vorgabe.
 struct RoomAccount: Sendable, Equatable {
     var name = ""
     var about = ""
@@ -22,6 +22,7 @@ struct RoomAccount: Sendable, Equatable {
     var silenceUnknownCallers = false
     /// Standard-Nachrichtendauer neuer Chats (ms, 0 = aus).
     var defaultDisappearingMs: Int64 = 0
+    var linkPreviews = true
     var mapPreviews = true
     var storyPrivacy = 0
     var storyExcept: [String] = []
@@ -30,6 +31,9 @@ struct RoomAccount: Sendable, Equatable {
     var storyMuted: [String] = []
     /// Push-Adresse dieses Geräts, wie Kontakte sie kennen (ein Android-Zweitgerät nennt sie weiter).
     var pushEndpoint: String?
+    /// Filter-Chips der Chatliste (ChatFilterOrder): Zahl je Chip und ausgeblendete.
+    var chatFilterPositions: [String: Int64] = [:]
+    var chatFiltersHidden: [String] = []
 
     /// JSON wie kotlinx (AccountBackup.json der App: Felder in der Reihenfolge von AccountSettings, Vorgabewerte weggelassen).
     var json: String {
@@ -51,6 +55,7 @@ struct RoomAccount: Sendable, Equatable {
         add("groupsAddPolicy", .int(groupsAddPolicy), unless: groupsAddPolicy == 0)
         add("silenceUnknownCallers", .bool(silenceUnknownCallers), unless: !silenceUnknownCallers)
         add("defaultDisappearingMs", .int(Int(defaultDisappearingMs)), unless: defaultDisappearingMs == 0)
+        add("linkPreviews", .bool(linkPreviews), unless: linkPreviews)
         add("mapPreviews", .bool(mapPreviews), unless: mapPreviews)
         add("storyPrivacy", .int(storyPrivacy), unless: storyPrivacy == 0)
         add("storyExcept", .strings(storyExcept), unless: storyExcept.isEmpty)
@@ -58,6 +63,9 @@ struct RoomAccount: Sendable, Equatable {
         add("storyAllowSave", .bool(storyAllowSave), unless: storyAllowSave)
         add("storyMuted", .strings(storyMuted), unless: storyMuted.isEmpty)
         add("pushEndpoint", .string(pushEndpoint ?? ""), unless: pushEndpoint == nil)
+        add("chatFilterPositions", .raw(RoomExport.json(chatFilterPositions.sorted { $0.key < $1.key }.map { ($0.key, .int(Int($0.value))) })),
+            unless: chatFilterPositions.isEmpty)
+        add("chatFiltersHidden", .strings(chatFiltersHidden), unless: chatFiltersHidden.isEmpty)
         return RoomExport.json(f)
     }
 }
@@ -82,12 +90,15 @@ extension RoomAccount {
         static let groups = "privacy_groups"
         static let silenceUnknown = "privacy_silence_unknown"
         static let defaultTimer = "privacy_default_timer"
+        static let linkPreviews = "privacy_link_previews"
         static let mapPreviews = "privacy_map_previews"
         static let storyPrivacy = "story_privacy"
         static let storyExcept = "story_except"
         static let storyOnly = "story_only"
         static let storyAllowSave = "story_allow_save"
         static let storyMuted = "story_muted"
+        static let chatFilterPositions = "chat_filter_positions"
+        static let chatFiltersHidden = "chat_filters_hidden"
         static let sosEnabled = "sos_enabled"
         static let sosContacts = "sos_contacts"
         static let sosNearbyDefault = "sos_nearby_default"
@@ -108,11 +119,14 @@ extension RoomAccount {
         p += [(Key.version, .long(profileVersion)), (Key.readReceipts, .bool(readReceipts)), (Key.typing, .bool(typingIndicators)),
               (Key.photo, .int(Int32(profilePhotoVisibility))), (Key.aboutVisibility, .int(Int32(aboutVisibility))),
               (Key.lastSeen, .int(Int32(lastSeenVisibility))), (Key.online, .int(Int32(onlineVisibility))), (Key.groups, .int(Int32(groupsAddPolicy))),
-              (Key.silenceUnknown, .bool(silenceUnknownCallers)), (Key.mapPreviews, .bool(mapPreviews)), (Key.storyPrivacy, .int(Int32(storyPrivacy))),
+              (Key.silenceUnknown, .bool(silenceUnknownCallers)), (Key.linkPreviews, .bool(linkPreviews)),
+              (Key.mapPreviews, .bool(mapPreviews)), (Key.storyPrivacy, .int(Int32(storyPrivacy))),
               (Key.storyExcept, .strings(storyExcept)), (Key.storyOnly, .strings(storyOnly)), (Key.storyAllowSave, .bool(storyAllowSave)),
               (Key.storyMuted, .strings(storyMuted))]
         // Standard-Nachrichtendauer nur, wenn gesetzt (fehlt = aus, wie die Vorgabe der App).
         if defaultDisappearingMs > 0 { p.append((Key.defaultTimer, .long(defaultDisappearingMs))) }
+        if !chatFilterPositions.isEmpty { p.append((Key.chatFilterPositions, .strings(ChatFilterOrder.encodePositions(chatFilterPositions).sorted()))) }
+        if !chatFiltersHidden.isEmpty { p.append((Key.chatFiltersHidden, .strings(chatFiltersHidden))) }
         return p
     }
 }
@@ -144,12 +158,16 @@ extension Messenger {
         a.groupsAddPolicy = number(AccountSync.groupsAdd)
         a.silenceUnknownCallers = flag(AccountSync.silenceUnknown)
         a.defaultDisappearingMs = Int64(AccountSync.encode(store, AccountSync.defaultTimer) ?? "") ?? 0
+        a.linkPreviews = flag(AccountSync.linkPreviews)
         a.mapPreviews = flag(AccountSync.mapPreviews)
         a.storyPrivacy = number(AccountSync.storyPrivacy)
         a.storyExcept = keys(AccountSync.storyExcept)
         a.storyOnly = keys(AccountSync.storyOnly)
         a.storyAllowSave = flag(AccountSync.storyAllowSave)
         a.storyMuted = store.mutedStoryAuthors().filter(\.isMeshKey).sorted()
+        let chips = store.chatFilterSettings()
+        a.chatFilterPositions = chips.positions
+        a.chatFiltersHidden = ChatFilterOrder.cleanHidden(chips.hidden).sorted()
         a.pushEndpoint = store.setting("push.endpoint").flatMap { $0.isEmpty ? nil : $0 }
         return a
     }

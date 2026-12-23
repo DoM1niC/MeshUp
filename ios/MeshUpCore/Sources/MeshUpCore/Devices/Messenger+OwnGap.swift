@@ -175,8 +175,10 @@ extension Messenger {
             item.latitude = l.lat
             item.longitude = l.lon
             item.accuracy = l.accuracy
-            // Live-Standort: läuft nur auf dem Gerät, das ihn teilt – das andere bekommt den letzten festen Stand.
             item.locationUpdatedAt = l.updatedAt
+            item.liveUntil = max(0, l.liveUntil)
+            // Eigener Live-Standort, den dieses Gerät teilt: Das andere zeigt ihn mit den Positionen von hier.
+            if m.outgoing, l.isLive { item.liveDevice = l.device ?? (l.isActive(now: Store.now()) ? myDevice : nil) }
         }
         item.expiresAt = m.expiresAt
         item.editedAt = editedAt
@@ -294,7 +296,13 @@ extension Messenger {
                 store.setExtras(chat: item.chat, id: item.id, poll: payload.poll, link: payload.link, thread: payload.thread, forwarded: payload.forwarded)
             }
             if let image = payload.image { store.setImage(chat: item.chat, id: item.id, data: image, width: payload.imageWidth, height: payload.imageHeight) }
-            await applyIncomingMedia(item.chat, item.id, incoming, now: now)
+            await applyIncomingMedia(item.chat, item.id, incoming, now: now, outgoing: item.outgoing)
+            if item.liveUntil > 0 { gapLiveLocation(item, now: now) }
+            if item.kind == GapRules.Kind.locationRequest, item.requestUntil > 0 {
+                var media = store.media(chat: item.chat, id: item.id) ?? MessageMedia()
+                media.locationRequest = .init(until: item.requestUntil, answer: (0...2).contains(item.requestState) ? item.requestState : 0)
+                store.setMedia(chat: item.chat, id: item.id, media)
+            }
         }
         if isGroupChat(item.chat) {
             let mentions = item.deleted ? [] : Mention.clean(item.mentions, text: item.text ?? "")
@@ -323,6 +331,23 @@ extension Messenger {
         if item.outgoing { gapReceipts(item.receipts, chat: item.chat, id: item.id) }
         store.clearOwnPending(item.id)
         return .inserted
+    }
+
+    /// Live-Standort einer gelieferten Nachricht (GapItems.entity): läuft weiter wie dort. Einen eigenen teilt nie dieses Gerät – ohne
+    /// das andere Gerät, das ihn misst, gilt er als beendet.
+    private func gapLiveLocation(_ item: GapItem, now: Int64) {
+        let sharing = item.liveDevice.flatMap { $0 != myDevice && $0.isMeshKey ? $0 : nil }
+        store.updateMedia(chat: item.chat, id: item.id) { media in
+            guard var l = media.location else { return }
+            l.liveUntil = min(item.liveUntil, now + Messenger.maxLiveMs)
+            if item.outgoing {
+                l.device = sharing
+                if sharing == nil { l.liveUntil = min(l.liveUntil, now) }
+            }
+            l.updatedAt = min(max(item.locationUpdatedAt, 0), now)
+            l.senderAt = max(item.sentAt, 1) + max(0, Messenger.difference(l.updatedAt, item.timestamp))
+            media.location = l
+        }
     }
 
     static func gapChoices(_ text: String) -> [Int] {

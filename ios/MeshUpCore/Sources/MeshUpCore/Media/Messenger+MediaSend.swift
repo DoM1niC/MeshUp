@@ -475,14 +475,15 @@ extension Messenger {
 
     /// Eigene laufende Live-Standorte (Chat, Nachricht, bis wann) – für die Standortermittlung der App.
     public func activeLiveLocations(now: Int64 = Store.now()) -> [(chat: String, messageId: String, until: Int64)] {
-        // Auch die in Gruppen.
-        liveLocations(now: now).filter(\.outgoing).map { ($0.chat, $0.messageId, $0.location.liveUntil) }
+        // Auch die in Gruppen – aber nie die eines anderen eigenen Geräts (ownLive der App): Dessen Ort misst nur es selbst.
+        liveLocations(now: now).filter { $0.outgoing && $0.location.device == nil }.map { ($0.chat, $0.messageId, $0.location.liveUntil) }
     }
 
     /// Neue Position eines eigenen Live-Standorts (sendLocationUpdate): Umschlag „<id>#loc“, ersetzt den älteren, 1 h gültig.
     public func updateLiveLocation(_ messageId: String, in chat: String, lat: Double, lon: Double, accuracy: Float) async {
         let now = Store.now()
-        guard LocationInfo.valid(lat: lat, lon: lon), let l = store.media(chat: chat, id: messageId)?.location, l.isActive(now: now) else { return }
+        guard LocationInfo.valid(lat: lat, lon: lon), let l = store.media(chat: chat, id: messageId)?.location, l.isActive(now: now),
+              l.device == nil else { return }
         store.updateMedia(chat: chat, id: messageId) { m in
             m.location?.lat = lat
             m.location?.lon = lon
@@ -509,6 +510,7 @@ extension Messenger {
         let update = Payload.media(.locationUpdate(u))
         let ids = isGroupChat(chat) ? sealToGroup(update, groupId: chat, messageId: tag, ttlMs: Messenger.liveUpdateTtlMs)
             : [try? seal(update, to: chat, messageId: tag, ttlMs: Messenger.liveUpdateTtlMs)].compactMap { $0 }
+        syncLocationUpdate(update, chat: chat, tag: tag)
         guard !ids.isEmpty else { return }
         await engine.announce(ids)
         await refreshWanted()

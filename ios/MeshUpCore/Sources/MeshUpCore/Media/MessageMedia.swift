@@ -86,6 +86,9 @@ public struct MessageMedia: Codable, Equatable, Sendable {
         public var requestId: String?
         public var name: String?
         public var address: String?
+        /// Eigener Live-Standort, den ein anderes eigenes Gerät teilt (liveDevice der App): Nur dieses misst den Ort; hier läuft er
+        /// mit dessen Positionen. nil = dieses Gerät teilt ihn (bzw. ein Kontakt).
+        public var device: String?
 
         public init(lat: Double, lon: Double, accuracy: Float = 0, liveUntil: Int64 = 0, updatedAt: Int64 = 0, requestId: String? = nil,
                     name: String? = nil, address: String? = nil) {

@@ -2,6 +2,7 @@ package eu.threedns.meshup.ios
 
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.db.StoryKind
 import eu.threedns.meshup.devices.GapClock
 import eu.threedns.meshup.devices.GapDay
 import eu.threedns.meshup.devices.GapEvent
@@ -33,7 +34,7 @@ import org.junit.Test
 
 /**
  * Vectors/kotlin-ownsync.json: Abgleich eigener Geräte mit Uhren je Eintrag für den iOS-Core – own-group, own-broadcast,
- * own-chat-list, own-stickers (voll und mit Vorgabewerten) – und alle Nachrichten des Lückenfüllers (GAP: SUMMARY, DIFF, WANT,
+ * own-chat-list, own-stickers (voll und mit Vorgabewerten), own-net-story – und alle Nachrichten des Lückenfüllers (GAP: SUMMARY, DIFF, WANT,
  * ITEMS mit einer vollen und einer Zustands-Nachricht, CLOCKS, EVENTS, BUSY) samt Prüfsummen der Regeln
  * (OwnSyncVectorTests.swift).
  */
@@ -74,6 +75,14 @@ class IosOwnSyncVectorsTest {
             ),
             "own-stickers-plain" to Payload.OwnStickers(),
             "own-stickers-order-empty" to Payload.OwnStickers(order = emptyList()),
+            "own-net-story" to Payload.OwnNetStory(
+                beaHex, "x:22232425:whatsapp:AbC", "whatsapp", "x:22232425:QrS", "\$event1", at,
+                Payload.Story("n1", at, StoryKind.TEXT, "Hallo", background = 0xFF112233.toInt(), expiresInMs = 3_600_000), viewed = true,
+            ),
+            "own-net-story-plain" to Payload.OwnNetStory(
+                beaHex, "x:22232425:whatsapp:AbC", "whatsapp", "x:22232425:QrS", "\$event2", at,
+                Payload.Story("n2", at, StoryKind.IMAGE, image = byteArrayOf(1, 2, 3), width = 4, height = 5, expiresInMs = 60_000),
+            ),
         )
         val full = GapItem(
             id = "m-1", chat = gid, sender = beaHex, outgoing = false, kind = 1, timestamp = at + 5, sentAt = at, text = "Hallo @Bea", media = byteArrayOf(5, 6),

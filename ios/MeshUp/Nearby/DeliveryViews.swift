@@ -223,7 +223,7 @@ struct PendingMessageSheet: View {
 
     /// Kam sie an, während das Blatt offen ist: das sagen, statt „wird vorbereitet“.
     private var arrived: Bool {
-        let current = AppModel.shared.messages.first { $0.id == message.id }?.status ?? message.status
+        let current = AppModel.shared.message(message.id)?.status ?? message.status
         return current == .delivered || current == .read
     }
 

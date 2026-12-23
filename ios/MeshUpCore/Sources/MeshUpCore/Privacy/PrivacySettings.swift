@@ -20,6 +20,8 @@ public struct PrivacySettings: Sendable, Equatable {
     public var groupsAdd: ProfileVisibility = .everyone
     /// Anrufe von Unbekannten (nicht gespeichert) klingeln nicht, sie stehen nur in der Anrufliste (silenceUnknownCallers).
     public var silenceUnknownCallers = false
+    /// Beim Senden eines Links Titel und Bild der Seite laden (linkPreviews).
+    public var linkPreviews = true
     /// Kartenausschnitte (OpenStreetMap) bei Standorten laden (mapPreviews).
     public var mapPreviews = true
     /// Standard-Nachrichtendauer (defaultDisappearingMs): Neue Chats, die man selbst beginnt, starten mit selbstlöschenden

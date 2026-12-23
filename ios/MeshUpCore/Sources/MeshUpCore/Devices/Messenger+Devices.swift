@@ -14,7 +14,7 @@ extension Messenger {
             // Abmeldung eines eigenen Zweitgeräts kommt nur in dessen Hülle (ownDeviceOpened).
             return
         case .own, .bridged, .deleteMe, .ownReceipt, .ownReceipts, .ownContact, .ownChat, .ownSettings, .ownCall, .ownCallDelete, .ownGroup,
-             .ownBroadcast, .ownChatList, .ownStickers:
+             .ownBroadcast, .ownChatList, .ownStickers, .ownNetStory:
             // Abgleich eigener Geräte nur in einer Hülle eines eigenen Geräts.
             return
         case .pseudonymSync:

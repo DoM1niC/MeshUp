@@ -113,6 +113,7 @@ final class AndroidPairImportTests: XCTestCase {
         XCTAssertEqual(AccountSync.encode(store, AccountSync.aboutVisibility), "2")
         XCTAssertEqual(AccountSync.encode(store, AccountSync.groupsAdd), "1")
         XCTAssertEqual(AccountSync.encode(store, AccountSync.silenceUnknown), "1")
+        XCTAssertEqual(AccountSync.encode(store, AccountSync.linkPreviews), "0")
         XCTAssertEqual(AccountSync.encode(store, AccountSync.mapPreviews), "0")
         XCTAssertEqual(AccountSync.encode(store, AccountSync.storyPrivacy), "1")
         XCTAssertEqual(AccountSync.encode(store, AccountSync.storyExcept), c)

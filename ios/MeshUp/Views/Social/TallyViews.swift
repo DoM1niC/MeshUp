@@ -45,7 +45,7 @@ struct MessageDetailsSheet: View {
     let details: MessageDetails
     let chat: String
 
-    private var message: ChatMessage? { model.messages.first { $0.id == details.messageId } }
+    private var message: ChatMessage? { model.message(details.messageId) }
     private var me: String { model.chatSelfKey(chat) }
 
     var body: some View {

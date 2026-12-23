@@ -2,8 +2,7 @@ import Foundation
 
 /// Abgleich eigener Geräte übernehmen (data.OwnSync der App): Was ein anderes eigenes Gerät geschickt, gelesen, gelöscht oder
 /// eingestellt hat, gilt hier genauso – still, ohne Benachrichtigung. Je Wert gewinnt die letzte Änderung (own_clocks).
-/// Was iOS nicht kennt (Status aus einem Netz, Pseudonyme, Live-Standort eines anderen Geräts), überliest es wie eine ältere
-/// App-Version. Eigene Status: Devices/Messenger+OwnStories.swift; Feed: Feeds/Messenger+FeedOwnSync.swift; Einladungen zu
+/// Was iOS nicht kennt, überliest es wie eine ältere App-Version. Status: Devices/Messenger+OwnStories.swift; Feed: Feeds/Messenger+FeedOwnSync.swift; Einladungen zu
 /// Communitys: Community/Messenger+CommunityInviteSync.swift.
 extension Messenger {
     static let ownMaxIds = 200
@@ -49,7 +48,7 @@ extension Messenger {
         case .message(let m) where m.communityInvite != nil && m.groupId == nil:
             // Einladung in eine Community: keine Nachricht im Chat, sondern „Eingeladen“ (nur mit dem Konto).
             if me == nil { applyOwnCommunityInvite(chat: chat, m) }
-        case .message(let m): try await mirrorMessage(chat: chat, m, broadcast: broadcast)
+        case .message(let m): try await mirrorMessage(from: device, chat: chat, m, broadcast: broadcast)
         case .edit(let id, let text, let editedAt, _):
             guard let c = ownChat(chat) ?? store.chatOfMessage(id), let m = store.message(id, chat: c), m.outgoing, !m.deleted,
                   editedAt > store.editedAt(id) else { return }
@@ -137,8 +136,11 @@ extension Messenger {
             applyOwnStoryDelete(ids)
         case .status(.storyView(let storyId, let at, let liked)):
             applyOwnStoryView(author: chat, storyId: storyId, at: at, liked: liked)
+        case .media(.locationUpdate(let u)):
+            applyOwnLocationUpdate(from: device, chat: chat, u)
+        case .device(.ownNetStory(let s)) where me == nil:
+            applyOwnNetStory(s)
         default:
-            // Live-Standort, Netz-Status: kennt iOS nicht als eigene Geräte-Daten.
             log.info("Abgleich \(inner.debugName, privacy: .public) von eigenem Gerät überlesen")
         }
     }
@@ -146,7 +148,7 @@ extension Messenger {
     // ---------------------------------------------------------------- Nachrichten
 
     /// Eigene Nachricht von einem anderen eigenen Gerät: wie gesendet, ohne Benachrichtigung; Zustände, die vorher kamen, gelten.
-    private func mirrorMessage(chat: String?, _ m: MessagePayload, broadcast: OwnPayload.BroadcastRef?) async throws {
+    private func mirrorMessage(from device: String, chat: String?, _ m: MessagePayload, broadcast: OwnPayload.BroadcastRef?) async throws {
         guard m.id.range(of: #"^[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil, m.communityInvite == nil else { return }
         guard let c = ownChat(chat, groupId: m.groupId) else { return }
         if let existing = store.message(m.id, chat: c) {
@@ -160,7 +162,9 @@ extension Messenger {
         }
         let now = Store.now()
         if !isGroupChat(c) { _ = ensureContact(c) }
-        guard let incoming = await incomingMedia(c, m, now: now) else { return }
+        guard var incoming = await incomingMedia(c, m, now: now) else { return }
+        // Live-Standort: Den Ort misst nur das Gerät, das ihn begonnen hat.
+        if incoming.media?.location?.isLive == true { incoming.media?.location?.device = device }
         let text = String((incoming.text ?? m.text ?? "").prefix(Messenger.maxText))
         let inserted = try store.insertNew(ChatMessage(
             id: m.id, chat: c, outgoing: true, kind: m.unsupported.isEmpty ? .text : .unsupported, text: text, sentAt: m.sentAt,
@@ -180,7 +184,7 @@ extension Messenger {
         if let image = m.image, image.count <= Envelope.maxSize {
             store.setImage(chat: c, id: m.id, data: image, width: m.imageWidth, height: m.imageHeight)
         }
-        await applyIncomingMedia(c, m.id, incoming, now: now)
+        await applyIncomingMedia(c, m.id, incoming, now: now, outgoing: true)
         // Häkchen, die vor der Nachricht kamen.
         for p in pending {
             switch p.kind {
@@ -191,6 +195,37 @@ extension Messenger {
         }
         store.clearOwnPending(m.id)
         if let broadcast, m.groupId == nil, let copy = store.message(m.id, chat: c) { linkBroadcastCopy(copy, broadcast) }
+        emit(.changed(chat: c))
+    }
+
+    /// Live-Standort im Abgleich (OwnSync.mirrorLocation): Teilt ihn ein anderes eigenes Gerät ([device]), kommt seine neue Position
+    /// bzw. das Ende. Teilt ihn dieses Gerät, hat ein anderes „Beenden“ gewählt – dann endet er hier, und die Standortermittlung
+    /// hört auf; die Kontakte hat jenes Gerät schon benachrichtigt.
+    private func applyOwnLocationUpdate(from device: String, chat: String?, _ u: LocationUpdate) {
+        guard LocationInfo.valid(lat: u.lat, lon: u.lon), let c = ownChat(chat) ?? store.chatOfMessage(u.messageId),
+              let m = store.message(u.messageId, chat: c), m.outgoing, !m.deleted, let l = m.media?.location, l.isLive else { return }
+        let now = Store.now()
+        let ended = u.liveUntil <= u.at
+        guard let sharing = l.device else {
+            guard ended, l.isActive(now: now) else { return }
+            store.updateMedia(chat: c, id: m.id) { $0.location?.liveUntil = now }
+            emit(.changed(chat: c))
+            return
+        }
+        // Updates überholen sich unterwegs: nur neuere übernehmen; ein Ende gilt immer.
+        guard ended || (sharing == device && u.at >= l.senderAt) else { return }
+        store.updateMedia(chat: c, id: m.id) { media in
+            guard var l = media.location else { return }
+            if u.at >= l.senderAt {
+                l.lat = u.lat
+                l.lon = u.lon
+                l.accuracy = min(max(0, u.accuracy), 100_000)
+                l.senderAt = u.at
+                l.updatedAt = now
+            }
+            if ended { l.liveUntil = min(l.liveUntil, now) }
+            media.location = l
+        }
         emit(.changed(chat: c))
     }
 

@@ -12,7 +12,8 @@ extension Messenger {
     func startDevices() async {
         if store.setting("devices.account") != myKey { store.setSetting("devices.account", myKey) }
         ensureOwnList()
-        if store.setting("devices.snap.settings") == nil { refreshSettingsSnapshot() }
+        completeSettingsSnapshot()
+        handOverNetStoriesLater()
         startGapChecks()
         startStickerSync()
         await engine.setDeviceFrames { [weak self] key, kind, type, body in
