@@ -75,13 +75,13 @@ enum ChatBulk {
         await AppModel.shared.refresh()
     }
 
-    /// Sperren bzw. entsperren – einmal Face ID bzw. Gerätecode für alle.
+    /// Sperren bzw. entsperren – höchstens einmal Face ID bzw. Gerätecode für alle.
     @discardableResult
     static func setLocked(_ ids: Set<String>, _ on: Bool) async -> Bool {
         let n = ids.count
         let reason = on ? (n == 1 ? String(localized: "Chat sperren") : String(localized: "Chats sperren"))
             : (n == 1 ? String(localized: "Chat entsperren") : String(localized: "Chats entsperren"))
-        guard await AccountModel.shared.authenticate(reason) else { return false }
+        guard await AccountModel.shared.mayChangeLock(on, reason: reason) else { return false }
         for id in ids { await messenger?.setChatLocked(id, on) }
         await AccountModel.shared.refresh()
         await AppModel.shared.refresh()

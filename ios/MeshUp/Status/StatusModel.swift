@@ -193,6 +193,9 @@ final class StatusModel {
         }
     }
 
+    /// Noch nicht angesehene Status anderer; stummgeschaltete zählen nicht.
+    var hasNew: Bool { others.contains { !$0.allViewed && !muted.contains($0.author) } }
+
     func setMuted(_ author: String, _ muted: Bool) async {
         await messenger?.setStoryAuthorMuted(author, muted)
         await refresh()

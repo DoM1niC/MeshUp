@@ -61,7 +61,8 @@ struct RootView: View {
                 // „Aktuelles“ wie in der App: Status und Feed (Views/Social/FeedViews.swift).
                 UpdatesView()
                     .tabItem { Label("Aktuelles", systemImage: "circle.dashed") }
-                    .badge(FeedModel.shared.newCount)
+                    // Nur ein Punkt, wie in der App: neue Status (stummgeschaltete zählen nicht) bzw. Beiträge.
+                    .badge(status.hasNew || FeedModel.shared.newCount > 0 ? Text(verbatim: "•") : nil)
                     .tag(StatusModel.AppTab.status)
                 // „Communitys“ wie in der App (Views/Social/CommunityViews.swift), Zahl = offene Einladungen.
                 CommunitiesView()

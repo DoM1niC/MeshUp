@@ -195,6 +195,18 @@ struct ChatView: View {
                             }
                         }
                     } label: { Label("Selbstlöschende Nachrichten", systemImage: "timer") }
+                } else if group != nil {
+                    // Nur Admins stellen sie um – sagen, statt den Eintrag wegzulassen.
+                    Menu {
+                        Section("Nur Admins können das in dieser Gruppe ändern.") {
+                            ForEach(TimerChoice.all, id: \.ms) { choice in
+                                Button {} label: {
+                                    if model.openSettings.disappearingMs == choice.ms { Label(choice.title, systemImage: "checkmark") } else { Text(choice.title) }
+                                }
+                                .disabled(true)
+                            }
+                        }
+                    } label: { Label("Selbstlöschende Nachrichten", systemImage: "timer") }
                 }
                 Button { Task { await model.updateChat(chat) { $0.mutedUntil = $0.muted ? 0 : Int64.max / 2 } } } label: {
                     Label(model.openSettings.muted ? "Stumm aus" : "Stummschalten", systemImage: model.openSettings.muted ? "bell" : "bell.slash")

@@ -42,7 +42,18 @@ struct ChatListView: View {
                     let shown = ChatListFilter.shared.apply(model.chats.filter { !$0.settings.archived && !AccountModel.shared.isLocked($0.id) })
                     ForEach(shown) { chat in ChatListRow(chat: chat) { path = [chat.id] } }
                     if shown.isEmpty, ChatListFilter.shared.effective != .all {
-                        Text("Keine Chats").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 24).listRowSeparator(.hidden)
+                        if case .list(let id) = ChatListFilter.shared.effective, let list = ChatsModel.shared.lists.first(where: { $0.id == id }) {
+                            // Gewählte Liste ohne Chats: gleich zum Hinzufügen.
+                            VStack(spacing: 12) {
+                                Text("Noch keine Chats in dieser Liste").foregroundStyle(.secondary)
+                                Button("Personen oder Gruppen hinzufügen") { ChatListFilter.shared.editing = list }.quietButton()
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 24)
+                            .listRowSeparator(.hidden)
+                        } else {
+                            Text("Keine Chats").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 24).listRowSeparator(.hidden)
+                        }
                     }
                 }
             }
@@ -249,7 +260,8 @@ extension AppModel {
 
     /// Chats mit Neuem für die Zahl am Reiter „Chats“ (ohne archivierte und gesperrte – die zählen an ihrem Eintrag).
     var unreadChatCount: Int {
-        chats.filter { $0.unread > 0 && !$0.settings.archived && !AccountModel.shared.isLocked($0.id) }.count
+        // Auch die von Hand als ungelesen markierten.
+        chats.filter { ($0.unread > 0 || ChatsModel.shared.hasUnreadMark($0.id)) && !$0.settings.archived && !AccountModel.shared.isLocked($0.id) }.count
     }
 }
 
@@ -303,10 +315,8 @@ struct ChatRow: View {
                     } else if !chat.settings.draft.isEmpty {
                         Text("Entwurf: \(chat.settings.draft)").foregroundStyle(.red).lineLimit(1)
                     } else if let last = chat.last {
-                        if last.outgoing && last.kind != .system { StatusTicks(status: last.status) }
-                        Text(ChatText.plain(GroupNoteText.preview(chat, last)))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        // Symbol und Text (Chats/MessageLine.swift).
+                        MessageLine(message: last, sender: GroupNoteText.sender(chat, last), ticks: true)
                     } else if !chat.contact.saved {
                         Text("Kontaktanfrage")
                             .foregroundStyle(.secondary)

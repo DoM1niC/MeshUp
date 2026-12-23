@@ -95,10 +95,17 @@ enum GroupNoteText {
     /// Vorschau in der Chatliste: in Gruppen mit Absender („Anna: Hallo“).
     @MainActor static func preview(_ chat: ChatSummary, _ last: ChatMessage) -> String {
         let text = MessageText.preview(last)
-        let netGroup = NetworksModel.shared.chats[chat.id]?.isDirect == false
-        guard chat.group != nil || netGroup, last.kind != .system else { return text }
+        guard isGroup(chat), last.kind != .system else { return text }
         if last.outgoing { return String(localized: "Du: \(text)") }
-        guard let sender = chat.group?.lastSender ?? chat.netSender, !sender.isEmpty else { return text }
+        guard let sender = sender(chat, last) else { return text }
         return "\(sender): \(text)"
     }
+
+    /// Wer in einer Gruppe zuletzt geschrieben hat; nil = Einzelchat, selbst oder ein Hinweis.
+    @MainActor static func sender(_ chat: ChatSummary, _ last: ChatMessage) -> String? {
+        guard isGroup(chat), !last.outgoing, last.kind != .system, let sender = chat.group?.lastSender ?? chat.netSender, !sender.isEmpty else { return nil }
+        return sender
+    }
+
+    @MainActor private static func isGroup(_ chat: ChatSummary) -> Bool { chat.group != nil || NetworksModel.shared.chats[chat.id]?.isDirect == false }
 }

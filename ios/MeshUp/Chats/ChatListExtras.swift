@@ -438,6 +438,11 @@ struct ChatReadButton: View {
 
     var body: some View {
         let unread = chat.unread > 0 || chats.hasUnreadMark(chat.id)
+        // Broadcast-Listen nur gelesen – dort kommt nie etwas Ungelesenes an.
+        if unread || chat.broadcast == nil { button(unread) }
+    }
+
+    private func button(_ unread: Bool) -> some View {
         Button {
             Task {
                 if unread { await chats.markRead(chat.id) } else { await chats.markUnread(chat.id) }

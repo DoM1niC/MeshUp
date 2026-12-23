@@ -283,6 +283,9 @@ struct GroupInfoView: View {
                         Text(name).foregroundStyle(.primary)
                         if member.anonymous {
                             Text("Anonymes Mitglied · ~\(String(member.key.prefix(8)))").font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            let about = me ? ProfileModel.shared.about : ProfileModel.shared.about(of: member.key)
+                            if !about.isEmpty { Text(about).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                         }
                     }
                     Spacer(minLength: 0)

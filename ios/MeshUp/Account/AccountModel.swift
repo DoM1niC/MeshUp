@@ -78,10 +78,18 @@ final class AccountModel {
     /// Eintrag „Gesperrte Chats“ oben in der Chatliste.
     var showsLockedEntry: Bool { !locked.isEmpty && (!lockState.hidden || revealed) }
 
-    /// Sperren bzw. entsperren – beides nur nach Face ID bzw. Gerätecode.
-    func setLocked(_ chat: String, _ on: Bool) async {
-        guard await authenticate(on ? String(localized: "Chat sperren") : String(localized: "Chat entsperren")) else { return }
+    /// Sperren nur nach Face ID bzw. Gerätecode; aufheben geht aus der offenen Sitzung heraus ohne weiteres Ausweisen (ChatLockActions
+    /// der App). Danach sind die gesperrten Chats offen: Wer aus der Chatinfo sperrt, bleibt im Chat.
+    func mayChangeLock(_ on: Bool, reason: String) async -> Bool {
+        if on || (!chatsUnlocked && Self.deviceSecure) {
+            guard await authenticate(reason) else { return false }
+        }
         chatsUnlocked = true
+        return true
+    }
+
+    func setLocked(_ chat: String, _ on: Bool) async {
+        guard await mayChangeLock(on, reason: on ? String(localized: "Chat sperren") : String(localized: "Chat entsperren")) else { return }
         await messenger?.setChatLocked(chat, on)
         await refresh()
     }
@@ -90,9 +98,22 @@ final class AccountModel {
     @discardableResult
     func unlockChats() async -> Bool {
         if chatsUnlocked { return true }
-        chatsUnlocked = await authenticate(String(localized: "Gesperrte Chats öffnen"))
+        // Code auf dem iPhone inzwischen ausgeschaltet: nichts mehr zu prüfen – sonst käme niemand mehr an diese Chats (ChatLockActions.unlock).
+        chatsUnlocked = Self.deviceSecure ? await authenticate(String(localized: "Gesperrte Chats öffnen")) : true
         return chatsUnlocked
     }
+
+    /// Inhalte eines gesperrten Chats verlassen die App (Export): immer frisch ausweisen, auch wenn die gesperrten Chats gerade offen
+    /// sind (ChatLockActions.confirm).
+    func confirmLocked(_ reason: String) async -> Bool {
+        guard Self.deviceSecure else { return true }
+        guard await authenticate(reason) else { return false }
+        chatsUnlocked = true
+        return true
+    }
+
+    /// Hat das iPhone einen Code?
+    private static var deviceSecure: Bool { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }
 
     /// „Jetzt sperren“ (Gesperrte Chats, Chats/ChatListTools.swift): die gesperrten Chats gleich wieder zu.
     func lockChatsNow() {

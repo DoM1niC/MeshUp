@@ -119,7 +119,7 @@ struct ChatExportSheet: View {
         progress = 0
         failed = nil
         task = Task {
-            if AccountModel.shared.isLocked(chat), !(await AccountModel.shared.unlockChats()) {
+            if AccountModel.shared.isLocked(chat), !(await AccountModel.shared.confirmLocked(String(localized: "Gesperrten Chat exportieren"))) {
                 progress = nil
                 return
             }

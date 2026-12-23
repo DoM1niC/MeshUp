@@ -346,8 +346,15 @@ private struct StarredRow: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     if visual { thumbnail }
-                    let text = visual ? message.text : MessageText.preview(message)
-                    if !text.isEmpty { Text(ChatText.plain(text)).foregroundStyle(look.onBubble).lineLimit(6).padding(.horizontal, 6) }
+                    let line = MessageLine.parts(message)
+                    let text = visual ? message.text : line.text
+                    if !text.isEmpty {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            if !visual, let symbol = line.symbol { Image(systemName: symbol).foregroundStyle(look.metaIn).accessibilityHidden(true) }
+                            Text(ChatText.plain(text)).foregroundStyle(look.onBubble).lineLimit(6)
+                        }
+                        .padding(.horizontal, 6)
+                    }
                     HStack(spacing: 3) {
                         Image(systemName: "star.fill").font(.system(size: 9)).accessibilityLabel("Markiert")
                         Text(Date(timeIntervalSince1970: Double(message.receivedAt) / 1000).formatted(date: .omitted, time: .shortened)).font(.caption2)

@@ -409,8 +409,8 @@ struct TypingRow: View {
     let avatars: Bool
 
     var body: some View {
-        if model.typing[chat] != nil {
-            TypingBubble()
+        if let typing = model.typing[chat] {
+            TypingBubble(recording: typing.contains(where: \.recording))
                 .padding(.leading, avatars ? BubbleMetrics.gutter : 0)
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
@@ -422,9 +422,24 @@ struct TypingRow: View {
 
 struct TypingBubble: View {
     @Environment(\.accessibilityReduceMotion) private var still
+    /// Nimmt eine Sprachnachricht auf: vor den Punkten das pulsierende rote Mikro.
+    var recording = false
 
     var body: some View {
         let look = MeshTheme.chat
+        HStack(spacing: 8) {
+            if recording { RecordingMic() }
+            dots(look)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(look.bubbleIn, in: BubbleMetrics.shape(outgoing: false, first: true, last: true))
+        .accessibilityElement()
+        .accessibilityLabel(recording ? "nimmt Sprachnachricht auf" : "schreibt …")
+        .accessibilityIdentifier("chat.typing")
+    }
+
+    private func dots(_ look: ChatLook) -> some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { context in
             let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2)
             HStack(spacing: 5) {
@@ -434,12 +449,6 @@ struct TypingBubble: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background(look.bubbleIn, in: BubbleMetrics.shape(outgoing: false, first: true, last: true))
-        .accessibilityElement()
-        .accessibilityLabel("schreibt …")
-        .accessibilityIdentifier("chat.typing")
     }
 }
 

@@ -187,65 +187,66 @@ struct GroupCallGrid: View {
     }
 }
 
-/// Im laufenden Gruppenanruf weitere Mitglieder anrufen bzw. erneut die, die nicht abgenommen, abgelehnt oder aufgelegt haben.
+/// Im laufenden Gruppenanruf weitere Mitglieder anrufen bzw. erneut die, die nicht abgenommen, abgelehnt oder aufgelegt haben
+/// (GroupInviteSheet der App): je Person der Stand („Klingelt …“) und ein Hörer; das Blatt bleibt offen und läuft mit.
 struct GroupInviteSheet: View {
     let state: CallState
     @Environment(\.dismiss) private var dismiss
     @State private var calls = CallController.shared
-    @State private var members: [GroupCallMember] = []
-    @State private var selected = Set<String>()
+    @State private var members: [GroupCallMember]?
+
+    private func current(_ key: String) -> CallParticipant? { state.participants.first { $0.key == key } }
+    private func calling(_ key: String) -> Bool { current(key)?.state.inOrRinging == true }
+
+    /// Alle, die nicht im Anruf sind – wen man noch anrufen kann, zuerst.
+    private var rows: [GroupCallMember] {
+        (members ?? []).filter { ![.joined, .reconnecting].contains(current($0.key)?.state) }
+            .sorted { a, b in
+                let x = calling(a.key), y = calling(b.key)
+                return x != y ? !x : a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+            }
+    }
 
     var body: some View {
+        let rows = rows, callable = rows.filter { !calling($0.key) }
         NavigationStack {
-            List {
-                ForEach(members) { m in
-                    let p = state.participants.first { $0.key == m.key }
-                    let busy = p?.state.inOrRinging == true
-                    Button {
-                        if selected.contains(m.key) { selected.remove(m.key) } else { selected.insert(m.key) }
-                    } label: {
-                        HStack(spacing: 12) {
-                            AvatarView(key: m.key, name: m.name, size: 36)
-                            VStack(alignment: .leading) {
-                                Text(m.name).foregroundStyle(.primary)
-                                if let p { Text(CallText.participant(p)).font(.caption).foregroundStyle(.secondary) }
-                            }
-                            Spacer()
-                            if !busy {
-                                Image(systemName: selected.contains(m.key) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selected.contains(m.key) ? MeshTheme.accent : .secondary)
-                            }
-                        }
+            List(rows, id: \.key) { m in
+                let p = current(m.key), busy = calling(m.key)
+                HStack(spacing: 14) {
+                    AvatarView(key: m.key, name: m.name, size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(m.name).lineLimit(1)
+                        Text(p.map(CallText.participant) ?? String(localized: "Noch nicht angerufen")).font(.footnote).foregroundStyle(.secondary)
                     }
-                    .disabled(busy)
+                    Spacer(minLength: 8)
+                    if busy {
+                        ProgressView().frame(width: 40, height: 40)
+                    } else {
+                        Button { Task { await calls.invite([m.key]) } } label: { Image(systemName: "phone.fill").frame(width: 24, height: 24) }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.circle)
+                            .accessibilityLabel("\(m.name) anrufen")
+                    }
                 }
             }
+            .overlay {
+                if members == nil {
+                    ProgressView()
+                } else if rows.isEmpty {
+                    ContentUnavailableView("Alle Mitglieder sind schon im Anruf.", systemImage: "person.3.fill")
+                }
+            }
+            .animation(.default, value: rows.map(\.key))
             .navigationTitle("Zum Anruf einladen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(selected.isEmpty ? "Alle anrufen" : again ? "Erneut anrufen" : "Einladen") {
-                        let keys = selected.isEmpty ? callable : Array(selected)
-                        Task { await calls.invite(keys) }
-                        dismiss()
-                    }
-                    .disabled(callable.isEmpty)
+                ToolbarItem(placement: .cancellationAction) { Button("Fertig") { dismiss() } }
+                if callable.count > 1 {
+                    ToolbarItem(placement: .confirmationAction) { Button("Alle anrufen") { Task { await calls.invite(callable.map(\.key)) } } }
                 }
             }
-            .task {
-                members = await calls.groupMembers()
-            }
+            .task { members = await calls.groupMembers() }
         }
-    }
-
-    /// Wer gerade nicht im Anruf ist und nicht klingelt.
-    private var callable: [String] {
-        members.map(\.key).filter { k in !(state.participants.first { $0.key == k }?.state.inOrRinging ?? false) }
-    }
-
-    private var again: Bool {
-        selected.contains { k in state.participants.contains { $0.key == k } }
     }
 }
 
