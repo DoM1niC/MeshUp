@@ -1,117 +1,105 @@
 import MeshUpCore
+import PhotosUI
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
-/// Kamera im Chat für Fotos und Videos (CameraScreen der App, Modi „Video · Foto“). Annahme (iOS): die Kamera des Systems
-/// (UIImagePickerController) – sie bringt Foto/Video, Front-/Rückkamera und Blitz selbst mit; danach geht die Aufnahme in
-/// denselben Sendedialog wie Fotos aus der Mediathek (Bildunterschrift samt Erwähnungen, Zuschneiden, Qualität, Planen).
-/// Videos nicht als Pseudonym (anonyme Gruppen: nur Fotos, wie CameraModes.forChat). Videonotizen bleiben im Anhangmenü.
+/// Was die Kamera aufgenommen hat (Media/Camera/CameraScreen.swift).
 enum CapturedMedia {
     case photo(UIImage)
     case video(URL)
 }
 
-struct ChatCameraPicker: UIViewControllerRepresentable {
-    @Environment(\.dismiss) private var dismiss
-    /// Videos erlaubt (nicht in anonymen Gruppen).
-    let videos: Bool
-    let captured: (CapturedMedia) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
-        picker.mediaTypes = videos ? [UTType.image.identifier, UTType.movie.identifier] : [UTType.image.identifier]
-        picker.cameraCaptureMode = .photo
-        if UIImagePickerController.isCameraDeviceAvailable(.rear) { picker.cameraDevice = .rear }
-        if UIImagePickerController.isFlashAvailable(for: picker.cameraDevice) { picker.cameraFlashMode = .auto }
-        picker.videoQuality = .typeHigh
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
-
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let parent: ChatCameraPicker
-
-        init(_ parent: ChatCameraPicker) { self.parent = parent }
-
-        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            // Ein Video liegt nur bis zum Ende dieses Aufrufs bereit: kopieren.
-            var result: CapturedMedia?
-            if let url = info[.mediaURL] as? URL {
-                let target = FileManager.default.temporaryDirectory.appendingPathComponent("camera-\(UUID().uuidString).\(url.pathExtension)")
-                if (try? FileManager.default.copyItem(at: url, to: target)) != nil { result = .video(target) }
-            } else if let image = info[.originalImage] as? UIImage {
-                result = .photo(image)
-            }
-            let done = result
-            MainActor.assumeIsolated {
-                parent.dismiss()
-                if let done { parent.captured(done) }
-            }
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            MainActor.assumeIsolated { parent.dismiss() }
-        }
-    }
-}
-
-/// Kamera öffnen und die Aufnahme im Sendedialog zeigen; gesendet wird wie ein Album aus der Mediathek.
+/// Kamera im Chat (CameraLauncher der App) mit den Modi „Video · Foto · Videonotiz“. Fotos und Videos gehen in denselben Sendedialog
+/// wie aus der Mediathek (Bildunterschrift samt Erwähnungen, Zuschneiden, Qualität, Planen), Videonotizen nach dem Ansehen gleich
+/// hinaus. Videos nicht als Pseudonym (anonyme Gruppen: nur Fotos, wie CameraModes.forChat).
 struct ChatCameraFlow: ViewModifier {
     @Environment(AppModel.self) private var model
-    @Binding var isPresented: Bool
+    /// Startmodus; nil = zu.
+    @Binding var start: CameraMode?
     @Binding var replyTo: ChatMessage?
-    let videos: Bool
+    let abilities: ChatAbilities
     @State private var pick: AttachmentPick?
+    /// Erst wenn die Kamera ganz zu ist: Aufnahme in den Sendedialog bzw. Galerie öffnen.
+    @State private var shot: AttachmentPick?
+    @State private var galleryNext = false
+    @State private var showGallery = false
+    @State private var gallery: [PhotosPickerItem] = []
 
     func body(content: Content) -> some View {
         content
-            .fullScreenCover(isPresented: Binding(get: { isPresented && ChatCameraFlow.available }, set: { isPresented = $0 })) {
-                ChatCameraPicker(videos: videos) { media in
-                    pick = AttachmentPick(items: [MediaSendItem(captured: media)], replyTo: replyTo?.id)
+            .fullScreenCover(item: Binding(get: { ChatCameraFlow.available ? start : nil }, set: { start = $0 }), onDismiss: closed) { mode in
+                CameraScreen(modes: CameraModes.forChat(videos: abilities.videos, notes: abilities.videos), start: mode,
+                             recipient: model.openChat.map { model.name(of: $0) }) { media in
+                    shot = AttachmentPick(items: [MediaSendItem(captured: media)], replyTo: replyTo?.id)
+                } noteTaken: { url in
+                    let reply = replyTo?.id
+                    replyTo = nil
+                    Task { await ChatCameraFlow.sendNote(url, replyTo: reply) }
+                } gallery: {
+                    galleryNext = true
                 }
-                .ignoresSafeArea()
+            }
+            .photosPicker(isPresented: $showGallery, selection: $gallery, maxSelectionCount: 30, selectionBehavior: .ordered,
+                          matching: abilities.videos ? .any(of: [.images, .videos]) : .images, preferredItemEncoding: .current)
+            .onChange(of: gallery) { _, items in
+                guard !items.isEmpty else { return }
+                gallery = []
+                pick = AttachmentPick(items: items.map { MediaSendItem($0) }, replyTo: replyTo?.id)
             }
             .fullScreenCover(item: $pick) { p in
-                MediaSendView(items: p.items, abilities: model.openAbilities, replyTo: p.replyTo) { replyTo = nil }
+                MediaSendView(items: p.items, abilities: abilities, replyTo: p.replyTo) { replyTo = nil }
             }
-            .onChange(of: isPresented) { _, open in
+            .onChange(of: start) { _, open in
                 // Ohne Kamera (Simulator, eingeschränkt): Hinweis wie die App.
-                if open && !ChatCameraFlow.available {
-                    isPresented = false
+                if open != nil && !ChatCameraFlow.available {
+                    start = nil
                     MediaModel.shared.error = String(localized: "Kamera nicht verfügbar")
                 }
             }
     }
 
+    private func closed() {
+        if let shot { pick = shot } else if galleryNext { showGallery = true }
+        shot = nil
+        galleryNext = false
+    }
+
     static var available: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
+
+    /// Videonotiz: Mitte als Quadrat, 480 × 480 (Media/MediaEncoders.swift).
+    @MainActor
+    static func sendNote(_ url: URL, replyTo: String?) async {
+        MediaModel.shared.preparing += 1
+        defer { MediaModel.shared.preparing -= 1 }
+        do {
+            let draft = try await VideoEncoder.prepare(url, level: .medium, videoNote: true)
+            await AppModel.shared.sendFile(draft, replyTo: replyTo)
+        } catch {
+            MediaModel.shared.error = error.localizedDescription
+        }
+    }
 }
 
 extension View {
-    func chatCamera(isPresented: Binding<Bool>, replyTo: Binding<ChatMessage?>, videos: Bool = true) -> some View {
-        modifier(ChatCameraFlow(isPresented: isPresented, replyTo: replyTo, videos: videos))
+    func chatCamera(start: Binding<CameraMode?>, replyTo: Binding<ChatMessage?>, abilities: ChatAbilities) -> some View {
+        modifier(ChatCameraFlow(start: start, replyTo: replyTo, abilities: abilities))
     }
 }
 
 /// Kamera-Knopf im leeren Eingabefeld (ChatInput der App: nur ohne Text und nicht beim Bearbeiten).
 struct ChatCameraButton: View {
     @Binding var replyTo: ChatMessage?
-    var videos = true
-    @State private var open = false
+    let abilities: ChatAbilities
+    @State private var start: CameraMode?
 
     var body: some View {
-        Button { open = true } label: {
+        Button { start = .photo } label: {
             Image(systemName: "camera").font(.system(size: 18)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Kamera")
         .accessibilityIdentifier("chat.camera")
-        .chatCamera(isPresented: $open, replyTo: $replyTo, videos: videos)
+        .chatCamera(start: $start, replyTo: $replyTo, abilities: abilities)
     }
 }
 

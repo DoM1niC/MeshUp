@@ -21,9 +21,8 @@ struct AttachmentButton: View {
     @State private var photos: [PhotosPickerItem] = []
     @State private var showNoteLibrary = false
     @State private var noteItem: PhotosPickerItem?
-    @State private var showCamera = false
-    /// Kamera für Fotos und Videos (Media/ChatCamera.swift).
-    @State private var showPhotoCamera = false
+    /// Kamera für Fotos, Videos und Videonotizen (Media/ChatCamera.swift): der Startmodus.
+    @State private var camera: CameraMode?
     @State private var showFiles = false
     /// „Audio“ statt „Dokument“; gewählte Dateien im Dialog (Chats/ScheduledMediaViews.swift).
     @State private var filesAudio = false
@@ -40,7 +39,7 @@ struct AttachmentButton: View {
     var body: some View {
         Menu {
             if abilities.visualMedia {
-                Button { showPhotoCamera = true } label: { Label("Kamera", systemImage: "camera") }
+                Button { camera = .photo } label: { Label("Kamera", systemImage: "camera") }
                 Button { showPhotos = true } label: { Label(abilities.videos ? "Fotos und Videos" : "Fotos", systemImage: "photo.on.rectangle") }
             }
             if abilities.documents {
@@ -55,7 +54,7 @@ struct AttachmentButton: View {
             if abilities.cards { Button { showEvent = true } label: { Label("Termin", systemImage: "calendar") } }
             if abilities.videos {
                 Button {
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) { showCamera = true } else { showNoteLibrary = true }
+                    if ChatCameraFlow.available { camera = .videoNote } else { showNoteLibrary = true }
                 } label: { Label("Videonotiz", systemImage: "video.circle") }
             }
         } label: {
@@ -72,7 +71,7 @@ struct AttachmentButton: View {
         }
         .accessibilityLabel("Anhang")
         .accessibilityIdentifier("chat.attach")
-        .chatCamera(isPresented: $showPhotoCamera, replyTo: $state.replyTo, videos: abilities.videos)
+        .chatCamera(start: $camera, replyTo: $state.replyTo, abilities: abilities)
         .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: 30, selectionBehavior: .ordered,
                       matching: abilities.videos ? (abilities.images ? .any(of: [.images, .videos]) : .videos) : .images, preferredItemEncoding: .current)
         .onChange(of: photos) { _, items in
@@ -105,9 +104,6 @@ struct AttachmentButton: View {
         .sheet(item: $files) { p in
             FilesSendSheet(picked: p, caption: state.text.trimmingCharacters(in: .whitespacesAndNewlines)) { take() }
         }
-        .fullScreenCover(isPresented: $showCamera) {
-            VideoNoteCamera { url in Task { await sendVideoNote(url) } }.ignoresSafeArea()
-        }
         .sheet(isPresented: $showLocation) { LocationSheet(abilities: abilities) }
         .sheet(isPresented: $showPoll) { PollComposer(abilities: abilities) }
         // Termin aus dem Kalender (selbst eingeben geht dort auch).
@@ -133,14 +129,7 @@ struct AttachmentButton: View {
     private func sendVideoNote(_ url: URL) async {
         let reply = state.replyTo?.id
         state.replyTo = nil
-        await preparing {
-            do {
-                let draft = try await VideoEncoder.prepare(url, level: .medium, videoNote: true)
-                await model.sendFile(draft, replyTo: reply)
-            } catch {
-                MediaModel.shared.error = error.localizedDescription
-            }
-        }
+        await ChatCameraFlow.sendNote(url, replyTo: reply)
     }
 
     /// Gewählte Dateien vorbereiten (Kopie, Vorschaubild, Dauer) und im Dialog zeigen.
@@ -231,53 +220,6 @@ struct ContactPickerPresenter: UIViewControllerRepresentable {
 
         func contactPickerDidCancel(_ picker: CNContactPickerViewController) {
             parent.isPresented = false
-        }
-    }
-}
-
-// ---------------------------------------------------------------- Videonotiz aufnehmen
-
-/// Videonotiz mit der Frontkamera (höchstens eine Minute); danach quadratisch 480 × 480.
-struct VideoNoteCamera: UIViewControllerRepresentable {
-    @Environment(\.dismiss) private var dismiss
-    let recorded: (URL) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
-        picker.mediaTypes = [UTType.movie.identifier]
-        picker.cameraCaptureMode = .video
-        if UIImagePickerController.isCameraDeviceAvailable(.front) { picker.cameraDevice = .front }
-        picker.videoMaximumDuration = 60
-        picker.videoQuality = .typeHigh
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
-
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let parent: VideoNoteCamera
-
-        init(_ parent: VideoNoteCamera) { self.parent = parent }
-
-        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            // Die Aufnahme liegt nur bis zum Ende dieses Aufrufs bereit.
-            var copy: URL?
-            if let url = info[.mediaURL] as? URL {
-                let target = FileManager.default.temporaryDirectory.appendingPathComponent("note-\(UUID().uuidString).\(url.pathExtension)")
-                if (try? FileManager.default.copyItem(at: url, to: target)) != nil { copy = target }
-            }
-            MainActor.assumeIsolated {
-                parent.dismiss()
-                if let copy { parent.recorded(copy) }
-            }
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            MainActor.assumeIsolated { parent.dismiss() }
         }
     }
 }

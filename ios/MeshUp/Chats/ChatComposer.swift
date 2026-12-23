@@ -180,7 +180,7 @@ struct ChatComposer: View {
                               mentions: canMention ? state.mentions : nil, handle: state.handle, onImage: onImage, onSubmit: send)
                     .frame(minHeight: 44)
                 if state.text.isEmpty && state.editing == nil && abilities.visualMedia {
-                    ChatCameraButton(replyTo: $state.replyTo, videos: abilities.videos)
+                    ChatCameraButton(replyTo: $state.replyTo, abilities: abilities)
                 }
             }
         }
