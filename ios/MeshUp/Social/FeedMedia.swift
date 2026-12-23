@@ -87,26 +87,4 @@ enum FeedMedia {
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         return UIImage(cgImage: cg)
     }
-
-    /// Alle Bilder eines GIFs mit ihren Pausen als Animation (höchstens [side] px).
-    static func animation(_ url: URL, side: CGFloat = 720) -> UIImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let count = min(CGImageSourceGetCount(source), 300)
-        guard count > 1 else { return image(url, side: side) }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: side,
-        ]
-        var frames = [UIImage]()
-        var total = 0.0
-        for i in 0..<count {
-            guard let cg = CGImageSourceCreateThumbnailAtIndex(source, i, options as CFDictionary) else { continue }
-            frames.append(UIImage(cgImage: cg))
-            let props = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [CFString: Any]
-            let gif = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-            let delay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
-            total += delay < 0.02 ? 0.1 : delay
-        }
-        return UIImage.animatedImage(with: frames, duration: total)
-    }
 }

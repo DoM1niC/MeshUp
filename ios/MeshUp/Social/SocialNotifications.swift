@@ -92,7 +92,10 @@ enum SocialNotifications {
         let feed = FeedModel.shared
         feed.section = .feed
         if let author = notice.postAuthor, let id = notice.postId {
-            feed.path = [.post(FeedRef(author: author, id: id))]
+            let post = FeedRef(author: author, id: id)
+            feed.jump = FeedJump(post: post, item: notice.itemId.flatMap { $0 == id ? nil : FeedRef(author: notice.actor, id: $0) })
+            // Schon offen: stehen lassen, nur rollen.
+            if feed.path != [.post(post)] { feed.path = [.post(post)] }
         } else if notice.kind == .request {
             feed.path = [.people]
         } else {

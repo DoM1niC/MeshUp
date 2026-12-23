@@ -11,7 +11,6 @@ struct FeedVideoView: View {
     @State private var progress: FileProgress?
     @State private var url: URL?
     @State private var thumb: UIImage?
-    @State private var animation: UIImage?
     @State private var playing = false
     private var feed: FeedModel { FeedModel.shared }
 
@@ -24,7 +23,10 @@ struct FeedVideoView: View {
             .overlay {
                 if loops, let url {
                     if isGifFile {
-                        if let animation { AnimatedImage(image: animation) } else { still }
+                        ZStack {
+                            still
+                            AnimatedPicture(source: .file(url))
+                        }
                     } else {
                         LoopingVideo(url: url)
                     }
@@ -60,10 +62,6 @@ struct FeedVideoView: View {
             }
             .feedFile(item.videoFile, $progress, $url)
             .task(id: video.idHex) { thumb = video.thumbnail.flatMap(UIImage.init(data:)) }
-            .task(id: url) {
-                guard isGifFile, let url, animation == nil else { return }
-                animation = await Task.detached { FeedMedia.animation(url) }.value
-            }
             .fullScreenCover(isPresented: $playing) { if let id = item.videoFile { VideoScreen(video: .feed(id)) } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(item.gif ? Text("GIF") : Text("Video abspielen"))
@@ -78,26 +76,6 @@ struct FeedVideoView: View {
     private var ratio: CGFloat {
         guard video.width > 0, video.height > 0 else { return 16 / 9 }
         return min(max(CGFloat(video.width) / CGFloat(video.height), 0.6), 2)
-    }
-}
-
-/// Animiertes Bild (GIF) – SwiftUI selbst spielt UIImage-Animationen nicht ab.
-struct AnimatedImage: UIViewRepresentable {
-    let image: UIImage
-
-    func makeUIView(context: Context) -> UIImageView {
-        let view = UIImageView(image: image)
-        view.contentMode = .scaleAspectFill
-        view.clipsToBounds = true
-        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        view.startAnimating()
-        return view
-    }
-
-    func updateUIView(_ view: UIImageView, context: Context) {
-        if view.image !== image { view.image = image }
-        view.startAnimating()
     }
 }
 

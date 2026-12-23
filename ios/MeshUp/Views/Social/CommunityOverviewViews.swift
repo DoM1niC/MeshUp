@@ -14,6 +14,12 @@ extension CommunityModel {
         return CommunityFilter.overview(communities, chats: chats, hidden: hidden)
     }
 
+    /// Dieselbe Übersicht samt den Communitys der Netze.
+    func entries(_ chats: [ChatSummary]) -> [CommunityEntry] {
+        let nets = NetworksModel.shared
+        return CommunityFilter.merge(overview(chats), nets.communities.map { ($0, nets.unread($0)) })
+    }
+
     /// Nachrichten mit [query] in den Chats [chats] (Ankündigungen und Gruppen der gezeigten Communitys), neueste zuerst.
     func searchMessages(_ query: String, in chats: Set<String>) async -> [ChatMessage] {
         guard CommunityFilter.searchesMessages(query), !chats.isEmpty, let m = AppModel.shared.messenger else { return [] }
@@ -41,7 +47,7 @@ enum FoldHighlight {
 
 /// Inhalt der Liste im Reiter: Chips, Einladungen, Karten, „Keine Communitys gefunden“ und die Nachrichten-Treffer.
 struct CommunityOverviewSections: View {
-    let blocks: [CommunityBlock]
+    let blocks: [CommunityEntry]
     let invites: [CommunityInviteInfo]
     let query: String
     @Binding var filterKey: String
@@ -50,12 +56,13 @@ struct CommunityOverviewSections: View {
     let reset: () -> Void
 
     var body: some View {
-        let active = CommunityFilter.active(filterKey)
+        let sources = CommunityFilter.sources(blocks, label: CommunityFilterChips.network)
+        let active = CommunityFilter.active(filterKey, sources: sources)
         let shown = CommunityFilter.apply(blocks, key: active, query: query)
         let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if CommunityFilter.showsChips(blocks) {
+        if blocks.count > 1 {
             Section {
-                CommunityFilterChips(blocks: blocks, active: active) { filterKey = $0 }
+                CommunityFilterChips(blocks: blocks, sources: sources, active: active) { filterKey = $0 }
             }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
@@ -66,8 +73,13 @@ struct CommunityOverviewSections: View {
                 ForEach(invites) { CommunityInviteCard(invite: $0) }
             }
         }
-        ForEach(shown) { block in
-            CommunityCard(block: block, query: query)
+        // Einladungen in Communitys der Netze (Networks/NetCommunityManageViews.swift).
+        if !searching { NetSpaceInvitesSection() }
+        ForEach(shown) { entry in
+            switch entry {
+            case .mesh(let block): CommunityCard(block: block, query: query)
+            case .net(let block, let unread): NetCommunityCard(block: block, unread: unread, query: query)
+            }
         }
         if !blocks.isEmpty && shown.isEmpty {
             Section {
@@ -93,19 +105,23 @@ struct CommunityOverviewSections: View {
     }
 }
 
-/// „Alle“ und „Ungelesen“ (mit der Zahl der Communitys mit Ungelesenem) – erneut tippen auf „Ungelesen“ geht zurück zu „Alle“.
+/// „Alle“, „Ungelesen“ und – aus mehr als einer Quelle – „MeshUp“ und je Netz einer, mit der Zahl der Communitys mit Ungelesenem; erneut
+/// antippen geht zurück zu „Alle“.
 struct CommunityFilterChips: View {
-    let blocks: [CommunityBlock]
+    let blocks: [CommunityEntry]
+    let sources: [String]
     let active: String
     let choose: (String) -> Void
 
     var body: some View {
-        let unread = CommunityFilter.unreadCount(blocks)
+        let unread = CommunityFilter.unreadBySource(blocks)
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip(String(localized: "Alle"), key: CommunityFilter.all) { choose(CommunityFilter.all) }
-                chip(unread > 0 ? String(localized: "Ungelesen \(unread)") : String(localized: "Ungelesen"), key: CommunityFilter.unread) {
-                    choose(active == CommunityFilter.unread ? CommunityFilter.all : CommunityFilter.unread)
+                chip(String(localized: "Alle"), key: CommunityFilter.all)
+                chip(String(localized: "Ungelesen"), key: CommunityFilter.unread, count: CommunityFilter.unreadCount(blocks))
+                ForEach(sources, id: \.self) { key in
+                    let network = CommunityFilter.network(of: key)
+                    chip(network.map(Self.network) ?? "MeshUp", key: key, count: unread[key] ?? 0, icon: network == nil ? "person.3.fill" : "point.3.connected.trianglepath.dotted")
                 }
             }
             .padding(.horizontal, 4)
@@ -115,10 +131,16 @@ struct CommunityFilterChips: View {
         .accessibilityLabel("Communitys filtern")
     }
 
-    private func chip(_ label: String, key: String, action: @escaping () -> Void) -> some View {
+    /// Name eines Netzes, wie ihn seine Bridge nennt.
+    static func network(_ id: String) -> String {
+        let nets = NetworksModel.shared
+        return NetText.networkName(id, bridge: nets.communities.first { $0.space.network == id }.flatMap { nets.bridge($0.space.bridge) })
+    }
+
+    private func chip(_ label: String, key: String, count: Int = 0, icon: String? = nil) -> some View {
         let selected = active == key
-        return Button(action: action) {
-            FilterChipLabel(title: Text(label), selected: selected)
+        return Button { choose(selected ? CommunityFilter.all : key) } label: {
+            FilterChipLabel(title: Text(label), selected: selected, count: count, icon: icon)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

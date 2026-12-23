@@ -17,7 +17,13 @@ struct NetChatSubtitle: View {
         guard let c = nets.open, c.id == chat else { return nets.badge(for: chat) }
         let network = NetText.networkName(c.network, bridge: nets.bridge(c.bridge))
         if c.isDirect, let p = nets.openPresence {
-            if p.online { return String(localized: "online · \(network)") }
+            if p.online {
+                // Steam: „spielt Counter-Strike 2“ statt nur „online“, sonst abwesend bzw. beschäftigt.
+                if let game = p.activity, !game.isEmpty { return String(localized: "spielt \(game) · \(network)") }
+                if p.status == "away" { return String(localized: "abwesend · \(network)") }
+                if p.status == "busy" { return String(localized: "beschäftigt · \(network)") }
+                return String(localized: "online · \(network)")
+            }
             if p.lastSeen > 0 {
                 let date = Date(timeIntervalSince1970: Double(p.lastSeen) / 1000)
                 return String(localized: "zuletzt online \(date.formatted(.relative(presentation: .named))) · \(network)")
@@ -25,6 +31,41 @@ struct NetChatSubtitle: View {
         }
         if !c.isDirect, c.memberCount > 0 { return String(localized: "\(c.memberCount) Teilnehmer · \(network)") }
         return NetText.via(network)
+    }
+}
+
+/// Ganz oben im Netz-Chat (NetHistoryState der App): Ältere Nachrichten werden geladen, der Verlauf wird übertragen, oder es gibt keine
+/// älteren mehr. Sonst nichts.
+struct NetHistoryChip: View {
+    let chat: String
+
+    var body: some View {
+        let nets = NetworksModel.shared
+        let loading = nets.backfills[chat]?.loading == true
+        let sync = nets.chats[chat].flatMap { nets.sync[$0.bridge] }.flatMap { $0.active ? $0 : nil }
+        if let text = text(loading: loading, sync: sync, done: nets.backfills[chat]?.done == true) {
+            HStack(spacing: 8) {
+                if loading || sync != nil { ProgressView().controlSize(.mini) }
+                Text(text).font(.caption)
+            }
+            .foregroundStyle(MeshTheme.chat.onSystemChip)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(MeshTheme.chat.systemChip, in: Capsule())
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("chat.netHistory")
+        }
+    }
+
+    private func text(loading: Bool, sync: NetSync?, done: Bool) -> String? {
+        if loading { return String(localized: "Ältere Nachrichten werden geladen …") }
+        if let sync {
+            return sync.chats > 0 ? String(localized: "Verlauf wird übertragen … \(min(sync.chatsDone, sync.chats)) von \(sync.chats) Chats")
+                : String(localized: "Verlauf wird übertragen …")
+        }
+        return done ? String(localized: "Keine älteren Nachrichten im Netz") : nil
     }
 }
 

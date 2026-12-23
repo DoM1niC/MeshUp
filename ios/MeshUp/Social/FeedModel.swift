@@ -29,6 +29,8 @@ final class FeedModel {
     private(set) var contacts: Set<String> = []
     /// Navigation im Reiter (Beitrag, Profil, Personen, Hashtag).
     var path: [FeedRoute] = []
+    /// Aus einer Benachrichtigung geöffnet: zu diesem Kommentar rollen, sobald er da ist (Navigator.feedJump der App).
+    var jump: FeedJump?
     /// Status oder Feed oben im Reiter „Aktuelles“ (eine Benachrichtigung wählt den Feed).
     var section: UpdatesSection = .status
     /// Zählt jedes Nachladen – offene Detailansichten laden daran neu (Kommentare, Profil).
@@ -259,6 +261,12 @@ final class FeedModel {
 /// Wahl oben im Reiter „Aktuelles“.
 enum UpdatesSection: Hashable {
     case status, feed
+}
+
+/// Sprung in einem Beitrag; ohne [item] an den Anfang.
+struct FeedJump: Equatable {
+    let post: FeedRef
+    let item: FeedRef?
 }
 
 /// Ziele der Navigation im Feed.

@@ -88,8 +88,16 @@ struct NetChatInfoView: View {
     private func header(_ c: NetChatInfo, network: String) -> some View {
         Section {
             VStack(spacing: 6) {
-                AvatarView(key: c.id, name: c.title, size: 96)
-                    .onTapGesture { viewing = ProfileModel.shared.avatar(c.id).map { ViewedImage(image: $0) } }
+                let author = StatusModel.shared.author(ofChat: c.id)
+                let ring = c.isDirect ? StatusModel.shared.ring(for: author) : .none
+                AvatarView(key: c.id, name: c.title, size: 96, ring: ring)
+                    .onTapGesture {
+                        if ring != .none {
+                            ChatJump.after({ dismiss() }) { StatusModel.shared.open(author: author) }
+                        } else {
+                            viewing = ProfileModel.shared.avatar(c.id).map { ViewedImage(image: $0) }
+                        }
+                    }
                 Text(c.title).font(.title2.bold()).multilineTextAlignment(.center)
                 Text(NetText.via(network)).font(.subheadline).foregroundStyle(.secondary)
                 let ids = NetManageText.identifiers(c.peer.flatMap { ghosts[$0] })

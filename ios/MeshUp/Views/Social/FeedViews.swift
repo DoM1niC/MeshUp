@@ -149,6 +149,8 @@ struct FeedTagView: View {
 struct FeedCard: View {
     let item: FeedItem
     var detail = false
+    /// Kommentar, auf den dieser antwortet, für das Zitat darüber; nil = liegt hier nicht vor.
+    var quotedText: String?
 
     @State private var confirmDelete = false
     @State private var confirmRemove = false
@@ -254,16 +256,27 @@ struct FeedCard: View {
     @ViewBuilder
     private var content: some View {
         if let quote = item.quoteName, item.isComment {
-            Text("Antwort an \(quote)").font(.caption).foregroundStyle(.secondary)
+            // Bezug wie ein Zitat im Chat: Name und eine Zeile des Kommentars, auf den dieser antwortet.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(quote).font(.caption.bold()).foregroundStyle(.tint)
+                if let quotedText, !quotedText.isEmpty { Text(quotedText).font(.caption).foregroundStyle(.secondary) }
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Antwort an \(quote)")
+            .accessibilityValue(quotedText ?? "")
         }
         if let text = item.text {
-            // Erwähnungen hervorgehoben und antippbar (öffnen das Profil im Feed), Hashtags farbig.
+            // Erwähnungen hervorgehoben und antippbar (öffnen das Profil im Feed), Hashtags öffnen ihre Beiträge, Links den Browser.
             Text(FeedText.styled(text, mentions: item.mentions))
                 .lineLimit(detail ? nil : 12)
                 .textSelection(.enabled)
                 .environment(\.openURL, OpenURLAction { url in
-                    guard let key = FeedText.person(url) else { return .systemAction }
-                    open(.person(key))
+                    if let key = FeedText.person(url) { open(.person(key)) } else if let tag = FeedText.tag(url) { open(.tag(tag)) } else { return .systemAction }
                     return .handled
                 })
         }
@@ -442,16 +455,27 @@ enum FeedTime {
 /// Text eines Beitrags mit hervorgehobenen Hashtags und Erwähnungen (fett, antippbar über einen Link auf die Person).
 enum FeedText {
     private static let personScheme = "meshup-feed-person"
+    private static let tagScheme = "meshup-feed-tag"
 
     @MainActor
     static func styled(_ text: String, mentions: [Mention] = []) -> AttributedString {
         var out = AttributedString(text)
-        let ns = text as NSString
-        if let regex = try? NSRegularExpression(pattern: #"(?<![\p{L}\p{N}_#])#[\p{L}\p{N}_]{2,50}"#) {
-            for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-                guard let r = Range(m.range, in: text), let a = Range(r, in: out) else { continue }
-                out[a].foregroundColor = MeshTheme.accent
-            }
+        // Links zuerst: Ein „#“ darin (Anker) bleibt Teil des Links.
+        let links = ChatLinks.find(text).filter { $0.url.hasPrefix("http") }
+        for l in links {
+            guard let r = Range(NSRange(location: l.start, length: l.end - l.start), in: text), let a = Range(r, in: out), let url = URL(string: l.url) else { continue }
+            out[a].foregroundColor = MeshTheme.accent
+            out[a].link = url
+        }
+        for (range, tag) in FeedRules.tagRanges(text) {
+            let start = NSRange(range, in: text).location
+            guard !links.contains(where: { start >= $0.start && start < $0.end }), let a = Range(range, in: out) else { continue }
+            var c = URLComponents()
+            c.scheme = tagScheme
+            c.host = "tag"
+            c.queryItems = [URLQueryItem(name: "t", value: tag)]
+            out[a].foregroundColor = MeshTheme.accent
+            out[a].link = c.url
         }
         for m in Mention.clean(mentions, text: text) {
             guard let r = Range(NSRange(location: m.start, length: m.length), in: text), let a = Range(r, in: out) else { continue }
@@ -460,6 +484,12 @@ enum FeedText {
             if m.id != Mention.all { out[a].link = URL(string: "\(personScheme)://\(m.id)") }
         }
         return out
+    }
+
+    /// Hashtag (klein, ohne „#“) hinter einem Link aus [styled], sonst nil.
+    static func tag(_ url: URL) -> String? {
+        guard url.scheme == tagScheme else { return nil }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "t" }?.value
     }
 
     /// Schlüssel hinter einem Erwähnungs-Link aus [styled], sonst nil.
@@ -528,6 +558,7 @@ struct FeedPhotoViewer: View {
     let images: [UIImage]
     @State var start: Int
     var files: [String] = []
+    @State private var note: String?
     @State private var full: [Int: UIImage] = [:]
     @State private var progress: [Int: FileProgress] = [:]
     @Environment(\.dismiss) private var dismiss
@@ -536,7 +567,7 @@ struct FeedPhotoViewer: View {
         NavigationStack {
             TabView(selection: $start) {
                 ForEach(images.indices, id: \.self) { i in
-                    Image(uiImage: full[i] ?? images[i]).resizable().scaledToFit().tag(i)
+                    ZoomableImage(image: full[i] ?? images[i]).ignoresSafeArea().tag(i)
                         .overlay(alignment: .bottom) {
                             if i < files.count, full[i] == nil, progress[i]?.wanted == true {
                                 Label("Volle Qualität lädt", systemImage: "arrow.down.circle")
@@ -558,9 +589,30 @@ struct FeedPhotoViewer: View {
                 if images.count > 1 {
                     ToolbarItem(placement: .principal) { Text("Foto \(start + 1) von \(images.count)").foregroundStyle(.white) }
                 }
+                if images.indices.contains(start) {
+                    let shown = Image(uiImage: full[start] ?? images[start])
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        ShareLink(item: shown, preview: SharePreview("Foto", image: shown)) { Image(systemName: "square.and.arrow.up") }
+                            .accessibilityLabel("Teilen")
+                        Button {
+                            let image = full[start] ?? images[start]
+                            Task { note = await GalleryMedia.saveToPhotos(image) ? String(localized: "In Fotos gesichert") : String(localized: "Sichern nicht möglich") }
+                        } label: { Image(systemName: "square.and.arrow.down") }
+                            .accessibilityLabel("In Fotos sichern")
+                    }
+                }
             }
             .toolbarBackground(.black, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
+            .overlay {
+                if let note {
+                    Text(note).font(.footnote).padding(.horizontal, 14).padding(.vertical, 8).glassSurface(Capsule())
+                        .task {
+                            try? await Task.sleep(for: .seconds(2))
+                            self.note = nil
+                        }
+                }
+            }
         }
     }
 }
@@ -586,34 +638,45 @@ struct FeedPollView: View {
     var body: some View {
         let chosen = Set(FeedRules.chosen(item.myVote))
         let total = FeedRules.voters(item.pollCounts, voters: item.pollVoters, multi: poll.multi)
-        let results = !chosen.isEmpty || item.pollEnded || item.mine
         VStack(alignment: .leading, spacing: 6) {
-            if poll.multi { Text("Umfrage · Mehrfachauswahl").font(.caption).foregroundStyle(.secondary) }
+            Label {
+                Text(item.pollEnded ? "Umfrage beendet" : poll.multi ? "Umfrage · Mehrfachauswahl" : "Umfrage")
+            } icon: {
+                Image(systemName: item.pollEnded ? "lock.fill" : "chart.bar.xaxis")
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.tint)
             ForEach(poll.options.indices, id: \.self) { i in
                 let share = FeedRules.share(item.pollCounts, index: i, total: poll.multi ? total : nil)
                 Button { Task { await feed.vote(item, index: i) } } label: {
-                    HStack {
+                    HStack(spacing: 10) {
                         Image(systemName: chosen.contains(i) ? (poll.multi ? "checkmark.square.fill" : "checkmark.circle.fill")
                                                              : (poll.multi ? "square" : "circle"))
-                        Text(poll.options[i]).multilineTextAlignment(.leading)
-                        Spacer()
-                        if results { Text("\(Int((share * 100).rounded())) %").monospacedDigit() }
+                            .foregroundStyle(chosen.contains(i) ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        Text(poll.options[i]).fontWeight(chosen.contains(i) ? .semibold : .regular).multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        Text("\(Int((share * 100).rounded())) %").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                        Text(verbatim: "\(item.pollCounts.indices.contains(i) ? item.pollCounts[i] : 0)").font(.subheadline.weight(.medium)).monospacedDigit()
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 8)
+                    .frame(minHeight: 44)
                     .background(alignment: .leading) {
                         GeometryReader { g in
-                            RoundedRectangle(cornerRadius: 8)
+                            Rectangle()
                                 .fill(chosen.contains(i) ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(.quaternary.opacity(0.6)))
-                                .frame(width: results ? g.size.width * share : 0)
+                                .frame(width: g.size.width * share)
                         }
+                        .animation(.easeOut(duration: 0.3), value: share)
                     }
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.quaternary))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.primary)
                 .disabled(item.pollEnded)
+                .accessibilityAddTraits(chosen.contains(i) ? .isSelected : [])
             }
             HStack(spacing: 4) {
                 let votes = Text(Self.votes(total, multi: poll.multi))
@@ -624,9 +687,7 @@ struct FeedPollView: View {
                 } else {
                     votes
                 }
-                if item.pollEnded {
-                    Text("· Umfrage beendet")
-                } else if poll.endsAt > 0 {
+                if !item.pollEnded, poll.endsAt > 0 {
                     Text("· Endet: \(Date(timeIntervalSince1970: Double(poll.endsAt) / 1000).formatted(date: .abbreviated, time: .shortened))")
                 }
                 Spacer()
@@ -663,19 +724,80 @@ struct FeedPostView: View {
     @State private var failed = false
     /// Büroklammer: Kommentar mit Fotos oder Video im großen Editor – Text und Bezug gehen mit.
     @State private var composing: FeedSeed?
+    /// Rollen: bekannte Zahl der Kommentare, sichtbare Zeilen, gerade selbst kommentiert.
+    @State private var scroll = CommentScroll()
     private var feed: FeedModel { FeedModel.shared }
 
+    private final class CommentScroll {
+        var known = -1
+        var visible = Set<String>()
+        var own = false
+    }
+
     var body: some View {
+        ScrollViewReader { proxy in
+            list
+                .onChange(of: comments.map(\.id)) { old, new in follow(old, new, proxy) }
+                // Antwort auf einen Kommentar: Er steht über dem Eingabefeld, damit man sieht, worauf man antwortet; sonst die letzten.
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                    guard composing == nil, let id = answering?.id ?? comments.last?.id else { return }
+                    withAnimation { proxy.scrollTo(id, anchor: .bottom) }
+                }
+                .onChange(of: answering?.id) { _, id in
+                    guard let id else { return }
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(80))
+                        withAnimation { proxy.scrollTo(id, anchor: .bottom) }
+                    }
+                }
+                .task(id: loaded ? feed.jump : nil) { await jump(proxy) }
+        }
+    }
+
+    /// Neuer Kommentar (eben abgeschickt oder eingetroffen, während das Ende zu sehen ist): dorthin rollen.
+    private func follow(_ old: [String], _ new: [String], _ proxy: ScrollViewProxy) {
+        let grew = scroll.known >= 0 && new.count > scroll.known
+        let atEnd = old.last.map(scroll.visible.contains) ?? true
+        scroll.known = new.count
+        guard let last = new.last, scroll.own || (grew && atEnd) else { return }
+        scroll.own = false
+        withAnimation { proxy.scrollTo(last, anchor: .bottom) }
+    }
+
+    /// Aus einer Benachrichtigung: zum gemeinten Kommentar, sobald er geladen ist, bzw. ohne ihn an den Anfang.
+    private func jump(_ proxy: ScrollViewProxy) async {
+        guard loaded, let jump = feed.jump, jump.post == ref else { return }
+        defer { if feed.jump == jump { feed.jump = nil } }
+        guard let target = jump.item else {
+            if let item { proxy.scrollTo(item.id, anchor: .top) }
+            return
+        }
+        for _ in 0..<25 {
+            if let id = comments.first(where: { $0.ref == target })?.id {
+                try? await Task.sleep(for: .milliseconds(60))
+                withAnimation { proxy.scrollTo(id, anchor: .top) }
+                return
+            }
+            guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
+        }
+    }
+
+    /// Text des Kommentars, auf den [comment] antwortet (nil = liegt hier nicht vor).
+    private func quoted(_ comment: FeedItem) -> String? {
+        comment.quote.flatMap { q in comments.first { $0.ref == q }?.text }?.replacingOccurrences(of: "\n", with: " ")
+    }
+
+    private var list: some View {
         List {
             if let item {
-                FeedCard(item: item, detail: true)
+                FeedCard(item: item, detail: true).id(item.id)
                 Section("Kommentare") {
                     if comments.isEmpty {
                         Text("Noch keine Kommentare.").foregroundStyle(.secondary)
                     }
                     ForEach(comments) { comment in
                         VStack(alignment: .leading, spacing: 2) {
-                            FeedCard(item: comment, detail: true)
+                            FeedCard(item: comment, detail: true, quotedText: quoted(comment))
                             Button("Antworten") {
                                 answering = comment
                                 focus += 1
@@ -683,6 +805,9 @@ struct FeedPostView: View {
                             .buttonStyle(.borderless)
                             .font(.caption)
                         }
+                        .id(comment.id)
+                        .onAppear { scroll.visible.insert(comment.id) }
+                        .onDisappear { scroll.visible.remove(comment.id) }
                     }
                 }
             } else if loaded {
@@ -779,11 +904,13 @@ struct FeedPostView: View {
         let quote = answering?.ref
         sending = true
         Task {
+            scroll.own = true
             if await feed.post(text: text, reply: ref, quote: quote, mentions: spans) {
                 draft = ""
                 mentions = []
                 answering = nil
             } else {
+                scroll.own = false
                 failed = true
             }
             sending = false

@@ -1,24 +1,25 @@
 import MeshUpCore
 import SwiftUI
 
-/// Communitys aus den Netzen im Reiter „Communitys“ (ui/communities der App, Netz-Zweige): je Community eine Gruppe – Kopf mit
-/// Bild, Name und „Community · N Gruppen“, „Ankündigungen“, bis zu drei beigetretene Gruppen, „Alle ansehen“.
-struct NetCommunitiesSection: View {
-    @State private var nets = NetworksModel.shared
+/// Community aus einem Netz als Karte im Reiter „Communitys“ (ui/communities der App, Netz-Zweige): Kopf mit Bild, Name und
+/// „Community · N Gruppen“, „Ankündigungen“, bis zu drei beigetretene Gruppen – beim Suchen die passenden –, „Alle ansehen“.
+struct NetCommunityCard: View {
+    let block: NetCommunityBlock
+    let unread: Int
+    let query: String
 
     var body: some View {
-        ForEach(nets.communities) { block in
-            Section {
-                NavigationLink { NetCommunityView(space: block.space.id) } label: { NetCommunityHeader(block: block) }
-                    .accessibilityIdentifier("communities.net")
-                if let a = block.announcements {
-                    NetCommunityChatRow(chat: a, announcement: true)
-                }
-                ForEach(block.preview) { NetCommunityChatRow(chat: $0, announcement: false) }
-                if block.groups.count > block.preview.count {
-                    NavigationLink { NetCommunityView(space: block.space.id) } label: {
-                        Text("Alle ansehen").foregroundStyle(.tint)
-                    }
+        let groups = CommunityFilter.hits(block, query: query) ?? block.preview
+        Section {
+            NavigationLink { NetCommunityView(space: block.space.id) } label: { NetCommunityHeader(block: block, unread: unread, query: query) }
+                .accessibilityIdentifier("communities.net")
+            if let a = block.announcements {
+                NetCommunityChatRow(chat: a, announcement: true)
+            }
+            ForEach(groups) { NetCommunityChatRow(chat: $0, announcement: false, query: query) }
+            if block.groups.count > groups.count {
+                NavigationLink { NetCommunityView(space: block.space.id) } label: {
+                    Text("Alle ansehen").foregroundStyle(.tint)
                 }
             }
         }
@@ -29,15 +30,16 @@ struct NetCommunitiesSection: View {
 private struct NetCommunityHeader: View {
     @State private var nets = NetworksModel.shared
     let block: NetCommunityBlock
+    let unread: Int
+    let query: String
 
     var body: some View {
-        let count = block.groups.count + (block.announcements == nil ? 0 : 1)
-        let unread = nets.unread(block)
+        let count = block.chats.count
         HStack(spacing: 12) {
             AvatarView(key: block.space.id, name: block.space.title, size: 52)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 2) {
-                Text(block.space.title).font(.headline).lineLimit(1)
+                Text(FoldHighlight.text(block.space.title, query)).font(.headline).lineLimit(1)
                 Text(NetCommunityText.subtitle(groups: count)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 if let badge = nets.badge(for: block.space.id) {
                     Text(badge).font(.caption2).foregroundStyle(.secondary)
@@ -62,6 +64,7 @@ private struct NetCommunityChatRow: View {
     @Environment(AppModel.self) private var app
     let chat: NetChatInfo
     let announcement: Bool
+    var query = ""
     /// Schließt ein Blatt davor, bevor der Chat aufgeht.
     var close: (() -> Void)?
 
@@ -78,9 +81,9 @@ private struct NetCommunityChatRow: View {
                     AvatarView(key: chat.id, name: chat.title, size: 36)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(announcement ? String(localized: "Ankündigungen") : chat.title).foregroundStyle(.primary).lineLimit(1)
-                    if let last = summary?.last, !last.text.isEmpty {
-                        Text(last.text).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(announcement ? AttributedString(String(localized: "Ankündigungen")) : FoldHighlight.text(chat.title, query)).foregroundStyle(Color.primary).lineLimit(1)
+                    if let summary, let last = summary.last {
+                        Text(ChatText.plain(GroupNoteText.preview(summary, last))).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer()

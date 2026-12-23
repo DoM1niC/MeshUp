@@ -16,6 +16,8 @@ final class NetworksModel {
     private(set) var loginViews: [String: NetLoginView] = [:]
     /// Abgleich des Verlaufs je Bridge.
     private(set) var sync: [String: NetSync] = [:]
+    /// Nachladen älterer Nachrichten je Chat.
+    private(set) var backfills: [String: NetBackfillView] = [:]
     /// Netz-Chats (ID → Chat) für Plaketten, Zähler und Benachrichtigungen.
     private(set) var chats: [String: NetChatInfo] = [:]
 
@@ -115,6 +117,8 @@ final class NetworksModel {
         if self.logins != logins { self.logins = logins }
         if loginViews != views { loginViews = views }
         if self.sync != sync { self.sync = sync }
+        let backfills = bridges.isEmpty ? [:] : await m.netBackfills()
+        if self.backfills != backfills { self.backfills = backfills }
         let chats = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         if self.chats != chats { self.chats = chats }
         let authors = Set(StatusModel.shared.stories.map(\.author).filter(\.isNetChat))
@@ -321,7 +325,13 @@ final class NetworksModel {
     }
 
     func requestBackfill(_ chat: String) async {
-        await AppModel.shared.messenger?.requestNetBackfill(chat)
+        guard let m = AppModel.shared.messenger else { return }
+        let request = Task { await m.requestNetBackfill(chat) }
+        // „Ältere Nachrichten werden geladen …“ gleich zeigen, nicht erst mit der Antwort.
+        try? await Task.sleep(for: .milliseconds(50))
+        await refresh()
+        await request.value
+        await refresh()
     }
 
     // ---------------------------------------------------------------- Status, Medien, Neuer Chat, Communitys

@@ -23,8 +23,9 @@ struct CommunitiesView: View {
 
     var body: some View {
         @Bindable var model = model
-        let blocks = model.overview(app.chats)
-        let hitChats = CommunityFilter.chatIds(blocks.filter { CommunityFilter.passes($0, key: CommunityFilter.active(filterKey)) })
+        let blocks = model.entries(app.chats)
+        let active = CommunityFilter.active(filterKey, sources: CommunityFilter.sources(blocks))
+        let hitChats = CommunityFilter.chatIds(blocks.filter { CommunityFilter.passes($0, key: active) })
         NavigationStack(path: $model.path) {
             List {
                 CommunityOverviewSections(blocks: blocks, invites: model.invites, query: query, filterKey: $filterKey,
@@ -32,9 +33,6 @@ struct CommunitiesView: View {
                     query = ""
                     filterKey = CommunityFilter.all
                 }
-                // Einladungen in Communitys der Netze und diese selbst (Networks/NetCommunityManageViews.swift, NetCommunityViews.swift).
-                NetSpaceInvitesSection()
-                NetCommunitiesSection()
             }
             .searchable(text: $query, prompt: "Communitys suchen")
             // Nachrichten erst nach einer kurzen Pause beim Tippen suchen (gedrosselt wie in der App).
