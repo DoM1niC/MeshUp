@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+6da22bd3 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+7a01f1a8 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -6420,7 +6420,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+6da22bd3" : "dev";
+  var VERSION = true ? "0.1.0+7a01f1a8" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -35813,6 +35813,7 @@ const MeshNetLogin = (() => {
     renderDialog();
   }
   const matches = (f, v) => {
+    if (f.options?.length) return f.options.some((o) => o.value === v.trim());
     if (!f.pattern) return true;
     try {
       return new RegExp(`^(?:${f.pattern})$`).test(v.trim());
@@ -35840,6 +35841,7 @@ const MeshNetLogin = (() => {
       if (key !== valuesFor) {
         valuesFor = key;
         values = {};
+        for (const f of step.fields || []) if (f.options?.length === 1) values[f.id] = f.options[0].value;
         sent = false;
       }
       if (step.instructions) out.push(h("p", {}, step.instructions));
@@ -35847,6 +35849,27 @@ const MeshNetLogin = (() => {
       const button = h("button", { class: "primary", onclick: () => submit(a) }, t("netlogin_continue"));
       const refresh = () => button.disabled = sent || !ready(fields);
       for (const f of fields) {
+        if (f.options?.length) {
+          const choices = f.options.map(
+            (o) => h(
+              "label",
+              { class: "netlogin-choice" },
+              h("input", {
+                type: "radio",
+                name: `netlogin-${f.id}`,
+                value: o.value,
+                checked: values[f.id] === o.value,
+                onchange: () => {
+                  values[f.id] = o.value;
+                  refresh();
+                }
+              }),
+              h("span", {}, o.label || o.value)
+            )
+          );
+          out.push(h("div", { class: "netlogin-choices", role: "radiogroup", "aria-label": f.name }, h("span", {}, f.name), f.hint ? h("small", {}, f.hint) : null, ...choices));
+          continue;
+        }
         const secret = f.type === "password" || f.type === "2fa_code";
         const input = h("input", {
           type: secret ? "password" : f.type === "email" ? "email" : f.type === "phone_number" ? "tel" : "text",
