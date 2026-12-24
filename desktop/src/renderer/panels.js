@@ -19,6 +19,8 @@ const STORY_BACKGROUNDS = ['#0078D4', '#7B47B8', '#1F7A72', '#B23A6B', '#E65100'
 const STORY_SHOW_MS = 6000;
 /** So lange darf das Bild eines Foto-Status auf sich warten lassen, bevor ein Hinweis erscheint. */
 const STORY_SLOW_MS = 6000;
+/** So lange nach „Erneut versuchen“ gilt ein Klick auf den Status nicht (Doppelklick). */
+const STORY_RETRY_QUIET_MS = 600;
 const STORY_KIND = { IMAGE: 0, VIDEO: 1, TEXT: 2 };
 /** Breite eines Handys (dp), auf die sich Schrift und Rand des Textstatus beziehen – der Rahmen hier rechnet um. */
 const STORY_PHONE_WIDTH = 400;
@@ -2708,14 +2710,17 @@ function openStoryViewer(authorKey, storyId = null) {
   // Geschlossen: Nichts darf mehr abspielen – ein Video, das erst danach vom Handy kommt, oder „Pause aus“ beim Verlassen
   // des Antwortfelds spielten sonst unsichtbar im Hintergrund weiter.
   let closed = false;
-  // Das Bild eines Foto-Status kommt noch vom Handy: Die Zeit steht still (showStoryImage).
+  // Foto bzw. Video kommt noch vom Handy oder ließ sich nicht laden (storyFailed): Die Zeit steht still.
   let loading = false;
+  // Wann „Erneut versuchen“ zuletzt geklickt wurde: Der zweite Klick eines Doppelklicks trifft schon die Bühne.
+  let retriedAt = -Infinity;
   // Was den Status sonst noch anhält, wie in der App: das Menü ⋮, die Rückfrage „Stummschalten?“ und die Suche nach dem
   // Chat zum Status (Grund → Element). Mit Element gilt es, bis das Element weg ist – Menü und Rückfrage gehen auch per
   // Escape oder Klick daneben, tick sieht nach. Lief der Status vorher, läuft er danach weiter.
   const holds = new Map();
   let resumeAfterHolds = false;
-  // Klick auf die Bühne, während etwas hält: schließt nur (etwa das Menü), blättert nicht.
+  // Druck auf die Bühne, der nichts bewirkt: Während etwas hält, schließt er nur (etwa das Menü), auf „Erneut versuchen“ und
+  // während des Ladens gilt er nicht dem Status – sonst spränge der weiter.
   let dismissing = false;
   const bars = h('div', { class: 'sv-bars' });
   const head = h('div', { class: 'sv-head' });
@@ -3085,6 +3090,7 @@ function openStoryViewer(authorKey, storyId = null) {
           class: 'pill',
           onclick: (e) => {
             e.stopPropagation();
+            retriedAt = performance.now();
             retry();
           },
         },
@@ -3213,7 +3219,7 @@ function openStoryViewer(authorKey, storyId = null) {
     } else if (s.kind === STORY_KIND.IMAGE) {
       showStoryImage(s);
     } else {
-      setPaused(true);
+      loading = true;
       const wait = h('div', { class: 'v-msg' }, h('div', { class: 'spinner' }));
       stage.replaceChildren(wait);
       api.mediaFile({ story: s.id }, storyVideoName(s))
@@ -3222,15 +3228,14 @@ function openStoryViewer(authorKey, storyId = null) {
           const v = h('video', { src: url, playsinline: true });
           v.onended = () => step(1);
           stage.replaceChildren(v);
-          if (holds.size) {
-            // Menü, Rückfrage oder die Suche nach dem Chat halten an: Es spielt erst danach (setPaused).
+          loading = false;
+          started = performance.now();
+          if (paused) {
+            // Menü, Rückfrage, Antwortfeld oder die Suche nach dem Chat halten an: Es spielt erst danach (setPaused).
             v.muted = MeshStoryMedia.startMuted(soundChoice);
             paintSound();
-            resumeAfterHolds = true;
             return;
           }
-          paused = false;
-          started = performance.now();
           playVideo(v);
         })
         .catch((e) => {
@@ -3382,7 +3387,12 @@ function openStoryViewer(authorKey, storyId = null) {
     openLink(link.dataset.url);
   });
   window.addEventListener('focus', onFocus);
-  stage.addEventListener('pointerdown', () => {
+  stage.addEventListener('pointerdown', (e) => {
+    // „Erneut versuchen“ und Laden: kein Druck auf den Status – er blättert nicht und lässt die Zeit nicht loslaufen.
+    if (e.target.closest?.('button') || loading || performance.now() - retriedAt < STORY_RETRY_QUIET_MS) {
+      dismissing = true;
+      return;
+    }
     // Menü ⋮ offen bzw. der Chat zum Status wird gesucht: Der Klick schließt nur das Menü (app.js), er blättert nicht.
     dismissing = holds.size > 0;
     setPaused(true);

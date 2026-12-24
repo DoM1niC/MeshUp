@@ -14,7 +14,9 @@
  *  - Lesbarkeit auf Hellem: weißes Foto und fast weißes Video füllen den Rahmen, oben und unten liegt ein weicher
  *    Verlauf, Schrift und Symbole haben Schatten, die Balken einen dunklen Rand; Textstatus auf Weiß bzw. Gelb (aus
  *    WhatsApp) und eigene auf Hellgrau bekommen dunkle Bedienelemente und dunkle Schrift (auch im gespeicherten PNG);
- *    Überfahren eines Knopfs bleibt im hellen Schema dunkel hinterlegt.
+ *    Überfahren eines Knopfs bleibt im hellen Schema dunkel hinterlegt,
+ *  - „Erneut versuchen“ bei einem Video, das nicht geladen werden konnte (echte Mausklicks): Der Status bleibt stehen – auch
+ *    gleich nach dem Fehler, nach erneutem Scheitern, beim Doppelklick und beim Klick auf den Ladekreis.
  *
  *   node tools/story-media-e2e.js --dir <absoluter Datenordner> [--port 47512] [--debug-port 9512] [--keep] [--shots <Ordner>]
  */
@@ -211,10 +213,26 @@ async function main() {
     story('own-white', { kind: 0, hasMedia: true, w: 1080, h: 1920, text: 'Winterspaziergang ⛄', created: now - 20 * min, viewed: true, views: 3, likes: 1 }),
     story('own-light', { kind: 2, text: 'Gruß vom Handy 📱', background: '#E0E0E0', created: now - 18 * min, viewed: true, views: 2, likes: 0, ...wa, alsoNet: true }),
   ];
+  // Paul: ein Video, das erst nicht zu holen ist (retry.fails Versuche), dahinter noch ein Status. Je Fall eine neue ID, sonst
+  // läge es schon im Zwischenspeicher.
+  const paul = 'c3'.repeat(32);
+  const retry = { n: 0, fails: 0, delayMs: 0 };
+  const paulStories = () => [
+    story(`vid-retry-${retry.n}`, { kind: 1, video: true, hasMedia: true, w: video.w, h: video.h, ms: video.ms, text: '', created: now - 9 * min }),
+    story('txt-after', { text: 'Danach', created: now - 8 * min }),
+    story('txt-last', { text: 'Und noch einer', created: now - 7 * min }),
+  ];
   const demo = demoHandler();
   const rpcs = [];
   const handler = async (req) => {
     rpcs.push(req);
+    if (req.t === 'fileInfo' && /^vid-retry-/.test(req.story || '')) {
+      if (retry.fails > 0) {
+        retry.fails--;
+        throw new Error('Nur auf dem Handy verfügbar');
+      }
+      files.add(req.story, { ...video, name: `Status_${req.story}.mp4`, audio: true, delayMs: retry.delayMs });
+    }
     // Dateien eines Status kommen wie in DesktopApi.kt über {story} statt {message}.
     if (req.story && ['fileInfo', 'fileChunk', 'download'].includes(req.t)) {
       const r = await files.handle({ ...req, message: req.story });
@@ -226,6 +244,7 @@ async function main() {
           authors: [
             { key: lucas, mine: false, name: 'Lucas Brandt', avatarId: null, unseen: true, muted: false, stories },
             { key: mia, mine: false, name: 'Mia Krüger', avatarId: null, unseen: true, muted: false, stories: lightStories },
+            { key: paul, mine: false, name: 'Paul Wolf', avatarId: null, unseen: true, muted: false, stories: paulStories() },
             { key: me, mine: true, name: 'Anna', avatarId: null, unseen: false, muted: false, stories: ownStories },
           ],
         };
@@ -457,6 +476,77 @@ async function main() {
     quiet = await page.eval(`({ detached: window.__detached, viewer: !!document.querySelector('.story-viewer:not(.leaving)') })`);
     check('… und nach dem Schließen aus dem Antwortfeld heraus ebenso', quiet.detached === 0 && !quiet.viewer, JSON.stringify(quiet));
     await page.eval('HTMLMediaElement.prototype.play = window.__play2');
+
+    // ------------------------------------------------------------ „Erneut versuchen“ bleibt beim Status
+    // Mit echten Mausklicks: Geblättert wird bei pointerup auf der Bühne, das löst element.click() nicht aus.
+    const STAGE = '.story-viewer:not(.leaving) .sv-stage';
+    const mouse = async (sel, { times = 1, gap = 80 } = {}) => {
+      const p = await page.eval(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...p });
+      for (let i = 1; i <= times; i++) {
+        if (i > 1) await sleep(gap);
+        await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: i, ...p });
+        await sleep(30);
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: i, ...p });
+      }
+    };
+    /** Welcher Status (0 = das Video) und was auf der Bühne steht. */
+    const shown = () =>
+      page.eval(`(() => {
+        const st = document.querySelector('${STAGE}');
+        if (!st) return 'zu';
+        const n = [...st.parentNode.querySelectorAll('.sv-seg')].findIndex((x) => x.classList.contains('on'));
+        const v = st.querySelector('video');
+        return n + (v ? (v.paused ? ' Video steht' : ' Video läuft') : st.querySelector('.pill') ? ' Fehler' : st.querySelector('.spinner') ? ' lädt' : ' anderes');
+      })()`);
+    const openFailed = async (fails, delayMs = 0) => {
+      Object.assign(retry, { n: retry.n + 1, fails, delayMs });
+      const id = `vid-retry-${retry.n}`;
+      await page.eval('loadStories()');
+      await waitFor('Status geladen', () => page.eval(`(S.stories || []).some((a) => a.stories.some((s) => s.id === '${id}'))`));
+      await page.eval(`openStoryViewer('${paul}', '${id}')`);
+      await waitFor('Hinweis „Erneut versuchen“', async () => (await shown()) === '0 Fehler');
+    };
+    const playing = () => waitFor('Video läuft nach „Erneut versuchen“', async () => (await shown()) === '0 Video läuft', 5000).then(() => true, () => false);
+
+    await openFailed(1);
+    await page.shot(shots, 'status-video-erneut-versuchen');
+    await mouse(`${STAGE} .pill`);
+    check('„Erneut versuchen“: das Video lädt und läuft, der Status bleibt', await playing(), await shown());
+    await page.key('Escape');
+
+    await openFailed(1);
+    await mouse(`${STAGE} .pill`);
+    check('… auch beim Klick gleich nach dem Fehler', await playing(), await shown());
+    await page.key('Escape');
+
+    await openFailed(3);
+    const seen = [];
+    for (let i = 0; i < 3; i++) {
+      await waitFor('wieder der Hinweis', async () => /Fehler|anderes/.test(await shown()));
+      seen.push(await shown());
+      if (/Fehler/.test(seen.at(-1))) await mouse(`${STAGE} .pill`);
+    }
+    check('… scheitert es wieder, lässt es sich gleich noch einmal versuchen', seen.every((x) => x === '0 Fehler') && (await playing()), `${seen.join(', ')} → ${await shown()}`);
+    await page.key('Escape');
+
+    await openFailed(1);
+    await mouse(`${STAGE} .pill`, { times: 2 });
+    check('… Doppelklick: der zweite Klick blättert nicht weiter (Video sofort da)', await playing(), await shown());
+    await page.key('Escape');
+
+    await openFailed(1, 8000);
+    await mouse(`${STAGE} .pill`, { times: 2 });
+    await sleep(800);
+    await mouse(STAGE);
+    // Länger als ein Status gezeigt wird (STORY_SHOW_MS): Beim Laden steht die Zeit still.
+    await sleep(6600);
+    check('… Klick auf den Ladekreis: weder sofort noch nach Ablauf der Anzeigezeit beim nächsten Status', (await shown()) === '0 lädt', await shown());
+    check('… danach läuft das Video', await playing(), await shown());
+    await page.key('ArrowRight');
+    await waitFor('nächster Status', async () => (await shown()) === '1 anderes', 2000).catch(() => {});
+    check('Pfeiltaste blättert weiter wie bisher', (await shown()) === '1 anderes', await shown());
+    await page.key('Escape');
 
     // ------------------------------------------------------------ Helles: Bedienelemente bleiben lesbar
     // Farben und Schatten, wie sie berechnet ankommen; Helligkeit als relative Leuchtdichte (0 schwarz … 1 weiß).
