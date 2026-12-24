@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+1e1d4aaf – nachgeladen */
+/*! MeshUp im Browser 0.1.0+6da22bd3 – nachgeladen */
 
 // ---- src/renderer/emojidata.js ----
 "use strict";

@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+1e1d4aaf – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+6da22bd3 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -6420,7 +6420,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+1e1d4aaf" : "dev";
+  var VERSION = true ? "0.1.0+6da22bd3" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -20070,6 +20070,7 @@ const BROADCAST_MAX = 256;
 const STORY_BACKGROUNDS = ["#0078D4", "#7B47B8", "#1F7A72", "#B23A6B", "#E65100", "#2E7D4F", "#37474F", "#C2185B", "#5C6BC0", "#8D6E63"];
 const STORY_SHOW_MS = 6e3;
 const STORY_SLOW_MS = 6e3;
+const STORY_RETRY_QUIET_MS = 600;
 const STORY_KIND = { IMAGE: 0, VIDEO: 1, TEXT: 2 };
 const STORY_PHONE_WIDTH = 400;
 function timerLabel(ms) {
@@ -22327,6 +22328,7 @@ function openStoryViewer(authorKey, storyId = null) {
   let paused = false;
   let closed = false;
   let loading = false;
+  let retriedAt = -Infinity;
   const holds = /* @__PURE__ */ new Map();
   let resumeAfterHolds = false;
   let dismissing = false;
@@ -22625,6 +22627,7 @@ function openStoryViewer(authorKey, storyId = null) {
           class: "pill",
           onclick: (e) => {
             e.stopPropagation();
+            retriedAt = performance.now();
             retry();
           }
         },
@@ -22731,7 +22734,7 @@ function openStoryViewer(authorKey, storyId = null) {
     } else if (s.kind === STORY_KIND.IMAGE) {
       showStoryImage(s);
     } else {
-      setPaused(true);
+      loading = true;
       const wait = h("div", { class: "v-msg" }, h("div", { class: "spinner" }));
       stage.replaceChildren(wait);
       api.mediaFile({ story: s.id }, storyVideoName(s)).then(({ url }) => {
@@ -22739,14 +22742,13 @@ function openStoryViewer(authorKey, storyId = null) {
         const v = h("video", { src: url, playsinline: true });
         v.onended = () => step(1);
         stage.replaceChildren(v);
-        if (holds.size) {
+        loading = false;
+        started = performance.now();
+        if (paused) {
           v.muted = MeshStoryMedia.startMuted(soundChoice);
           paintSound();
-          resumeAfterHolds = true;
           return;
         }
-        paused = false;
-        started = performance.now();
         playVideo(v);
       }).catch((e) => {
         if (authors[ai]?.stories[si] === s) stage.replaceChildren(storyFailed(icon("video"), errorText(e), () => show()));
@@ -22875,7 +22877,11 @@ function openStoryViewer(authorKey, storyId = null) {
     openLink(link.dataset.url);
   });
   window.addEventListener("focus", onFocus);
-  stage.addEventListener("pointerdown", () => {
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.target.closest?.("button") || loading || performance.now() - retriedAt < STORY_RETRY_QUIET_MS) {
+      dismissing = true;
+      return;
+    }
     dismissing = holds.size > 0;
     setPaused(true);
   });
