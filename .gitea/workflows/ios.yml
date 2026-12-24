@@ -23,6 +23,9 @@ name: iOS Nightly
 #   IOS_ASC_ISSUER_ID   Issuer-ID dazu
 #   IOS_ASC_KEY         Inhalt der .p8 (als Text oder Base64 davon)
 #   IOS_TEAM_ID         optional; sonst APPLE_TEAM_ID, sonst 847SSJ3B3K
+# Eine App-Gruppe kann Xcode über den Schlüssel keiner App-ID zuweisen; es meldet dann „Authentication failed“ und „No profiles“,
+# obwohl der Schlüssel stimmt. Darum einmal von Hand im Developer-Portal (Identifiers): group.eu.threedns.meshup.ios an
+# eu.threedns.meshup.ios und .notify, .share, .sharestatus, .screenshare, .widgets. Ein neues Ziel mit App-Gruppe braucht dasselbe.
 # Art des Exports über die Action-Variable IOS_EXPORT_METHOD: release-testing (Standard, Ad Hoc für registrierte Geräte),
 # app-store-connect oder debugging. Nur Ad Hoc/Entwicklung lassen sich per Manifest installieren.
 # Optional (sonst wird github.token genutzt):
