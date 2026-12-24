@@ -45,9 +45,11 @@ jobs:
 
       - name: Setup JDK 21
         # AGP 9.x verlangt JDK 17+; das Projekt kompiliert source/target/jvmTarget 21.
+        # Azul Zulu statt Temurin: Adoptium hat seine Download-API am 2026-12-24 nach einem Sicherheitsvorfall abgeschaltet
+        # (HTTP 403). Gleicher OpenJDK-Stand, setup-java lädt es von Azul.
         uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: '21'
 
       - name: Setup Android SDK
