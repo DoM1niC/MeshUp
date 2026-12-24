@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -54,12 +57,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import eu.threedns.meshup.ui.chat.recreatingActivity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -301,24 +306,12 @@ private fun Complete(networkName: String, onDone: () -> Unit) {
 /** Formular für `user_input`: je Feld ein Eingabefeld mit passender Tastatur und Prüfung nach dem Muster der Bridge. */
 @Composable
 private fun InputStep(step: Payload.NetLoginStep, onSubmit: (Map<String, String>) -> Unit) {
-    val values = remember(step.process, step.step) { mutableStateMapOf<String, String>() }
+    val values = remember(step.process, step.step) { mutableStateMapOf<String, String>().apply { putAll(LoginFields.initial(step.fields)) } }
     var sent by remember(step.process, step.step) { mutableStateOf(false) }
     step.instructions?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     for (f in step.fields) {
         val value = values[f.id].orEmpty()
-        val invalid = value.isNotEmpty() && !LoginFields.matches(f, value)
-        OutlinedTextField(
-            value = value,
-            onValueChange = { values[f.id] = it },
-            label = { Text(if (LoginFields.optional(f)) stringResource(R.string.net_login_field_optional, fieldLabel(f)) else fieldLabel(f)) },
-            supportingText = (f.description ?: hintFor(f))?.let { d -> { Text(d) } },
-            isError = invalid,
-            singleLine = true,
-            // Kennungen, Adressen, Codes und Passwörter ohne Autokorrektur und Großschreibung (etwa „@name:server“).
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardFor(f.type), capitalization = KeyboardCapitalization.None, autoCorrectEnabled = f.type !in VERBATIM_TYPES),
-            visualTransformation = if (f.type == "password" || f.type == "2fa_code") PasswordVisualTransformation() else VisualTransformation.None,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (LoginFields.choice(f)) ChoiceField(f, value) { values[f.id] = it } else TextInputField(f, value) { values[f.id] = it }
     }
     // Kann-Felder (Muster lässt Leer zu, etwa der Wiederherstellungsschlüssel bei Matrix) dürfen leer bleiben.
     val ready = LoginFields.ready(step.fields, values)
@@ -331,6 +324,49 @@ private fun InputStep(step: Payload.NetLoginStep, onSubmit: (Map<String, String>
 
 @Composable
 private fun fieldLabel(f: NetLoginField): String = NetLoginTexts.fieldRes(f)?.let { stringResource(it) } ?: f.name.ifBlank { f.id }
+
+@Composable
+private fun TextInputField(f: NetLoginField, value: String, onChange: (String) -> Unit) {
+    val invalid = value.isNotEmpty() && !LoginFields.matches(f, value)
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(if (LoginFields.optional(f)) stringResource(R.string.net_login_field_optional, fieldLabel(f)) else fieldLabel(f)) },
+        supportingText = (f.description ?: hintFor(f))?.let { d -> { Text(d) } },
+        isError = invalid,
+        singleLine = true,
+        // Kennungen, Adressen, Codes und Passwörter ohne Autokorrektur und Großschreibung (etwa „@name:server“).
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardFor(f.type), capitalization = KeyboardCapitalization.None, autoCorrectEnabled = f.type !in VERBATIM_TYPES),
+        visualTransformation = if (f.type == "password" || f.type == "2fa_code") PasswordVisualTransformation() else VisualTransformation.None,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** Auswahlfeld (NetLoginField.options): eine Möglichkeit je Zeile, etwa wie der Code der Zwei-Faktor-Anmeldung kommen soll. */
+@Composable
+private fun ChoiceField(f: NetLoginField, selected: String, onSelect: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(fieldLabel(f), style = MaterialTheme.typography.titleSmall)
+        f.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Column(Modifier.selectableGroup()) {
+            for (option in f.options) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .selectable(selected = option == selected, role = Role.RadioButton, onClick = { onSelect(option) })
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = option == selected, onClick = null)
+                    Spacer(Modifier.width(12.dp))
+                    Text(NetLoginTexts.optionRes(option)?.let { stringResource(it) } ?: option, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun hintFor(f: NetLoginField): String? = NetLoginTexts.fieldHintRes(f)?.let { stringResource(it) }

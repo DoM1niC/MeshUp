@@ -35,6 +35,7 @@ class DesktopLevel27Test {
             R.string.net_login_qr_signal -> "In Signal: Verknüpfte Geräte"
             R.string.net_login_field_phone -> "Telefonnummer"
             R.string.net_state_connected -> "Verbunden"
+            R.string.net_login_option_authenticator -> "Code aus der Authenticator-App"
             else -> "?$id"
         }
 
@@ -122,6 +123,16 @@ class DesktopLevel27Test {
         assertEquals("Password", fields[1].jsonObject.str("name"))
         assertEquals(true, fields[1].jsonObject.bool("optional"))
         assertNull(s.str("how"))
+        assertNull("Textfelder ohne Auswahl", fields[0].jsonObject["options"]?.takeIf { it is JsonArray })
+        // Auswahlfeld: Wert der Bridge und Text in der App-Sprache; Unbekanntes wie von der Bridge.
+        val mfa = Payload.NetLoginStep(
+            process = "p4", type = "user_input", network = "discord", flow = "machine",
+            fields = listOf(NetLoginField("mfa_method", type = "select", name = "Verification Method", options = listOf("Use my authenticator app", "Carrier pigeon"))),
+        )
+        val options = (DesktopNetLogin.stepJson(mfa, "Discord", texts)["fields"] as JsonArray)[0].jsonObject["options"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("Use my authenticator app", "Carrier pigeon"), options.map { it.str("value") })
+        assertEquals("Carrier pigeon", options[1].str("label"))
+        assertEquals("Code aus der Authenticator-App", options[0].str("label"))
         val cookies = Payload.NetLoginStep(process = "p3", type = "cookies", network = "discord", flow = "token", url = "https://discord.com/login")
         assertEquals(true, DesktopNetLogin.stepJson(cookies, "Discord", texts).bool("phoneOnly"))
     }

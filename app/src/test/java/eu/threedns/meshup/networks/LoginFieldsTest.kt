@@ -1,6 +1,7 @@
 package eu.threedns.meshup.networks
 
 import eu.threedns.meshup.mesh.protocol.NetLoginField
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,6 +17,21 @@ class LoginFieldsTest {
         assertFalse("Muster ohne Leer", LoginFields.optional(field("phone", "^\\+?[0-9 ]{6,}$")))
         assertTrue("Wiederherstellungsschlüssel bei Matrix", LoginFields.optional(field("recovery_key", "^(|-|.{8,})$")))
         assertFalse("unlesbares Muster: Pflicht", LoginFields.optional(field("x", "(")))
+    }
+
+    @Test
+    fun choiceTakesOneOfTheOptions() {
+        // Discord: Weg der Zwei-Faktor-Anmeldung.
+        val sms = "Text me a code"
+        val app = "Use my authenticator app"
+        val method = NetLoginField(id = "mfa_method", type = "select", name = "Verification Method", options = listOf(sms, app))
+        assertTrue(LoginFields.choice(method))
+        assertFalse(LoginFields.choice(field("mfa_totp_code", type = "2fa_code")))
+        assertFalse("Pflicht", LoginFields.ready(listOf(method), emptyMap()))
+        assertFalse("nur die genannten Werte", LoginFields.ready(listOf(method), mapOf("mfa_method" to "123456")))
+        assertTrue(LoginFields.ready(listOf(method), mapOf("mfa_method" to app)))
+        assertTrue("zwei Möglichkeiten: nichts vorbelegt", LoginFields.initial(listOf(method, field("a"))).isEmpty())
+        assertEquals(mapOf("mfa_method" to app), LoginFields.initial(listOf(method.copy(options = listOf(app)), field("a"))))
     }
 
     @Test

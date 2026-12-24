@@ -50,7 +50,7 @@ Der **Login-Renderer** ist netzneutral und zeigt, was die Bridge als Schritt sch
 
 | Schritt | Anzeige |
 |---|---|
-| `user_input` | Formular mit den Feldern der Bridge (Telefonnummer mit Telefon-Tastatur, Prüfung nach Muster) |
+| `user_input` | Formular mit den Feldern der Bridge (Telefonnummer mit Telefon-Tastatur, Prüfung nach Muster; Felder mit `options` als Auswahl, etwa der Weg der Zwei-Faktor-Anmeldung bei Discord) |
 | `display_and_wait` | QR-Code (zxing, erneuert sich mit jedem Schritt) bzw. Kopplungscode groß mit „… öffnen“ und „Code kopieren“ |
 | `cookies`, `webauthn` | Erklärung (Web-Anmeldung bzw. Passkey kann eine fremde App nicht) |
 | `complete` | „verbunden“, die Chats folgen |
@@ -559,7 +559,7 @@ Wo das eigene Konto in einem Netz-Chat nicht schreiben darf, steht statt der Ein
 ## Status
 
 Die Status der Kontakte im Netz (bei WhatsApp das Sammel-Portal „WhatsApp Status Broadcast“ der Bridge, `NetChat` mit
-`kind: status`) stehen im Tab „Aktuelles“ zwischen den MeshUp-Status – Bridge-Link 1.2, Feature `status.v1`, siehe
+`kind: status`; bei Signal die Storys, nur empfangen) stehen im Tab „Aktuelles“ zwischen den MeshUp-Status – Bridge-Link 1.2, Feature `status.v1`, siehe
 `docs/bridge-link.md` §5.1 der Bridge.
 
 - **Empfangen:** als `NetEvent` mit `Payload.Story` im Status-Chat; Verfasser ist der Kontakt im Netz (`x:`-ID) mit

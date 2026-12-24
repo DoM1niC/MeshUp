@@ -4,16 +4,18 @@
 /**
  * Ende-zu-Ende-Test: In einem Netz anmelden am Computer (Funktionsstufe 27, „netLogins“ …) – ohne echtes Handy. Startet
  * MeshUp unsichtbar und koppelt ein simuliertes Handy (phone-sim.js) mit einer Bridge, die Signal (QR-Code), Telegram
- * (Telefonnummer) und LinkedIn (nur Web-Anmeldung am Handy) anbietet. Geprüft wird über das DevTools-Protokoll mit echten
+ * (Telefonnummer), Discord (Auswahlfeld) und LinkedIn (nur Web-Anmeldung am Handy) anbietet. Geprüft wird über das DevTools-Protokoll mit echten
  * Mausklicks:
  *
  *  - Einstellungen → „Verbundene Netze“ mit den Netzen, Logins und Wegen; LinkedIn per Cookies gesperrt („nur am Handy“),
  *  - Signal: Anmelden → „netLoginStart“, der Dialog zeigt den QR-Code (SVG vom Handy) mit Anleitung, dann „angemeldet“,
  *    „Schließen“ → „netLoginClose“,
  *  - Telegram: Eingabefeld für die Nummer, „Weiter“ erst mit gültiger Eingabe → „netLoginSubmit“ mit der Nummer,
+ *  - Discord: Auswahlfeld für die Zwei-Faktor-Anmeldung, „Weiter“ erst mit Auswahl → „netLoginSubmit“ mit dem Wert der
+ *    Bridge (nicht dem übersetzten Text),
  *  - ältere Handy-App (Stufe 26): keine Zeile in den Einstellungen.
  *
- *   node tools/netlogin-e2e.js [--dir <absoluter Datenordner>] [--port 47573] [--debug-port 9573]
+ *   node tools/netlogin-e2e.js [--dir <absoluter Datenordner>] [--shots <Ordner>] [--port 47573] [--debug-port 9573]
  */
 const fs = require('node:fs');
 const os = require('node:os');
@@ -141,6 +143,26 @@ const BRIDGE = 'bb'.repeat(32);
 // Ein QR-Code-Bild wie vom Handy (DesktopNetLogin.qrSvg) – hier ein festes kleines SVG.
 const QR = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 3"><rect width="3" height="3" fill="#fff"/><path d="M0,0h1v1h-1z"/></svg>').toString('base64')}`;
 
+/** Auswahlfeld wie bei Discord mit Zwei-Faktor-Anmeldung (DesktopNetLogin.stepJson: Wert der Bridge, Text der App). */
+const MFA = {
+  type: 'user_input',
+  step: 'mfa',
+  instructions: 'Choose how you’d like to verify',
+  fields: [
+    {
+      id: 'mfa_method',
+      type: 'select',
+      name: 'Verification Method',
+      optional: false,
+      options: [
+        { value: 'Text me a code', label: 'Code per SMS schicken' },
+        { value: 'Use my authenticator app', label: 'Code aus der Authenticator-App' },
+      ],
+    },
+  ],
+  phoneOnly: false,
+};
+
 /** Bridge und Anmeldungen wie DesktopNetLogin.json am Handy. */
 class Logins {
   constructor() {
@@ -153,6 +175,7 @@ class Logins {
     return [
       { bridge: BRIDGE, bridgeName: 'Meine Bridge', network: 'signal', name: 'Signal', online: true, flows: [{ id: 'qr', name: 'QR-Code', text: 'Zum Scannen mit dem Handy', phoneOnly: false }], logins: [] },
       { bridge: BRIDGE, bridgeName: 'Meine Bridge', network: 'telegram', name: 'Telegram', online: true, flows: [{ id: 'phone', name: 'Telefonnummer', text: 'Der Code kommt in der Telegram-App', phoneOnly: false }], logins: [] },
+      { bridge: BRIDGE, bridgeName: 'Meine Bridge', network: 'discord', name: 'Discord', online: true, flows: [{ id: 'machine', name: 'Zugangsdaten', text: 'Mit Passwort', phoneOnly: false }], logins: [] },
       { bridge: BRIDGE, bridgeName: 'Meine Bridge', network: 'linkedin', name: 'LinkedIn', online: true, flows: [{ id: 'cookies', name: 'Im Browser anmelden', text: '', phoneOnly: true }], logins: [{ id: 'li1', name: 'Anna Berger', status: 'connected', statusText: 'Verbunden' }] },
     ];
   }
@@ -169,14 +192,14 @@ class Logins {
     this.asked.push(req);
     if (req.t === 'netLogins') return this.state();
     if (req.t === 'netLoginStart') {
-      const name = req.network === 'signal' ? 'Signal' : 'Telegram';
+      const name = { signal: 'Signal', telegram: 'Telegram', discord: 'Discord' }[req.network];
       this.active = [{ bridge: req.bridge, network: req.network, name, flow: req.flow, process: 'p1', error: null, step: null }];
       setTimeout(() => {
         const step =
           req.network === 'signal'
             ? { type: 'display_and_wait', step: 'qr', instructions: 'Scan', how: 'In Signal auf dem Handy: Einstellungen → Verknüpfte Geräte', display: { type: 'qr', data: 'sgnl://linkdevice?x', expiresAt: Date.now() + 30000, qr: QR }, fields: [], phoneOnly: false }
             : { type: 'user_input', step: 'phone', instructions: 'Nummer eingeben', fields: [{ id: 'phone', type: 'phone_number', name: 'Telefonnummer', hint: 'mit Ländervorwahl', pattern: '\\+[0-9]{6,15}', optional: false }], phoneOnly: false };
-        this.active = [{ ...this.active[0], step }];
+        this.active = [{ ...this.active[0], step: req.network === 'discord' ? MFA : step }];
         this.emit();
       }, 200);
       return {};
@@ -278,6 +301,25 @@ async function run(api, debugPort, port, dir) {
     check('netLoginSubmit mit der Nummer', submit && submit.input?.phone === '+491701234567' && submit.process === 'p1', JSON.stringify(submit));
     await page.key('Escape', 'Escape', 27);
     await waitFor('Esc schließt', () => page.eval(`!document.querySelector('.dialog.netlogin')`));
+
+    // Discord: Auswahlfeld
+    const next = `[...document.querySelectorAll('.dialog.netlogin .buttons button')].find((b) => b.textContent === 'Weiter')`;
+    await page.click(`([...document.querySelectorAll('.settings-list[data-page="networks"] .set-row')].find((r) => r.textContent.includes('Anmelden: Zugangsdaten')))`);
+    await waitFor('Auswahlfeld', () => page.eval(`document.querySelectorAll('.dialog.netlogin .netlogin-choice input[type="radio"]').length === 2`), 5000);
+    check('Auswahl: nichts vorbelegt, „Weiter“ gesperrt', await page.eval(`!document.querySelector('.netlogin-choice input:checked') && ${next}.disabled`));
+    await page.click(`([...document.querySelectorAll('.netlogin-choice')].find((l) => l.textContent.includes('Authenticator')))`);
+    await sleep(100);
+    check('Auswahl per Klick auf den Text', await page.eval(`document.querySelector('.netlogin-choice input:checked')?.value === 'Use my authenticator app' && !${next}.disabled`));
+    if (arg('shots', null)) {
+      const r = await page.send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(arg('shots', null), 'netlogin-auswahl.png'), Buffer.from(r.data, 'base64'));
+    }
+    await page.click(`(${next})`);
+    await waitFor('angemeldet (Discord)', () => page.eval(`(document.querySelector('.dialog.netlogin')?.textContent || '').includes('Bei Discord angemeldet')`), 5000);
+    const choice = logins.asked.filter((r) => r.t === 'netLoginSubmit').at(-1);
+    check('netLoginSubmit mit dem Wert der Bridge', choice?.input?.mfa_method === 'Use my authenticator app', JSON.stringify(choice));
+    await page.key('Escape', 'Escape', 27);
+    await waitFor('Esc schließt (Discord)', () => page.eval(`!document.querySelector('.dialog.netlogin')`));
     check('keine Fehler in der Konsole', page.problems.length === 0, page.problems.join(' | '));
   } finally {
     page?.close();

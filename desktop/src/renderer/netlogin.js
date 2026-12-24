@@ -110,6 +110,7 @@ const MeshNetLogin = (() => {
   }
 
   const matches = (f, v) => {
+    if (f.options?.length) return f.options.some((o) => o.value === v.trim());
     if (!f.pattern) return true;
     try {
       return new RegExp(`^(?:${f.pattern})$`).test(v.trim());
@@ -139,6 +140,8 @@ const MeshNetLogin = (() => {
       if (key !== valuesFor) {
         valuesFor = key;
         values = {};
+        // Auswahl mit nur einer Möglichkeit: schon gewählt.
+        for (const f of step.fields || []) if (f.options?.length === 1) values[f.id] = f.options[0].value;
         sent = false;
       }
       if (step.instructions) out.push(h('p', {}, step.instructions));
@@ -146,6 +149,28 @@ const MeshNetLogin = (() => {
       const button = h('button', { class: 'primary', onclick: () => submit(a) }, t('netlogin_continue'));
       const refresh = () => (button.disabled = sent || !ready(fields));
       for (const f of fields) {
+        // Auswahlfeld (Discord: Weg der Zwei-Faktor-Anmeldung) – die Bridge nimmt nur einen der genannten Werte.
+        if (f.options?.length) {
+          const choices = f.options.map((o) =>
+            h(
+              'label',
+              { class: 'netlogin-choice' },
+              h('input', {
+                type: 'radio',
+                name: `netlogin-${f.id}`,
+                value: o.value,
+                checked: values[f.id] === o.value,
+                onchange: () => {
+                  values[f.id] = o.value;
+                  refresh();
+                },
+              }),
+              h('span', {}, o.label || o.value),
+            ),
+          );
+          out.push(h('div', { class: 'netlogin-choices', role: 'radiogroup', 'aria-label': f.name }, h('span', {}, f.name), f.hint ? h('small', {}, f.hint) : null, ...choices));
+          continue;
+        }
         const secret = f.type === 'password' || f.type === '2fa_code';
         const input = h('input', {
           type: secret ? 'password' : f.type === 'email' ? 'email' : f.type === 'phone_number' ? 'tel' : 'text',

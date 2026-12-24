@@ -121,7 +121,7 @@ internal object DesktopNetLogin {
     /**
      * Ein Schritt der Bridge für den Computer: `type`, `step`, `instructions` (der Bridge), `how` (Anleitung zum QR-Code in der
      * App-Sprache), `display` (`type` qr bzw. code, `data`, `expiresAt`, bei QR zusätzlich `qr` als SVG-Data-URL), `fields`
-     * (`id`, `type`, `name`, `hint`, `pattern`, `optional`), `loginId` (fertig), `error` und `phoneOnly` (Cookies, WebAuthn).
+     * (`id`, `type`, `name`, `hint`, `pattern`, `optional`, bei Auswahlfeldern `options` mit `value` und `label`), `loginId` (fertig), `error` und `phoneOnly` (Cookies, WebAuthn).
      */
     fun stepJson(step: Payload.NetLoginStep, networkName: String, texts: TextSource): JsonObject {
         val display = step.display
@@ -147,6 +147,9 @@ internal object DesktopNetLogin {
                         "hint" to (f.description ?: NetLoginTexts.fieldHintRes(f)?.let { texts.get(it) }),
                         "pattern" to f.pattern?.takeIf { it.isNotBlank() },
                         "optional" to LoginFields.optional(f),
+                        "options" to f.options.takeIf { it.isNotEmpty() }?.let { list ->
+                            JsonArray(list.map { o -> obj("value" to o, "label" to (NetLoginTexts.optionRes(o)?.let { texts.get(it) } ?: o)) })
+                        },
                     )
                 },
             ),

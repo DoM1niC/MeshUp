@@ -71,6 +71,14 @@ object NetLoginTexts {
     /** Hinweis unter einem Eingabefeld (etwa Format der Telefonnummer); null = keiner bzw. der der Bridge. */
     fun fieldHintRes(f: NetLoginField): Int? = if (f.type == "phone_number") R.string.net_login_field_phone_hint else null
 
+    /** Möglichkeit eines Auswahlfelds in der App-Sprache (Discord: Weg der Zwei-Faktor-Anmeldung); null = wie von der Bridge. */
+    fun optionRes(option: String): Int? = when (option) {
+        "Text me a code" -> R.string.net_login_option_sms
+        "Use my authenticator app" -> R.string.net_login_option_authenticator
+        "Enter a backup code" -> R.string.net_login_option_backup
+        else -> null
+    }
+
     /** Zustand eines Logins als Text (PHONE_OFFLINE mit Tagen, ERROR mit dem Text der Bridge als %1$s). */
     fun statusRes(kind: NetStatus.Kind): Int = when (kind) {
         NetStatus.Kind.CONNECTED -> R.string.net_state_connected

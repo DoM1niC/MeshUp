@@ -99,6 +99,10 @@
     <string name="net_login_field_phone_hint">Mit Ländervorwahl, z. B. +49 170 1234567</string>
     <!-- Bezeichnung eines Felds, das leer bleiben darf (Kann-Feld der Bridge) -->
     <string name="net_login_field_optional">%1$s (optional)</string>
+    <!-- Discord: Weg der Zwei-Faktor-Anmeldung (Auswahlfeld) -->
+    <string name="net_login_option_sms">Code per SMS schicken</string>
+    <string name="net_login_option_authenticator">Code aus der Authenticator-App</string>
+    <string name="net_login_option_backup">Backup-Code eingeben</string>
     <string name="net_login_code_title">Dein Kopplungscode</string>
     <string name="net_login_code_valid">Gültig noch %1$d s</string>
     <string name="net_login_open_app">%1$s öffnen</string>
