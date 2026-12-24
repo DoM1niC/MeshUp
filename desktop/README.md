@@ -415,7 +415,7 @@ Nach jedem Push auf `main` gebaut, zusammen mit der APK im Release
   `xattr -cr /Applications/MeshUp.app`, danach startet sie normal. macOS fragt beim ersten Mal nach Mikrofon, Kamera,
   lokalem Netz und dem Schlüsselbund („MeshUp Safe Storage“ – damit schützt MeshUp seinen Schlüssel); ad hoc signiert
   fragt es nach jedem Update erneut nach dem Schlüsselbund, mit Developer ID nicht. Gebaut auf dem eigenen Mac-Runner
-  (siehe [macOS](#macos)), daher nicht unbedingt aus demselben Commit wie Linux und Windows
+  (siehe [macOS](#macos)), daher manchmal etwas später fertig als Linux und Windows
 
 Alle aktualisieren sich danach selbst (siehe unten).
 
@@ -576,8 +576,8 @@ Release `nightly`; weitere Secrets braucht er nicht.
 ## macOS
 
 Der Workflow „Desktop Nightly macOS“ ([`.gitea/workflows/desktop-mac.yml`](../.gitea/workflows/desktop-mac.yml),
-nach dem Vorbild von Unified Remote Manager) läuft nur von Hand auf dem eigenen Runner `macos-arm64` – getrennt von
-„Desktop Nightly“, weil der Mac nicht immer wach ist. Er baut dmg und zip für Apple Silicon und Intel
+nach dem Vorbild von Unified Remote Manager) läuft nach jedem Push auf `main`, der `desktop/` betrifft, und von Hand
+auf dem eigenen Runner `macos-arm64` – getrennt von „Desktop Nightly“, damit Linux und Windows nicht auf den Mac warten. Er baut dmg und zip für Apple Silicon und Intel
 (`electron-builder.mac.cjs` über `package.json` → `build`) und hängt sie mit `latest-mac.yml` und den Blockmaps an das
 Release `nightly` (eigener Abschnitt im Release-Text, mit Commit und Datum).
 

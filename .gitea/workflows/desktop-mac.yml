@@ -1,9 +1,10 @@
 name: Desktop Nightly macOS
 
 # MeshUp am Computer (desktop/, Electron) für macOS: dmg und zip für Apple Silicon und Intel, dazu latest-mac.yml und die
-# Blockmaps für electron-updater, am Release „nightly“ (Abschnitt „macos“ im Release-Text). Läuft nur von Hand
-# (Actions → Desktop Nightly macOS → „Run workflow“) auf dem eigenen Mac-Runner `macos-arm64` – getrennt von
-# desktop.yml, weil der Mac ein Laptop ist, der nicht immer wach ist: Linux und Windows sollen nicht auf ihn warten.
+# Blockmaps für electron-updater, am Release „nightly“ (Abschnitt „macos“ im Release-Text). Läuft nach jedem Push auf main,
+# der desktop/ betrifft (siehe paths), und von Hand (Actions → Desktop Nightly macOS → „Run workflow“) auf dem eigenen
+# Mac-Runner `macos-arm64` – getrennt von desktop.yml: Linux und Windows sollen nicht auf den Mac warten, den sich mehrere
+# Projekte teilen.
 # Vorlage: Unified Remote Manager (.github/workflows/nightly-apple.yml).
 #
 # Signieren und notarisieren, wenn diese Secrets da sind (Benutzer, Organisation oder Repository):
@@ -18,6 +19,12 @@ name: Desktop Nightly macOS
 # Optional (sonst wird github.token genutzt):
 #   GITEA_TOKEN               # PAT mit `write:repository`-Scope
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '.gitea/workflows/desktop-mac.yml'
+      - '.gitea/scripts/nightly-release.sh'
   workflow_dispatch:
 
 jobs:

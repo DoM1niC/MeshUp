@@ -54,10 +54,10 @@ Release-Build mit dem Debug-Key signiert.
 
 ## Nightly (Gitea Actions)
 
-Drei getrennte Workflows bauen die Android-App, die iPhone-App und den Computer, jeder für sich: Android baut nach jedem Push
+Getrennte Workflows bauen die Android-App, die iPhone-App und den Computer, jeder für sich: Android baut nach jedem Push
 auf `main`, der `app/` oder die Gradle-Dateien betrifft, das iPhone nach jedem, der `ios/` betrifft, der Computer nach jedem,
-der `desktop/` betrifft (der Mac weiterhin nur von Hand); von Hand gehen alle (Actions → „Android Nightly“, „iOS Nightly“ bzw.
-„Desktop Nightly“ → „Run workflow“). Alle hängen ihre Dateien an dasselbe Release `nightly`, ohne die der anderen
+der `desktop/` betrifft (Linux und Windows zusammen, macOS für sich auf dem Mac-Runner); von Hand gehen alle (Actions →
+„Android Nightly“, „iOS Nightly“, „Desktop Nightly“ bzw. „Desktop Nightly macOS“ → „Run workflow“). Alle hängen ihre Dateien an dasselbe Release `nightly`, ohne die der anderen
 anzufassen ([.gitea/scripts/nightly-release.sh](../.gitea/scripts/nightly-release.sh): Release anlegen, falls es
 fehlt, eigene Dateien ersetzen, eigenen Abschnitt im Release-Text aktualisieren).
 
