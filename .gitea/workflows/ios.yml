@@ -2,20 +2,20 @@ name: iOS Nightly
 
 # MeshUp für iOS (ios/): baut auf dem eigenen Mac-Runner `macos-arm64` (Xcode 27) und hängt die .ipa an das Release
 # „nightly“ (Abschnitt „ios“ im Release-Text, .gitea/scripts/nightly-release.sh). Vorlage: meet_ios (.gitea/workflows/ios.yml).
-# Läuft nur von Hand (Actions → iOS Nightly → „Run workflow“) mit wählbarem Ziel, nicht nach einem Push. Der Runner ist ein
-# Laptop: Läufe warten, bis er wach ist.
+# Läuft nach jedem Push auf main, der die iOS-App betrifft (siehe paths) – Ziel dann „alles“ –, und von Hand (Actions → iOS
+# Nightly → „Run workflow“) mit wählbarem Ziel. Ist der Runner aus, warten die Läufe, bis er wieder da ist.
 #
 # - ziel=build: Kompilierprüfung (App samt Erweiterungen für Geräte, ohne Signatur, als ganzes Modul, damit eine Runde alle
 #   Compilerfehler zeigt) und die MeshUpCore-Tests unter macOS (Vektoren der Android-App, Ende-zu-Ende gegen relay/).
 # - ziel=iphone: dazu ein signierter Entwicklungs-Build direkt aufs iPhone, das per USB (oder im WLAN gekoppelt) am Mac hängt.
 #   Xcode registriert das Gerät dabei im Team (danach ist es auch im Ad-Hoc-Profil von ziel=ipa). Auf dem iPhone: dem Mac
 #   vertrauen, Entwicklermodus an, entsperrt lassen.
-# - ziel=ipa (Vorgabe): dazu ein unsigniertes .ipa (AltStore/Sideloadly signieren es mit der eigenen Apple-ID
+# - ziel=ipa: dazu ein unsigniertes .ipa (AltStore/Sideloadly signieren es mit der eigenen Apple-ID
 #   neu) und, sobald ein App-Store-Connect-Schlüssel hinterlegt ist, ein signiertes .ipa (Ad Hoc) mit Manifest zum
 #   Installieren per Safari.
 # - ziel=testflight: dazu ein Build mit App-Store-Signatur, hochgeladen zu App Store Connect und an die TestFlight-Gruppen
 #   verteilt (braucht die App „MeshUp“ mit der Bundle-ID eu.threedns.meshup.ios in App Store Connect).
-# - ziel=alles: ipa und testflight in einem Lauf (ein Archiv, zwei Exporte; TestFlight zuletzt).
+# - ziel=alles (Vorgabe, auch nach einem Push): ipa und testflight in einem Lauf (ein Archiv, zwei Exporte; TestFlight zuletzt).
 #
 # Signieren (automatisch, Xcode holt Zertifikat und Profile über den Schlüssel) braucht diese Secrets (Benutzer, Organisation
 # oder Repository):
@@ -31,19 +31,27 @@ name: iOS Nightly
 # Das Xcode-Projekt entsteht aus ios/project.yml mit XcodeGen; die Version liegt fest, das Programm im Cache des Runners.
 # Achtung macOS-Bash 3.2: mit `set -u` gilt ein leeres Array in "${A[@]}" als ungesetzt.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      # Einzige Datei der Android-App, die im iOS-Paket steckt (ios/project.yml)
+      - 'app/src/main/assets/emoji_de.tsv'
+      - '.gitea/workflows/ios.yml'
+      - '.gitea/scripts/nightly-release.sh'
   workflow_dispatch:
     inputs:
       ziel:
-        description: 'ipa (.ipa ans Release nightly), alles (.ipa und TestFlight), testflight, iphone (aufs angeschlossene iPhone) oder build (nur prüfen)'
+        description: 'alles (.ipa und TestFlight), testflight, ipa (.ipa ans Release nightly), iphone (aufs angeschlossene iPhone) oder build (nur prüfen)'
         required: false
         type: choice
         options:
-          - ipa
           - alles
           - testflight
+          - ipa
           - iphone
           - build
-        default: 'ipa'
+        default: 'alles'
 
 env:
   XCODEGEN_VERSION: '2.49.0'
@@ -58,7 +66,7 @@ jobs:
       group: nightly-ios
       cancel-in-progress: true
     env:
-      ZIEL: ${{ github.event.inputs.ziel || 'ipa' }}
+      ZIEL: ${{ github.event.inputs.ziel || 'alles' }}
     defaults:
       run:
         working-directory: ios

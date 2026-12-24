@@ -67,7 +67,7 @@ in German).
 💻 **On the computer (nightly):** [Linux – AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage) · [Linux – AppImage (ARM)](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-arm64.AppImage) · [Windows – installer](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe) · [macOS – Apple Silicon](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-arm64.dmg) · [macOS – Intel](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-x64.dmg), they update themselves ([more](desktop/README.en.md#download-nightly))
 🗂 **All releases:** [git.3dns.eu/dom1nic/meshup/releases](https://git.3dns.eu/dom1nic/meshup/releases)
 
-Nightlies are built by hand (app and computer separately, see [docs/bauen.md](docs/bauen.md#nightly-gitea-actions)), are signed with the release keystore and replace an existing
+Nightlies are built after every push to `main` (Android, iPhone and computer separately, see [docs/bauen.md](docs/bauen.md#nightly-gitea-actions)), are signed with the release keystore and replace an existing
 installation in place. Every build gets its build time as its version code (minutes since
 January 1, 2024) and is named `nightly-YYYYMMDD-HHMM` – so each nightly is a new, higher version
 that the app (and app stores) recognize as an update. Installations of `0.1.0` (from before the

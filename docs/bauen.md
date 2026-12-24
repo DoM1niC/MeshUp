@@ -54,10 +54,10 @@ Release-Build mit dem Debug-Key signiert.
 
 ## Nightly (Gitea Actions)
 
-Zwei getrennte Workflows bauen die App und den Computer, jeder für sich: Die App baut nach jedem Push auf `main`, der
-`app/` oder die Gradle-Dateien betrifft, der Computer nach jedem, der `desktop/` betrifft (der Mac weiterhin nur von Hand);
-von Hand gehen beide (Actions → „Android
-Nightly“ bzw. „Desktop Nightly“ → „Run workflow“). Beide hängen ihre Dateien an dasselbe Release `nightly`, ohne die des anderen
+Drei getrennte Workflows bauen die Android-App, die iPhone-App und den Computer, jeder für sich: Android baut nach jedem Push
+auf `main`, der `app/` oder die Gradle-Dateien betrifft, das iPhone nach jedem, der `ios/` betrifft, der Computer nach jedem,
+der `desktop/` betrifft (der Mac weiterhin nur von Hand); von Hand gehen alle (Actions → „Android Nightly“, „iOS Nightly“ bzw.
+„Desktop Nightly“ → „Run workflow“). Alle hängen ihre Dateien an dasselbe Release `nightly`, ohne die der anderen
 anzufassen ([.gitea/scripts/nightly-release.sh](../.gitea/scripts/nightly-release.sh): Release anlegen, falls es
 fehlt, eigene Dateien ersetzen, eigenen Abschnitt im Release-Text aktualisieren).
 
@@ -70,6 +70,10 @@ fehlt, eigene Dateien ersetzen, eigenen Abschnitt im Release-Text aktualisieren)
   die SHA-256 der APK) und, wenn AGP sie erzeugt, die Dex-Metadaten des Baseline-Profils je Android-Bereich
   (`meshup-nightly-apiNN.dm`, Liste `dm`; die App gibt sie als `meshup.dm` mit in die Installation). Ältere Apps
   übergehen beide Felder. `mapping.txt` bleibt als Artefakt des Laufs (90 Tage).
+- **[iOS Nightly](../.gitea/workflows/ios.yml)** – Kompilierprüfung, MeshUpCore-Tests unter macOS und die `.ipa` (unsigniert
+  und, mit hinterlegtem App-Store-Connect-Schlüssel, signiert mit Manifest für Safari) auf dem eigenen Mac-Runner
+  (`macos-arm64`). Ist er aus, warten die Läufe. Vorgabe, auch nach einem Push, ist `ziel=alles`: `.ipa` ans Release und
+  Upload zu TestFlight; einzeln, aufs angeschlossene iPhone oder nur prüfen geht von Hand. Secrets und Ziele stehen oben im Workflow.
 - **[Desktop Nightly](../.gitea/workflows/desktop.yml)** – `npm ci`, `npm test`,
   Wine aus den Ubuntu-Paketen für den Windows-Installer; angehängt werden AppImage, Windows-Installer und die
   Update-Metadaten (`latest-linux.yml`, `latest.yml`, Blockmap). Weitere Secrets braucht er nicht, siehe
