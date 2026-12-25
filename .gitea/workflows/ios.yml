@@ -142,7 +142,14 @@ jobs:
         run: |
           set -euo pipefail
           cd MeshUpCore
-          swift test 2>&1 | tail -40
+          STATUS=0
+          swift test > "$RUNNER_TEMP/core-tests.log" 2>&1 || STATUS=$?
+          # Gescheiterte Prüfungen mit Datei und Zeile – sie stehen sonst weit vor den letzten Zeilen.
+          echo "::group::Gescheiterte Tests und Fehler"
+          grep -E "error: |' failed \\(" "$RUNNER_TEMP/core-tests.log" | head -100 || true
+          echo "::endgroup::"
+          tail -40 "$RUNNER_TEMP/core-tests.log"
+          exit $STATUS
 
       - name: Aufs angeschlossene iPhone
         if: env.ZIEL == 'iphone'
