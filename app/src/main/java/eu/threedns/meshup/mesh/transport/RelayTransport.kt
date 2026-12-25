@@ -597,7 +597,9 @@ class RelayTransport(
             pendingSince[key] = now
             val ref = nextRef.getAndIncrement()
             refs[ref] = key
-            ask(obj("t" to "connect", "key" to key, "ref" to ref))
+            // „call“ nur im Anruf: Daran erkennt ihn der Node und lässt ein schlafendes iPhone per VoIP-Push klingeln (callwake.go
+            // in meshup_node). Für Nachrichten darf das nie passieren – iOS zeigt jeden VoIP-Push als Anruf.
+            ask(if (key in host.callPeers.value) obj("t" to "connect", "key" to key, "ref" to ref, "call" to true) else obj("t" to "connect", "key" to key, "ref" to ref))
             Log.d(TAG, "Tunnel zu ${key.take(8)} angefragt")
         }
 
