@@ -1,5 +1,5 @@
 # MeshUp: Mesh-Node unter https://mesh-node1.3xd.eu – Weckrufe per Firebase Cloud Messaging (relay/src/fcm.js)
-# und der WebSocket-Zugang für MeshUp im Browser (relay/src/ws.js).
+# und fürs iPhone per APNs (relay/src/apns.js) und der WebSocket-Zugang für MeshUp im Browser (relay/src/ws.js).
 # Ablage auf dem Router: /etc/caddy/conf.d/services/messenger/meshup-fcm.caddy
 # (wird über "import /etc/caddy/conf.d/services/messenger/*.caddy" geladen), danach
 #   caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
@@ -7,7 +7,7 @@
 # Die App meldet als Push-Adresse https://mesh-node1.3xd.eu/fcm/<FCM-Token>. Nur /fcm/* geht an den
 # FCM-Teil des Nodes (HTTP auf 10.0.0.8:47482, --fcm-port), /ws an seinen WebSocket-Zugang
 # (10.0.0.8:47483, --ws-port), /stats und /stats.json an die öffentliche Statistik (10.0.0.8:47484,
-# --stats-port; / leitet dorthin um); alles andere unter diesem Namen gibt 404. Der Node läuft auf messenger
+# --stats-port; / leitet dorthin um), /apns/<Geräte-Token> an die iPhone-Weckrufe (10.0.0.8:47485, --apns-port); alles andere unter diesem Namen gibt 404. Der Node läuft auf messenger
 # (10.0.0.8); seinen Port 47480 (TCP, eigenes Protokoll) leitet der Router per DNAT dorthin
 # (/etc/nftables/nat/v4.conf und v6.conf), nicht über Caddy.
 # Die Snippets hsts und fwd stehen in /etc/caddy/Caddyfile; fwd setzt X-Real-IP – der Node glaubt sie nur
@@ -27,6 +27,13 @@ https://mesh-node1.3xd.eu {
 	# Pfad bleibt unverändert (/fcm/<token>), der Node wertet ihn selbst aus.
 	handle /fcm/* {
 		reverse_proxy 10.0.0.8:47482 {
+			import fwd
+		}
+	}
+
+	# iPhone: wie /fcm, der Node weckt über Apple (APNs).
+	handle /apns/* {
+		reverse_proxy 10.0.0.8:47485 {
 			import fwd
 		}
 	}

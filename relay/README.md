@@ -79,14 +79,14 @@ Seit 2026-10-11 läuft `mesh-node1` auf `messenger` (10.0.0.8), nicht mehr auf d
 - **Code und Daten:** `/opt/meshup_relay` (root), Daten in `/opt/meshup_relay/data` (Systembenutzer `meshup-relay`,
   0700): `identity.json` (Schlüssel des Nodes – mit ihm bleibt der Node derselbe), `directory.json`, `stats.json`,
   `mailbox/`. Unit: [deploy/meshup-relay.service](deploy/meshup-relay.service), FCM-Dienstkonto in
-  `/etc/credstore/meshup-fcm.json` auf messenger. Aktualisieren: `./deploy/install.sh` (Standard-Host messenger).
+  `/etc/credstore/meshup-fcm.json` und APNs-Schlüssel in `/etc/credstore/meshup-apns.p8` auf messenger. Aktualisieren: `./deploy/install.sh` (Standard-Host messenger).
 - **TCP 47480:** Der Router leitet per DNAT weiter, IPv4 und IPv6 (`/etc/nftables/nat/v4.conf` bzw. `v6.conf`, neben
   „Messenger (UDP)“): `ip daddr $BINDIP_EXTERNv4 tcp dport { 47480 } dnat to 10.0.0.8` bzw.
   `ip6 daddr $BINDIP_EXTERNv6 tcp dport { 47480 } dnat to 2002:dc3::8`. Die Forward-Kette lässt DNAT durch; Geräte im
   eigenen Netz (und das Gateway auf messenger selbst) erreichen den Node über das Masquerade des Routers unter
   derselben Adresse. Live nachtragen ohne Neuladen des ganzen Regelwerks: `nft add rule ip nat prerouting …`.
-- **HTTP:** Caddy bleibt auf dem Router ([deploy/meshup-fcm.caddy](deploy/meshup-fcm.caddy)) und reicht `/fcm`, `/ws`
-  und `/stats` an `10.0.0.8:47482–47484` weiter (`--fcm-host`, `--ws-host`, `--stats-host 10.0.0.8`). X-Real-IP gilt nur
+- **HTTP:** Caddy bleibt auf dem Router ([deploy/meshup-fcm.caddy](deploy/meshup-fcm.caddy)) und reicht `/fcm`, `/ws`,
+  `/stats` und `/apns` an `10.0.0.8:47482–47485` weiter (`--fcm-host`, `--ws-host`, `--stats-host`, `--apns-host 10.0.0.8`). X-Real-IP gilt nur
   von den Adressen in `--trusted-proxies` – so kommt der Router bei messenger an (`10.0.254.254`, `2002:dc3::254`; nachsehen
   mit `ip route get 10.0.0.8` auf dem Router). Der Status (47481) bleibt auf localhost: `ssh messenger curl -s 127.0.0.1:47481`.
 - **Vor einem Neustart** auf offene Tunnel prüfen (Status, `tunnels`); ein Tunnel ohne Datenverkehr ist eine ruhende
@@ -544,7 +544,10 @@ Ebenso über die Umgebung (`MESHUP_APNS_KEY`, `MESHUP_APNS_TEAM_ID`, `MESHUP_APN
 „Apple Push Notifications service (APNs)“ anlegen, die `.p8`-Datei laden (gibt es nur einmal), Key-ID und Team-ID notieren; die
 App-ID `eu.threedns.meshup.ios` braucht die Fähigkeit „Push Notifications“. Datei nach `/etc/credstore/meshup-apns.p8`
 (0600), Unit um `--apns-port 47485 --apns-hosts mesh-node1.3xd.eu --apns-team … --apns-key-id …` und
-`ImportCredential=meshup-apns.p8` ergänzen, in Caddy `/apns/*` wie `/fcm/*` an `127.0.0.1:47485` weiterreichen. Tests:
+`ImportCredential=meshup-apns.p8` ergänzen, in Caddy `/apns/*` wie `/fcm/*` an `127.0.0.1:47485` weiterreichen. Läuft Caddy auf
+einem anderen Rechner, dazu `--apns-host <Adresse>`. `mesh-node1` ist seit 2026-12-25 so eingerichtet
+([deploy/meshup-relay.service](deploy/meshup-relay.service), [deploy/meshup-fcm.caddy](deploy/meshup-fcm.caddy)), mit dem
+Team-Schlüssel von 3DNS Meet. Prüfen: Status (`127.0.0.1:47481`) mit `apns.ready: true`. Tests:
 `node --test test/apns.test.js` (HTTP/2-Ersatz für Apple, frischer P-256-Schlüssel).
 
 **VoIP-Push für Anrufe** (`src/callwake.js`): Ein Anruf soll ein iPhone auch dann klingeln lassen, wenn die App nicht läuft –
