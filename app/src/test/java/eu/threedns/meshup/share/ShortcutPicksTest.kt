@@ -25,6 +25,34 @@ class ShortcutPicksTest {
     }
 
     @Test
+    fun chatsOneWroteInComeFirst() {
+        val rows = listOf(
+            fx.group("laut", 900, "Laute Gruppe"),
+            fx.direct('b', 800, "Ben"),
+            fx.direct('a', 100, "Anna"),
+            fx.group("g", 300, "Familie"),
+            fx.netDm("carla", fx.ghost("1"), 200, "Carla WA"),
+            fx.group("anon", 950, "Anonym", anonymous = true),
+        )
+        val own = mapOf(fx.key('a') to 90L, "g" to 290L, "x:bbbbbbbb:carla" to 150L, "anon" to 940L)
+        // Zuletzt selbst geschrieben (Kontakte, Gruppen und Netze gemischt), dann erst die übrigen nach Aktivität.
+        assertEquals(
+            listOf("Familie", "Carla WA", "Anna", "Laute Gruppe", "Ben"),
+            ShortcutPicks.pick(rows, emptySet(), 5, own).map { fx.title(it) },
+        )
+        // Reicht die Zahl der eigenen, kommt die laute Gruppe gar nicht vor; Pseudonym-Chats nie.
+        assertEquals(listOf("Familie", "Carla WA", "Anna"), ShortcutPicks.pick(rows, emptySet(), 3, own).map { fx.title(it) })
+    }
+
+    @Test
+    fun reportsOnlyFreshOwnMessages() {
+        val own = mapOf("a" to 100L, "b" to 300L, "c" to 200L, "zukunft" to 9_000L)
+        val picks = listOf("zukunft", "b", "c", "a", "ohne")
+        assertEquals(listOf("b", "c"), ShortcutPicks.justWritten(picks, own, reported = 100, now = 1_000))
+        assertEquals(emptyList<String>(), ShortcutPicks.justWritten(picks, own, reported = 300, now = 1_000))
+    }
+
+    @Test
     fun neverPseudonymsBlockedOrLeftGroups() {
         val rows = listOf(
             fx.direct('a', 100, "Anna"),

@@ -483,8 +483,9 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Dateien) wie für mehrere Chats: Nach dem Neustart ist er mit denselben Teilen, Bildunterschriften und derselben
   Qualität wieder da, auch nach normaler Auswahl aus Galerie, Büroklammer oder Kamera, solange die Fotos noch
   lesbar sind (`ui/chat/SendDialogSnapshot.kt`, `ui/chat/SendDialogs.kt`)
-- **Direct Share:** die letzten Chats stehen direkt im Teilen-Menü von Android, die Auswahl
-  führt gleich in den Chat; eigener Eintrag **„Als Status teilen“** für Fotos, Videos und Text
+- **Direct Share:** die Chats – Kontakte und Gruppen –, in die man selbst zuletzt geschrieben oder angerufen hat, stehen
+  direkt im Teilen-Menü von Android (auch wenn das am Computer oder aus der Benachrichtigung war); Gruppen, in denen nur
+  andere schreiben, füllen höchstens freie Plätze auf. Die Auswahl führt gleich in den Chat; eigener Eintrag **„Als Status teilen“** für Fotos, Videos und Text
   (mehrere nacheinander im Status-Editor). Kommt ein Profilbild erst später an (auch unter demselben Namen neu
   geholt), bekommt der Eintrag – ebenso die Unterhaltung in der Benachrichtigung – das Foto statt der Initialen
 - **Profilbilder beim Teilen und Weiterleiten:** Fehlt einem WhatsApp-Kontakt ohne Chat das Bild, weil MeshUp seine
@@ -493,7 +494,7 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Aus MeshUp teilen:** Texte, Fotos, Sprachnachrichten, fertig geladene Dateien und Videos,
   Kontakte und Termine (als .vcf bzw. .ics) sowie Standorte (als OpenStreetMap-Link) über das Teilen-Menü von Android – im
   Nachrichtenmenü, in der Lightbox und unter „Medien, Links und Doks“
-- **App-Shortcuts:** langes Drücken aufs App-Symbol zeigt die letzten Chats mit rundem
+- **App-Shortcuts:** langes Drücken aufs App-Symbol zeigt dieselben Chats mit rundem
   Profilbild; Nachrichten-Benachrichtigungen erscheinen als Unterhaltung
 - **Widgets** im Stil der Google-Widgets (ab Android 12 in den Farben des Hintergrundbilds,
   davor in der Akzentfarbe): rund mit dem Profilbild eines Chats und Ungelesen-Plakette (ohne

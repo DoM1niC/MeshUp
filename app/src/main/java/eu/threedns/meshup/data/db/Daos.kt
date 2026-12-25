@@ -656,6 +656,16 @@ internal const val THREAD_SUMMARIES =
         ORDER BY g.lastAt DESC
     """
 
+/** Letzte eigene Nachricht je Chat seit :since ([MessageDao.recentOwnPerChat]); 0 = keine. */
+internal const val RECENT_OWN = """
+        SELECT c.id AS id, COALESCE((
+          SELECT m.timestamp FROM messages m
+          WHERE m.conversationId = c.id AND m.timestamp >= :since AND m.outgoing = 1 AND m.kind != 2
+          ORDER BY m.timestamp DESC LIMIT 1
+        ), 0) AS at
+        FROM conversations c WHERE c.lastActivity >= :since
+    """
+
 @Dao
 interface MessageDao {
     /**
@@ -664,6 +674,14 @@ interface MessageDao {
      */
     @Query("SELECT conversationId AS id, MAX(timestamp) AS at FROM messages WHERE outgoing = 1 AND kind != 2 GROUP BY conversationId")
     suspend fun lastOwnPerChat(): List<ChatTime>
+
+    /**
+     * Wie [lastOwnPerChat], aber nur für Chats mit einer eigenen Nachricht seit [since] und ohne Lauf durch alle Nachrichten: je
+     * Chat über den Index (conversationId, timestamp) rückwärts bis zur ersten eigenen. Für die Teilen-Vorschläge
+     * (share.ConversationShortcuts), die bei jeder Änderung der Chats neu rechnen. at = 0: seit [since] nichts geschrieben.
+     */
+    @Query(RECENT_OWN)
+    suspend fun recentOwnPerChat(since: Long): List<ChatTime>
 
     /** Alle Nachrichten eines Chats, neueste zuerst – auch Thread-Antworten (Computer vor Stufe 36; sonst [observeMain]). */
     @Query(MESSAGE_ROWS + "WHERE m.conversationId = :conversationId ORDER BY m.timestamp DESC LIMIT :limit")

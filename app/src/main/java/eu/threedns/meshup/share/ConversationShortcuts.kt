@@ -75,24 +75,41 @@ object ShortcutPicks {
         else -> c.peerKey != null && c.peerKey !in blocked
     }
 
-    /** Die letzten [limit] Chats mit Nachrichten, neueste zuerst. */
-    fun pick(rows: List<ChatListRow>, blocked: Set<String>, limit: Int): List<ChatListRow> = pickBy(rows, blocked, limit) { it.conversation }
+    /**
+     * Höchstens [limit] Chats mit Nachrichten: vorn die, in die man selbst zuletzt geschrieben bzw. angerufen hat ([lastOwn],
+     * neueste zuerst – wie „Zuletzt kontaktiert“ in ChatTargets), danach zum Auffüllen die mit der neuesten Aktivität. So
+     * verdrängt eine laute Gruppe, in der nur andere schreiben, niemanden, dem man eben geschrieben hat.
+     */
+    fun pick(rows: List<ChatListRow>, blocked: Set<String>, limit: Int, lastOwn: Map<String, Long> = emptyMap()): List<ChatListRow> =
+        pickBy(rows, blocked, limit, lastOwn) { it.conversation }
 
     /** Wie [pick] für beliebige Zeilen mit Chat ([conversation]) – etwa die schlanken der Shortcuts (ShortcutRow). */
-    fun <T> pickBy(rows: List<T>, blocked: Set<String>, limit: Int, conversation: (T) -> ConversationEntity): List<T> =
+    fun <T> pickBy(rows: List<T>, blocked: Set<String>, limit: Int, lastOwn: Map<String, Long> = emptyMap(), conversation: (T) -> ConversationEntity): List<T> =
         rows.filter { eligible(conversation(it), blocked) && conversation(it).lastMessageId != null }
-            .sortedByDescending { conversation(it).lastActivity }
+            .sortedWith(compareByDescending<T> { lastOwn[conversation(it).id] ?: 0L }.thenByDescending { conversation(it).lastActivity })
             .take(limit)
+
+    /**
+     * In welche der Chats [picks] wurde seit dem letzten Melden ([reported], ms) selbst geschrieben? Neueste zuerst: Android zählt
+     * nur eine Meldung alle paar Sekunden. Zeiten aus der Zukunft (falsche Uhr) zählen nicht – sie gälten sonst immer als neu.
+     */
+    fun justWritten(picks: List<String>, lastOwn: Map<String, Long>, reported: Long, now: Long): List<String> =
+        picks.filter { (lastOwn[it] ?: 0L) in (reported + 1)..now }.sortedByDescending { lastOwn[it] }
 
     /** Gesperrte Gegenüber aus den schlanken Zeilen der Shortcuts. */
     fun blocked(rows: List<ShortcutRow>): Set<String> = rows.filter { it.peerBlocked }.mapNotNullTo(HashSet()) { it.conversation.peerKey }
 }
 
 /**
- * App-Shortcuts und Direct Share: die letzten Chats (Kontakte und Gruppen) als langlebige
- * Konversations-Shortcuts mit rundem Profilbild (adaptives Symbol), [LocusIdCompat] und [Person].
- * Langes Drücken aufs App-Symbol zeigt sie, im Teilen-Menü von Android stehen sie als direkte
+ * App-Shortcuts und Direct Share: die Chats (Kontakte und Gruppen), in die man selbst zuletzt geschrieben hat
+ * ([ShortcutPicks.pick]), als langlebige Konversations-Shortcuts mit rundem Profilbild (adaptives Symbol), [LocusIdCompat]
+ * und [Person]. Langes Drücken aufs App-Symbol zeigt sie, im Teilen-Menü von Android stehen sie als direkte
  * Ziele; Nachrichten-Benachrichtigungen verweisen auf sie ([shortcutFor]).
+ *
+ * Im Teilen-Menü stehen nur die ausgewählten: Nur sie tragen [SHARE_CATEGORY]. Android kennt daneben die Unterhaltungen aus
+ * Benachrichtigungen (zwischengespeichert) und gibt ihnen fest Rang 0 (ShortcutPackage.adjustRanks) – mit der Kategorie
+ * stünde jede Gruppe, die sich meldet, neben bzw. vor dem Chat, in den man eben geschrieben hat. Eigene Nachrichten meldet
+ * [reportWritten] als Nutzung: Geräte, die Teilen-Ziele nach Nutzung ordnen (etwa Pixel), richten sich danach.
  *
  * Aktualisiert wird gedrosselt aus einer schlanken Abfrage der Chats (ohne letzte Nachricht – sie läuft nicht bei jeder
  * Nachricht neu, ConversationDao.observeShortcutRows) – nur, wenn sich Auswahl, Reihenfolge, Name oder Bild ändern. Der
@@ -100,12 +117,11 @@ object ShortcutPicks {
  * Wecker, Abgleich) alle Shortcuts neu, und Android schriebe jedes Mal seine Shortcut-Datei. Gelöschte Chats verschwinden
  * auch aus dem Zwischenspeicher von Android; ein auf den Startbildschirm gezogener Shortcut wird deaktiviert („Chat gelöscht“).
  *
- * Das Teilen-Menü bietet auch Chats an, die nicht mehr unter den letzten [LIMIT] stehen – angeheftete und
- * zwischengespeicherte Shortcuts, und manche Hersteller (etwa OxygenOS) merken sich Ziele samt Symbol-Adresse in ihren
- * Vorschlägen. Das Symbol liest es über die Adresse von damals. Bis hierher löschte [cleanIcons] alle Symbole außerhalb
- * der letzten fünf nach 24 Stunden – im Teilen-Menü stand dann ein leerer grauer Kreis, obwohl der Chat ein Bild hat.
- * Jetzt bleiben die Symbole jedes noch bestehenden Chats; bekannte Shortcuts außerhalb der Auswahl bekommen ein neues
- * Bild wie die anderen ([apply]).
+ * Symbole von Chats außerhalb der Auswahl werden weiter gebraucht: für angeheftete Shortcuts und Benachrichtigungen, und
+ * manche Hersteller (etwa OxygenOS) merken sich Ziele des Teilen-Menüs samt Symbol-Adresse in ihren Vorschlägen. Das Symbol
+ * liest es über die Adresse von damals. Bis hierher löschte [cleanIcons] alle Symbole außerhalb der letzten fünf nach
+ * 24 Stunden – im Teilen-Menü stand dann ein leerer grauer Kreis, obwohl der Chat ein Bild hat. Jetzt bleiben die Symbole
+ * jedes noch bestehenden Chats; bekannte Shortcuts außerhalb der Auswahl bekommen ein neues Bild wie die anderen ([apply]).
  */
 class ConversationShortcuts(
     private val context: Context,
@@ -130,24 +146,34 @@ class ConversationShortcuts(
     fun start() {
         scope.launch {
             mutex.withLock { restore() }
-            db.conversations().observeShortcutRows().map { rows ->
+            // Erst abwarten, dann rechnen: Die eigenen Nachrichten liest nur, wer nach einem Schwung Änderungen übrig bleibt.
+            db.conversations().observeShortcutRows().debounce(DEBOUNCE_MS).map { rows ->
                 val blocked = ShortcutPicks.blocked(rows)
+                val lastOwn = db.messages().recentOwnPerChat(System.currentTimeMillis() - OWN_RECENT_MS).filter { it.at > 0 }.associate { it.id to it.at }
+                val picks = ShortcutPicks.pickBy(rows, blocked, LIMIT, lastOwn) { it.conversation }
                 Snapshot(
-                    picks = ShortcutPicks.pickBy(rows, blocked, LIMIT) { it.conversation }.map { row -> specOf(row.conversation, row.peer(), row.communityAvatar) },
+                    picks = picks.map { row -> specOf(row.conversation, row.peer(), row.communityAvatar) },
+                    lastOwn = picks.mapNotNull { row -> lastOwn[row.conversation.id]?.let { row.conversation.id to it } }.toMap(),
                     all = rows.mapTo(HashSet()) { it.conversation.id },
                     ineligible = rows.filter { !ShortcutPicks.eligible(it.conversation, blocked) }.mapTo(HashSet()) { it.conversation.id },
                     locked = rows.filter { it.conversation.locked }.mapTo(HashSet()) { it.conversation.id },
                 )
             }
                 .distinctUntilChanged()
-                .debounce(DEBOUNCE_MS)
                 .collect { snapshot ->
                     runCatching { mutex.withLock { apply(snapshot) } }.onFailure { Log.w(TAG, "Shortcuts nicht aktualisiert", it) }
                 }
         }
     }
 
-    private data class Snapshot(val picks: List<ShortcutSpec>, val all: Set<String>, val ineligible: Set<String>, val locked: Set<String> = emptySet())
+    /** [lastOwn]: Zeit der letzten eigenen Nachricht je ausgewähltem Chat – ändert sie sich, meldet [apply] die Nutzung. */
+    private data class Snapshot(
+        val picks: List<ShortcutSpec>,
+        val lastOwn: Map<String, Long>,
+        val all: Set<String>,
+        val ineligible: Set<String>,
+        val locked: Set<String> = emptySet(),
+    )
 
     private class Peer(val name: String, val avatarPath: String?)
 
@@ -233,22 +259,22 @@ class ConversationShortcuts(
         if (legacy.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(context, legacy)
         val signatures = snapshot.picks.mapIndexed { rank, spec -> spec.id to signature(spec, rank) }
         val pickIds = signatures.mapTo(HashSet()) { it.first }
-        // Die übrigen, die Android noch kennt (meist Unterhaltungen aus Benachrichtigungen): Das Teilen-Menü bietet sie weiter
-        // an. Fehlt ihr Symbol (bis hierher nach 24 h gelöscht – dort stand dann ein leerer grauer Kreis) oder hat sich Name
-        // bzw. Bild geändert, bekommen sie es neu; sonst bleiben sie, wie sie sind.
+        // Die übrigen, die Android noch kennt (meist Unterhaltungen aus Benachrichtigungen): Sie bleiben, aber ohne
+        // [SHARE_CATEGORY] – das Teilen-Menü bietet sie nicht an. Eben aus der Auswahl gefallen, Symbol weg oder Name bzw.
+        // Bild geändert: neu melden; sonst bleiben sie, wie sie sind.
         val extras = existing.filter { it !in pickIds && it !in gone && it !in hidden }
             .mapNotNull { id -> conversationOf(id)?.let { db.conversations().get(it) }?.let { currentSpec(it) } }
-        val extraSignatures = extras.map { spec -> spec.id to signature(spec, rankOf(published[spec.id])) }
+        val extraSignatures = extras.map { spec -> spec.id to signature(spec, NOT_PICKED) }
         val refresh = extras.filterIndexed { i, spec ->
             val sig = extraSignatures[i].second
             published[spec.id] != sig || !iconFile(spec.id, sig).isFile
         }
         if (refresh.isNotEmpty()) {
             refresh.forEach { spec -> if (!spec.avatarReady) spec.netPeer?.let { runCatching { ensureNetAvatar(it) } } }
-            val infos = refresh.map { spec -> build(spec, rankOf(published[spec.id])) }
+            val infos = refresh.map { spec -> build(spec, NOT_PICKED) }
             // Gedrosselt (im Hintergrund selten): dann beim nächsten Mal.
             if (ShortcutManagerCompat.updateShortcuts(context, infos)) {
-                refresh.forEach { spec -> published[spec.id] = signature(spec, rankOf(published[spec.id])) }
+                refresh.forEach { spec -> published[spec.id] = signature(spec, NOT_PICKED) }
             }
         }
         // Symbole, die bleiben: die aktuellen der Auswahl und der übrigen; ältere Fassungen noch bestehender Chats eine Weile.
@@ -276,8 +302,27 @@ class ConversationShortcuts(
             val known = ShortcutManagerCompat.getShortcuts(context, ALL_FLAGS).mapTo(HashSet()) { it.id }
             published.keys.retainAll(known)
         }
+        reportWritten(snapshot)
         persist()
         cleanIcons(keepIcons, chats)
+    }
+
+    /**
+     * Eben selbst geschrieben – hier, aus der Benachrichtigung, am Computer oder an einem anderen eigenen Gerät: als Nutzung
+     * melden, wie Android es Nachrichten-Apps empfiehlt (pushDynamicShortcut mit SEND_MESSAGE). Eingehende Nachrichten meldet
+     * MeshUp bewusst nicht: Vorgeschlagen werden soll, wem man schreibt, nicht, wer viel schreibt. Beim allerersten Mal wird
+     * nur der Stand gemerkt – was vor dem Update geschrieben wurde, ist nicht „eben“.
+     */
+    private fun reportWritten(snapshot: Snapshot) {
+        val now = System.currentTimeMillis()
+        val reported = prefs.getLong(KEY_REPORTED, -1L)
+        val written = if (reported < 0) emptyList() else ShortcutPicks.justWritten(snapshot.picks.map { it.conversationId }, snapshot.lastOwn, reported, now)
+        for (id in written) {
+            val rank = snapshot.picks.indexOfFirst { it.conversationId == id }
+            ShortcutManagerCompat.pushDynamicShortcut(context, build(snapshot.picks[rank], rank, sent = true))
+        }
+        val latest = maxOf(reported, 0L, snapshot.lastOwn.values.filter { it <= now }.maxOrNull() ?: 0L)
+        if (latest != reported) prefs.edit().putLong(KEY_REPORTED, latest).apply()
     }
 
     /** Neutraler Shortcut eines gesperrten Chats: „Gesperrter Chat“ mit dem App-Symbol, öffnet nur die App. */
@@ -302,7 +347,7 @@ class ConversationShortcuts(
             .filter { id -> conversationOf(id).let { it in snapshot.all && it !in snapshot.ineligible } }
         if (disabled.isEmpty()) return
         val infos = disabled.mapNotNull { id -> conversationOf(id)?.let { db.conversations().get(it) }?.let { currentSpec(it) } }
-            .map { spec -> build(spec, rankOf(published[spec.id])) }
+            .map { spec -> build(spec, NOT_PICKED) }
         if (infos.isEmpty()) return
         ShortcutManagerCompat.enableShortcuts(context, infos)
         runCatching { ShortcutManagerCompat.updateShortcuts(context, infos) }
@@ -318,8 +363,8 @@ class ConversationShortcuts(
         return specOf(conv, conv.peerKey?.let { key -> Peer(contact?.displayName() ?: ext?.name ?: ChatRepository.fallbackName(key), contact?.avatarPath ?: ext?.avatarPath) }, community)
     }
 
-    /** Rang aus einer Signatur ([signature]); ohne eine 0. */
-    private fun rankOf(signature: String?): Int = signature?.substringBefore('|')?.toIntOrNull() ?: 0
+    /** Rang aus einer Signatur ([signature]); ohne eine [NOT_PICKED] – ausgewählt wird nur in [apply]. */
+    private fun rankOf(signature: String?): Int = signature?.substringBefore('|')?.toIntOrNull() ?: NOT_PICKED
 
     /**
      * Shortcut-ID für die Benachrichtigung eines Chats – legt den Shortcut an, falls es ihn noch
@@ -330,7 +375,7 @@ class ConversationShortcuts(
         mutex.withLock {
             // Neu, oder Name bzw. Bild haben sich geändert (Bild inzwischen geholt), oder die Symboldatei fehlt: Benachrichtigung
             // und Teilen-Menü zeigen das Symbol des Shortcuts – ein einmal mit Initialen angelegter bliebe sonst so. Der Rang
-            // bleibt, wie er war.
+            // bleibt, wie er war; ein neuer kommt ans Ende und nicht ins Teilen-Menü (es schreibt ja jemand anderes).
             val known = published[spec.id]
             val rank = rankOf(known)
             val wanted = signature(spec, rank)
@@ -353,7 +398,8 @@ class ConversationShortcuts(
 
     private fun signature(spec: ShortcutSpec, rank: Int) = "$rank|${spec.title}|${spec.avatarPath}|${spec.avatarReady}|${spec.group}"
 
-    private fun build(spec: ShortcutSpec, rank: Int): ShortcutInfoCompat {
+    /** [rank] ab [LIMIT] ([NOT_PICKED]): nicht ausgewählt, also nicht im Teilen-Menü. [sent]: meldet eine eigene Nachricht. */
+    private fun build(spec: ShortcutSpec, rank: Int, sent: Boolean = false): ShortcutInfoCompat {
         val intent = Intent(context, MainActivity::class.java)
             .setAction(Notifier.ACTION_OPEN_CHAT)
             .putExtra(Notifier.EXTRA_CONVERSATION, spec.conversationId)
@@ -364,9 +410,13 @@ class ConversationShortcuts(
             .setLongLived(true)
             .setIsConversation()
             .setLocusId(LocusIdCompat(spec.id))
-            .setCategories(setOf(SHARE_CATEGORY))
+            // Immer eine Kategorie setzen: Ohne ließe updateShortcuts die alte stehen.
+            .setCategories(setOf(if (rank < LIMIT) SHARE_CATEGORY else CHAT_CATEGORY))
             .setRank(rank)
         icon(spec, signature(spec, rank))?.let { builder.setIcon(it) }
+        if (sent) {
+            if (spec.group) builder.addCapabilityBinding(SEND_MESSAGE, "message.recipient.@type", listOf("Audience")) else builder.addCapabilityBinding(SEND_MESSAGE)
+        }
         if (spec.peerKey != null) {
             builder.setPerson(Person.Builder().setName(spec.title).setKey(spec.peerKey).build())
         }
@@ -420,6 +470,18 @@ class ConversationShortcuts(
         /** Kategorie der Direct-Share-Ziele (res/xml/shortcuts.xml). */
         const val SHARE_CATEGORY = "eu.threedns.meshup.category.SHARE_TARGET"
 
+        /** Kategorie der übrigen Unterhaltungen – kein share-target nennt sie, das Teilen-Menü lässt sie also weg. */
+        private const val CHAT_CATEGORY = "eu.threedns.meshup.category.CHAT"
+
+        /** Rang der Shortcuts außerhalb der Auswahl: hinter allen ausgewählten. */
+        private const val NOT_PICKED = 100
+
+        /** So weit zurück zählen eigene Nachrichten – ältere Ziele gelten laut Android als veraltet. */
+        private const val OWN_RECENT_MS = 30 * 24 * 3600_000L
+
+        /** Capability „Nachricht gesendet“ (Direct Share: Nutzung melden). */
+        private const val SEND_MESSAGE = "actions.intent.SEND_MESSAGE"
+
         private const val PREFIX = "chat:"
         private const val DEBOUNCE_MS = 2_000L
 
@@ -427,6 +489,9 @@ class ConversationShortcuts(
         private const val PREFS = "shortcuts"
         private const val KEY_PUBLISHED = "published"
         private const val KEY_DYNAMIC = "dynamic"
+
+        /** Bis zu welcher eigenen Nachricht (ms) die Nutzung gemeldet ist. */
+        private const val KEY_REPORTED = "reported"
         private val PUBLISHED_SERIALIZER = MapSerializer(String.serializer(), String.serializer())
         private const val ICON_KEEP_MS = 24 * 3600_000L
         private const val OLD_ICON_KEEP_MS = 30 * 24 * 3600_000L

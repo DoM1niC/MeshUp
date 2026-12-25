@@ -265,6 +265,28 @@ class StorageSqlTest {
         assertNull(ready.single())
     }
 
+    @Test
+    fun recentOwnFindsLastOwnMessagePerChat() {
+        for ((id, activity) in listOf("c1" to 900L, "c2" to 800L, "laut" to 950L, "alt" to 50L)) {
+            exec("INSERT INTO conversations (id, type, createdAt, lastActivity, unreadCount, pinned, muted, groupVersion, active) VALUES (?, 0, 0, ?, 0, 0, 0, 0, 1)", id, activity)
+        }
+        message("a", timestamp = 300)
+        message("b", timestamp = 700)
+        message("c", timestamp = 900)
+        message("d", chat = "c2", timestamp = 90)
+        message("e", chat = "c2", timestamp = 800, kind = 2)
+        message("f", chat = "laut", timestamp = 950)
+        message("g", chat = "alt", timestamp = 50)
+        // Eigene: a und b in c1; d zu alt; e ein Hinweis des Systems; g in einem Chat ohne neue Aktivität.
+        exec("UPDATE messages SET outgoing = 1 WHERE id IN ('a', 'b', 'd', 'e', 'g')")
+        val own = query(RECENT_OWN, mapOf("since" to 100L)) { it.getString("id") to it.getLong("at") }.toMap()
+        assertEquals(mapOf("c1" to 700L, "c2" to 0L, "laut" to 0L), own)
+        // Läuft bei jeder Änderung der Chats: nur über den Index, nie durch alle Nachrichten.
+        val plan = query("EXPLAIN QUERY PLAN $RECENT_OWN", mapOf("since" to 100L)) { it.getString(4) }
+        assertTrue("$plan", plan.any { it.contains("index_messages_conversationId") })
+        assertFalse("$plan", plan.any { it.startsWith("SCAN m") || it.contains("TEMP B-TREE") })
+    }
+
     /** Tabellen und Indizes wie Room sie für die aktuelle Version anlegt (aus der exportierten Schema-Datei). */
     private fun createSchema(db: Connection) {
         val json = Json.parseToJsonElement(File("schemas/eu.threedns.meshup.data.db.AppDatabase/$DB_VERSION.json").readText())

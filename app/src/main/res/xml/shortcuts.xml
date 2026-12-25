@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Direct Share: Die dynamischen Shortcuts der letzten Chats (ConversationShortcuts) tragen diese
+  Direct Share: Die Shortcuts der Chats, in die man zuletzt geschrieben hat (ConversationShortcuts), tragen diese
   Kategorie und erscheinen damit direkt im Teilen-Menü von Android. Die Auswahl startet
   MainActivity mit ACTION_SEND und der Shortcut-ID des Chats. Statische Shortcuts gibt es keine –
   die wenigen Plätze im Launcher-Menü gehören den letzten Chats.
