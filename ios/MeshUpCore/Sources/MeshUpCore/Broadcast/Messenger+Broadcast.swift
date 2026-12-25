@@ -150,10 +150,9 @@ extension Messenger {
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, body != m.text else { return }
         store.editOwn(chat: list, id: masterId, text: body)
         emit(.changed(chat: list))
-        let at = Store.now()
         for copy in store.broadcastCopies(masterId) {
             store.editOwn(chat: copy.recipient, id: copy.copyId, text: body)
-            try? await sendControl(.edit(id: copy.copyId, text: body, editedAt: at), to: copy.recipient)
+            try? await sendControl(.edit(id: copy.copyId, text: body, editedAt: nextEdit(copy.copyId, in: copy.recipient)), to: copy.recipient)
             emit(.changed(chat: copy.recipient))
         }
     }

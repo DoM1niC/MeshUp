@@ -565,7 +565,16 @@ public actor Messenger: MeshEngineDelegate {
         store.editOwn(chat: chat, id: messageId, text: body)
         if allowsMentions(chat) { store.setMentions(chat: chat, id: messageId, spans) }
         emit(.changed(chat: chat))
-        try await sendControl(.edit(id: messageId, text: body, editedAt: Store.now(), mentions: spans), to: chat, undo: undo)
+        try await sendControl(.edit(id: messageId, text: body, editedAt: nextEdit(messageId, in: chat), mentions: spans), to: chat, undo: undo)
+    }
+
+    /// Zeitpunkt für eine Bearbeitung, immer nach der vorigen (LogicalClock wie die App): Empfänger übernehmen nur eine neuere – zwei in
+    /// derselben Millisekunde oder nach einer von einem eigenen Gerät mit vorgehender Uhr gingen sonst verloren.
+    func nextEdit(_ messageId: String, in chat: String) -> Int64 {
+        let at = LogicalClock.next(Store.now(), previous: store.editedAt(messageId))
+        // In Netz-Chats zählt die Uhr des Netzes (applyNetEdit).
+        if !chat.isNetChat { store.noteEdited(messageId, at: at) }
+        return at
     }
 
     /// Eigene Nachrichten für alle löschen.

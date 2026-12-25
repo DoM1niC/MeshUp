@@ -84,6 +84,24 @@ final class GroupMediaMentionsTests: XCTestCase {
         XCTAssertEqual(try message(bob, alice.key, direct).mentions, [])
     }
 
+    /// Empfänger übernehmen nur neuere Bearbeitungen. Trägt die vorige einen Zeitpunkt, den die Uhr hier noch nicht erreicht hat (dieselbe
+    /// Millisekunde, ein eigenes Gerät mit vorgehender Uhr), gilt die nächste trotzdem – in der Gruppe wie im Einzelchat.
+    func testEditCountsAfterOneFromAFasterClock() async throws {
+        let (alice, bob, _, group) = try await group()
+        for (chat, there) in [(group, group), (bob.key, alice.key)] {
+            let mid = try await alice.core.send(OutgoingMessage(text: "Eins"), to: chat)
+            try await deliver(alice, bob)
+            let ahead = Store.now() + 30_000
+            alice.core.store.noteEdited(mid, at: ahead)
+            bob.core.store.noteEdited(mid, at: ahead)
+            for text in ["Zwei", "Drei"] {
+                try await alice.core.edit(mid, in: chat, text: text)
+                try await deliver(alice, bob)
+                XCTAssertEqual(try message(bob, there, mid).text, text)
+            }
+        }
+    }
+
     func testPhotoCaptionMentionsAndAlbum() async throws {
         let (alice, bob, _, id) = try await group()
 
