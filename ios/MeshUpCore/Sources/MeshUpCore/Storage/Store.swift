@@ -503,6 +503,14 @@ public final class Store: @unchecked Sendable {
                             [.int(now), .int(Int64(MailboxState.open))])) ?? []).compactMap { $0.text("recipient") })
     }
 
+    /// Eigene Umschläge seit [since], die der Empfänger noch nicht quittiert hat (quittierte sind gelöscht) und die nicht im Postfach
+    /// liegen. Auch schon übertragene: Ob der Tunnel noch lebte, zeigt erst die Quittung. Was nie ins Postfach darf (Pseudonyme),
+    /// zählt nur, bis es übertragen ist.
+    func undelivered(since: Int64, now: Int64) -> Int {
+        ((try? db.query("SELECT id FROM envelopes WHERE stored_at >= ? AND expires_at > ? AND (mailbox = ? OR (mailbox = ? AND transmitted = 0)) AND \(Store.notStory) AND (message_id IS NULL OR message_id <> '\(seenTag)')",
+                        [.int(since), .int(now), .int(Int64(MailboxState.open)), .int(Int64(MailboxState.never))])) ?? []).count
+    }
+
     func setMailbox(_ id: String, _ state: Int) {
         try? db.execute("UPDATE envelopes SET mailbox = ? WHERE id = ?", [.int(Int64(state)), .text(id)])
     }

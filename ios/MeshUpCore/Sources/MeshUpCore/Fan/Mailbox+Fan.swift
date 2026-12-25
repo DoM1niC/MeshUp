@@ -77,7 +77,7 @@ extension Mailbox {
                 var reply = await relay.mailboxCall(nodeName, known ? byId : withData, last: "mbox-fanned")?.last
                 if known && reply?.string("blob") == "missing" { reply = await relay.mailboxCall(nodeName, withData, last: "mbox-fanned")?.last }
                 guard let answer = reply else {
-                    pausedUntil[nodeName] = Date().addingTimeInterval(60)
+                    await pauseSilent(nodeName)
                     break
                 }
                 if ["stored", "duplicate"].contains(answer.string("blob") ?? "") { fans.markBlob(content.key, on: nodeName) }

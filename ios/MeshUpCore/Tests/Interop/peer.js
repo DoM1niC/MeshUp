@@ -22,6 +22,8 @@
  *                                             einmal als Blob, je Ziel ein gewöhnlicher Umschlag (bleibt hier liegen, siehe
  *                                             sendHeld) und ein kleiner Payload.Shared, der ihn ersetzt
  *   ← {cmd:"sendHeld", envelopeId}            den gewöhnlichen Umschlag einer Sammel-Ablage doch noch über den Tunnel schicken
+ *   ← {cmd:"mute", key}                       wie nach dem Schlaf des iPhones `key`: Node und Gegenstelle schweigen auf den offenen
+ *                                             Verbindungen, ohne sie zu trennen; neue Tunnel lehnt die Gegenstelle ab
  *   ← {cmd:"mailboxStats"}                    Zähler des Postfachs am Node (fanned, fanItems, stored …)
  *   ← {cmd:"offerFile", to, id, size, name, mime}  Datei mit zufälligem Inhalt anbieten (Manifest in einer Nachricht, Blöcke
  *                                             auf Anfrage über FILE_* wie files/FileTransfers.kt; Bausteine aus relay/src/gateway/media.js)
@@ -281,6 +283,7 @@ class Peer {
   }
 
   onFrame(link, type, body) {
+    if (link.muted) return;
     switch (type) {
       case FrameType.PING:
         link.send(FrameType.PONG);
@@ -556,6 +559,17 @@ class Peer {
         this.pending.set(c.envelopeId, bytes);
         this.link.send(FrameType.ENVELOPE, bytes);
         return {};
+      }
+      case 'mute': {
+        const client = this.node.clients.get(c.key);
+        if (!client) throw new Error('nicht am Node');
+        client.send = () => {};
+        this.quiet = true;
+        for (const l of this.links) {
+          l.muted = true;
+          l.send = () => {};
+        }
+        return { links: this.links.size };
       }
       case 'mailboxStats':
         return this.node.mailbox.stats();

@@ -75,7 +75,11 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   liegt.
 - **Kein Dauer-Hintergrund.** iOS hält Verbindungen nicht offen, wenn die App nicht vorn ist. Beim Wechsel in den Hintergrund
   legt die App alles Wartende im Postfach der Empfänger ab (iOS gibt dafür rund 30 s), der Hintergrundabruf
-  (`BGAppRefreshTask`, wann genau entscheidet iOS) holt das eigene Postfach und schickt Geplantes.
+  (`BGAppRefreshTask`, wann genau entscheidet iOS) holt das eigene Postfach und schickt Geplantes. Für „Antworten“ und „Als
+  gelesen markieren“ an der Benachrichtigung (ebenso die Knöpfe an Feed und Einladungen und den Kurzbefehl „Nachricht senden“)
+  weckt iOS die App nur kurz: Sie meldet erst fertig, wenn alles quittiert ist oder im Postfach des Empfängers liegt – höchstens
+  20 s (`Messenger.deliverNow`). Verbindungen von vor dem Schlaf prüft sie dabei zuerst: Die Notification Service Extension meldet
+  sich mit demselben Schlüssel am Node an, und der trennt dann die ältere.
 - **Wecken nur über APNs.** Mit APNs am eigenen Node (`relay/src/apns.js`) nennt die App ihre Push-Adresse beim Einrichten
   des Postfachs und im Profil; der Node bzw. die Kontakte wecken darüber. Der Weckruf kommt ohne Inhalt (der Node kennt
   keinen) – die Notification Service Extension holt dann selbst das Postfach ab, verarbeitet es wie die App und zeigt
@@ -406,6 +410,9 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   legt ab, sie holt ab und meldet den Zustellweg über Swifts Postfach zurück), Swifts Postfach (abholen bei `mbox-new`,
   Zustellweg ins Postfach der Gegenstelle), zwei Swift-Clients samt Neustart des Empfängers, der WLAN-Listener (direkte
   TCP-Verbindung ohne Bonjour). Ohne Node.js werden diese Tests übersprungen. Nie gegen einen öffentlichen Node.
+- **Antworten bei geschlossener App** (`UnattendedDeliveryTests`, ebenso gegen Node und Gegenstelle): „Als gelesen“ und Antwort liegen
+  beim Fertigmelden im Postfach – frisch gestartet, nachdem die Erweiterung die Verbindung übernommen hat, und über Verbindungen,
+  die stumm sind, aber noch offen aussehen.
 - **Gegen die Android-App** (`AndroidInteropTests`, nur mit `MESHUP_ANDROID_SERIAL=emulator-…`): Debug-APK im Emulator,
   gesteuert über ihren Test-Empfänger (`GroupTestReceiver`, `adb shell am broadcast`), Mesh-Node aus `relay/` auf diesem
   Rechner. Kontakt in beide Richtungen, Text hin und zurück, ✓✓ und „gelesen“ beidseitig, Postfach in beide Richtungen bei

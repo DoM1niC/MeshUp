@@ -59,9 +59,9 @@ enum SocialNotifications {
         let app = AppModel.shared
         switch action {
         case likeAction, replyAction, acceptAction, declineAction:
-            // Knöpfe laufen im Hintergrund: Kern bei Bedarf laden, danach Wartendes ins Postfach.
-            if app.messenger == nil { await app.load() }
-            guard let m = app.messenger else { return }
+            // Knöpfe laufen im Hintergrund: Kern bei Bedarf laden, danach warten, bis es draußen ist.
+            guard let m = await app.messengerForAction() else { return }
+            let since = Store.now()
             switch action {
             case likeAction:
                 if let item = notice.itemId { await m.likeFromNotice(author: notice.actor, id: item) }
@@ -75,7 +75,7 @@ enum SocialNotifications {
             default:
                 if let id = notice.inviteId { await m.declineCommunityInvite(id) }
             }
-            _ = await m.depositNow(beforeSleep: UIApplication.shared.applicationState != .active)
+            await app.deliverUnattended(since: since)
         default:
             await app.fetchNow()
             open(notice)

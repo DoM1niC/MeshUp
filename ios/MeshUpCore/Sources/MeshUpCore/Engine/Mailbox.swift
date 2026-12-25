@@ -359,6 +359,13 @@ actor Mailbox {
         }
     }
 
+    /// Keine Antwort vom Node: nicht mit jedem weiteren Umschlag erneut darauf warten. Riss nur die Verbindung ab, keine Pause –
+    /// nach dem Neuverbinden geht es gleich weiter.
+    func pauseSilent(_ node: String) async {
+        guard await relay.mailboxNodes[node] != nil else { return }
+        pausedUntil[node] = Date().addingTimeInterval(60)
+    }
+
     private func runDeposit(beforeSleep: Bool) async -> Int {
         // Konto zieht um (MeshEngine.holding): nichts mehr ablegen.
         guard enabled, !(await engine.holding) else { return 0 }
@@ -420,8 +427,7 @@ actor Mailbox {
                     pausedUntil[hint.node] = now.addingTimeInterval(TimeInterval(min(max(reply?.int("retryAfter") ?? 60, 1), 3600)))
                     break envelopes
                 case nil:
-                    // Keine Antwort: nicht mit jedem weiteren Umschlag erneut darauf warten.
-                    pausedUntil[hint.node] = now.addingTimeInterval(60)
+                    await pauseSilent(hint.node)
                     break envelopes
                 default:
                     retryAt[e.id] = now.addingTimeInterval(30 * 60)

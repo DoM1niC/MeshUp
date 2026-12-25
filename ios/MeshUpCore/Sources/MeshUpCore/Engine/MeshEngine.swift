@@ -274,6 +274,22 @@ actor MeshEngine {
         }
     }
 
+    /// Geweckt, um etwas loszuwerden (Messenger.deliverNow): jede Verbindung nachfragen und trennen, was binnen [seconds] nicht
+    /// antwortet. Solange ein toter Tunnel als offen gilt, geht für diesen Kontakt nichts ins Postfach.
+    func dropSilent(within seconds: TimeInterval) async {
+        let asked = Date()
+        let open = sessions.values.filter { !$0.closed }
+        for s in open { send(s, FrameType.ping) }
+        func silent(_ s: Session) -> Bool { !s.closed && max(s.lastReceived, s.link.lastChunkReceived ?? .distantPast) < asked }
+        while Date().timeIntervalSince(asked) < seconds, open.contains(where: { silent($0) }) {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        for s in open where silent(s) {
+            log.info("\(String(s.key.prefix(8)), privacy: .public) antwortet nach dem Schlaf nicht – Verbindung getrennt")
+            await unregister(s.id)
+        }
+    }
+
     func setFileFrames(_ handler: @escaping @Sendable (String, UInt8, Data) async -> Void) { fileFrames = handler }
 
     /// Jede neue Verbindung, auch eine, die eine bestehende zum selben Gerät ablöst (onFilePeerUp der App).

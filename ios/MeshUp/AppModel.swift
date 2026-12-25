@@ -82,6 +82,7 @@ final class AppModel {
 
     /// Lesbar für die Erweiterungen (ProfileModel, StatusModel, Media/AppModel+Media.swift).
     private(set) var messenger: Messenger?
+    @ObservationIgnored private var loading: Task<Void, Never>?
     private var eventTask: Task<Void, Never>?
     /// Gemeldete Änderungen, noch nicht geladen: einzelne Chats bzw. alles.
     @ObservationIgnored private var dirtyChats = Set<String>()
@@ -136,8 +137,20 @@ final class AppModel {
 
     // ---------------------------------------------------------------- Start
 
+    /// Beim Start wollen womöglich mehrere zugleich laden (Fenster, Benachrichtigung, Anruf, Kurzbefehl): einmal laden, alle warten.
+    /// Steht danach wieder „lädt“ (reloadAfterRestore während des Ladens), noch einmal.
     func load() async {
+        while let loading { await loading.value }
         guard phase == .loading else { return }
+        let task = Task {
+            await loadOnce()
+            loading = nil
+        }
+        loading = task
+        await task.value
+    }
+
+    private func loadOnce() async {
         #if DEBUG
         // UI-Tests: frisch beginnen (der Schlüsselbund überlebt im Simulator sogar das Löschen der App).
         if defaults.bool(forKey: "MeshUpResetForTesting") {
@@ -436,8 +449,8 @@ final class AppModel {
 
     /// Direktantwort aus der Benachrichtigung zur Nachricht [messageId]: im Thread, wenn sie in einem steht.
     func reply(_ text: String, to chat: String, about messageId: String?) async {
-        if messenger == nil { await load() }
-        guard let messenger else { return }
+        guard let messenger = await messengerForAction() else { return }
+        let since = Store.now()
         let thread = await thread(of: messageId, in: chat)
         // Erst gelesen, dann die Antwort: So kommen beim Gegenüber auch die blauen Haken zuerst an.
         await messenger.markRead(chat: chat)
@@ -445,17 +458,36 @@ final class AppModel {
         let sent = await messenger.sendOrKeep(OutgoingMessage(text: text, thread: thread), to: chat)
         NotificationCleanup.remove(chat: chat)
         if sent == nil { await NotificationContent.replyFailed(chat: chat) }
-        _ = await messenger.depositNow(beforeSleep: UIApplication.shared.applicationState != .active)
+        await deliverUnattended(since: since)
     }
 
     /// „Als gelesen markieren“ aus der Benachrichtigung: gelesen, Lesebestätigung gleich los (bzw. ins Postfach), Benachrichtigungen
     /// des Chats weg.
     func markReadFromNotification(_ chat: String, about messageId: String?) async {
-        if messenger == nil { await load() }
-        await messenger?.markRead(chat: chat)
-        if let thread = await thread(of: messageId, in: chat) { await messenger?.markThreadRead(chat: chat, root: thread) }
+        guard let messenger = await messengerForAction() else { return }
+        let since = Store.now()
+        await messenger.markRead(chat: chat)
+        if let thread = await thread(of: messageId, in: chat) { await messenger.markThreadRead(chat: chat, root: thread) }
         NotificationCleanup.remove(chat: chat)
-        _ = await messenger?.depositNow(beforeSleep: UIApplication.shared.applicationState != .active)
+        await deliverUnattended(since: since)
+    }
+
+    /// Kern für eine Aktion ohne offene App (Benachrichtigung, Kurzbefehl): laden, auch nach einem gescheiterten Start (vor dem ersten
+    /// Entsperren geweckt). Fertig gestartet – der Start erklärt unterbrochene Sendungen für gescheitert.
+    func messengerForAction() async -> Messenger? {
+        await retryStart()
+        await load()
+        return messenger
+    }
+
+    /// Was seit [since] zu senden ist, loswerden, bevor iOS die App wieder schlafen legt – das tut es, sobald die Aktion fertig meldet;
+    /// was dann noch hier liegt, ginge erst beim nächsten Öffnen hinaus. Ist die App vorn, läuft das ohnehin.
+    func deliverUnattended(since: Int64) async {
+        guard let messenger, UIApplication.shared.applicationState != .active else { return }
+        let task = BackgroundTask(name: "Zustellen")
+        // Kein Netz: Der Hintergrundabruf versucht es wieder.
+        if await !messenger.deliverNow(since: since) { AppDelegate.schedule() }
+        task.end()
     }
 
     /// „Teilen · 1 Stunde“ an einer Bitte um den Live-Standort: ihren Chat öffnen und dort teilen (LocationRequestShare der App).

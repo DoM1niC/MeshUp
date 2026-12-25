@@ -50,13 +50,11 @@ struct SendMessageIntent: AppIntent {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { throw IntentError.empty }
         let model = AppModel.shared
-        if model.messenger == nil { await model.load() }
-        guard let m = model.messenger else { throw IntentError.notReady }
+        guard let m = await model.messengerForAction() else { throw IntentError.notReady }
+        let since = Store.now()
         try await m.sendText(body, to: chat.id)
-        // Im Hintergrund gestartet: kurz direkt zustellen lassen, dann ins Postfach (wie die Direktantwort).
-        let background = UIApplication.shared.applicationState != .active
-        if background { try? await Task.sleep(nanoseconds: 2_000_000_000) }
-        _ = await m.depositNow(beforeSleep: background)
+        // Im Hintergrund gestartet: warten, bis es draußen ist (wie die Direktantwort).
+        await model.deliverUnattended(since: since)
         return .result(dialog: "Gesendet an \(chat.title).")
     }
 

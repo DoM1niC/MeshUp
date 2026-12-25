@@ -47,6 +47,8 @@ actor RelayTransport {
     private var callPeers = Set<String>()
     private var refused = Set<String>()
     private var running = false
+    /// Nodes (eigene und Gast), die gerade nur die Wartezeit bis zum nächsten Versuch absitzen.
+    private var resting = Set<String>()
 
     // Gast-Nodes („Nodes von Kontakten nutzen“, Erweiterung am Ende dieser Datei).
     /// Verbundene Gast-Nodes – getrennt von [links], die nur eigene Nodes halten.
@@ -102,6 +104,7 @@ actor RelayTransport {
         running = false
         for t in runners.values { t.cancel() }
         runners.removeAll()
+        resting.removeAll()
         for node in Array(links.keys) { dropLink(node) }
         stopGuests()
     }
@@ -155,9 +158,58 @@ actor RelayTransport {
     /// Nach dem Aufwachen: Steuerverbindungen, von denen länger nichts kam, gleich neu aufbauen (iOS hält sie im Hintergrund
     /// nicht offen); die anderen fragen kurz nach.
     func reconnectQuiet() {
+        retryResting()
         for l in links.values {
             let quiet = Date().timeIntervalSince(l.lastHeard)
             if quiet > 40 { l.control.close() } else if quiet > 10 { l.control.send(["t": "ping"]) }
+        }
+    }
+
+    /// Geweckt, um etwas loszuwerden (Messenger.deliverNow): Eine Verbindung aus der Zeit vor dem Schlaf ist oft tot, ohne dass es
+    /// jemand merkte – schon die Erweiterung, die den Weckruf bearbeitet, meldet sich mit demselben Schlüssel an, und der Node trennt
+    /// dann die ältere. Jede nachfragen; was binnen [seconds] nicht antwortet, wird durch eine neue ersetzt.
+    func wake(within seconds: TimeInterval) async {
+        guard running else { return }
+        retryResting()
+        let asked = Date()
+        for l in Array(links.values) + Array(guestLinks.values) { l.control.send(["t": "ping"]) }
+        // Eine neue Verbindung gilt als eben gehört.
+        while Date().timeIntervalSince(asked) < seconds, (Array(links.values) + Array(guestLinks.values)).contains(where: { $0.lastHeard < asked }) {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard running else { return }
+        for (node, l) in links where l.lastHeard < asked {
+            log.info("Mesh-Node \(node, privacy: .public) nach dem Schlaf stumm – neu verbinden")
+            dropLink(node)
+            resting.insert(node)
+        }
+        for (node, l) in guestLinks where l.lastHeard < asked {
+            dropGuestLink(node, l.control)
+            resting.insert(node)
+        }
+        retryResting()
+    }
+
+    /// Wartezeit bis zum nächsten Versuch; [retryResting] kürzt sie ab.
+    private func rest(_ node: String, _ seconds: TimeInterval) async {
+        resting.insert(node)
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        if !Task.isCancelled { resting.remove(node) }
+    }
+
+    /// Wer nur wartet, versucht es sofort wieder.
+    private func retryResting() {
+        let waiting = resting
+        resting.removeAll()
+        guard running else { return }
+        for node in waiting {
+            if let task = runners[node] {
+                task.cancel()
+                runners[node] = Task { [weak self] in await self?.run(node) }
+            } else if let task = guestRunners[node], guestStops[node] == nil {
+                task.cancel()
+                guestRunners[node] = Task { [weak self] in await self?.runGuest(node) }
+            }
         }
     }
 
@@ -193,7 +245,7 @@ actor RelayTransport {
             await notifyNodes(connectedNodes)
             guard running && !Task.isCancelled else { return }
             if Date().timeIntervalSince(started) > 10 { backoff = 0.5 }
-            try? await Task.sleep(nanoseconds: UInt64(backoff * 1_000_000_000))
+            await rest(node, backoff)
             backoff = min(max(backoff * 2, 3), 120)
         }
     }
@@ -517,7 +569,7 @@ extension RelayTransport {
             }
             guard running && !Task.isCancelled else { return }
             if Date().timeIntervalSince(started) > 10 { backoff = 0.5 }
-            try? await Task.sleep(nanoseconds: UInt64(backoff * 1_000_000_000))
+            await rest(node, backoff)
             backoff = min(max(backoff * 2, 3), 120)
         }
     }

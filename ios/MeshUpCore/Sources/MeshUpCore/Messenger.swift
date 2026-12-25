@@ -1300,6 +1300,45 @@ public actor Messenger: MeshEngineDelegate {
         return !waiting
     }
 
+    /// Die App handelt im Hintergrund (Antwort oder „Als gelesen“ aus der Benachrichtigung, Kurzbefehl) und schläft gleich wieder:
+    /// zustellen, was seit [since] zu senden ist, und so lange warten – höchstens [timeout] Sekunden. Anders als [deliverOnce] läuft
+    /// der Kern schon, womöglich mit Verbindungen von vor dem Schlaf: Die werden erst geprüft. Liefert, ob alles quittiert ist oder im
+    /// Postfach liegt.
+    @discardableResult
+    public func deliverNow(since: Int64, timeout: TimeInterval = 20) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        var left = store.undelivered(since: since, now: Store.now())
+        guard running, left > 0 else { return left == 0 }
+        async let nodes: Void = relay.wake(within: 2)
+        async let peers: Void = engine.dropSilent(within: 3)
+        _ = await (nodes, peers)
+        while Date() < deadline, await relay.connectedNodes.isEmpty, await engine.linkedKeys.isEmpty {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        await refreshWanted()
+        // Wer gerade online ist, bekommt es direkt – kurz warten, dann ins Postfach. Mehrmals: Ein Gast-Node verbindet sich
+        // vielleicht erst noch.
+        let mailbox = self.mailbox
+        let courier = Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            while !Task.isCancelled {
+                await mailbox.deposit(beforeSleep: true)
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
+        defer { courier.cancel() }
+        // Geht nichts mehr voran (Empfänger ohne Postfach und nicht da), nicht die ganze Zeit wach bleiben.
+        var idle = Date().addingTimeInterval(8)
+        while Date() < min(deadline, idle) {
+            let now = store.undelivered(since: since, now: Store.now())
+            if now == 0 { return true }
+            if now != left { idle = Date().addingTimeInterval(8) }
+            left = now
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return false
+    }
+
     /// Nach einem Weckruf bzw. beim Öffnen: eigenes Postfach auf allen verbundenen Nodes leeren.
     public func fetchMailboxes() async {
         for (node, info) in await relay.connectedNodes where info.hasMailbox { await mailbox.fetch(node) }
