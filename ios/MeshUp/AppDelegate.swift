@@ -34,14 +34,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                                              + SocialNotifications.categories))
         // Anrufe: VoIP-Push kann die App schon beim Start wecken – PushKit gleich anmelden (Calls/CallController.swift).
         CallController.shared.registerPushKit()
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: AppDelegate.refreshTask, using: nil) { task in
-            AppDelegate.schedule()
-            let work = Task { @MainActor in
-                await AppModel.shared.backgroundRefresh()
-                task.setTaskCompleted(success: true)
-            }
-            task.expirationHandler = { work.cancel() }
-        }
+        AppDelegate.registerRefresh()
         // Automatisches Backup (Account/AutoBackup.swift).
         AutoBackup.register()
         return true
@@ -53,6 +46,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         configuration.delegateClass = QuickActionSceneDelegate.self
         return configuration
+    }
+
+    /// Hintergrundabruf anmelden – vor dem Ende von didFinishLaunching. Nicht am Main Actor: iOS ruft den Starter auf einer eigenen
+    /// Warteschlange auf. Eine Closure direkt in didFinishLaunching gehört zum Main Actor, und Swift beendet die App, sobald sie
+    /// woanders läuft (dispatch_assert_queue, SIGTRAP).
+    private nonisolated static func registerRefresh() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshTask, using: nil) { task in
+            let box = RefreshTaskBox(task: task)
+            let work = Task { @MainActor in
+                AppDelegate.schedule()
+                await AppModel.shared.backgroundRefresh()
+                box.task.setTaskCompleted(success: true)
+            }
+            box.task.expirationHandler = { work.cancel() }
+        }
     }
 
     /// Nächsten Hintergrundabruf anmelden (frühestens in 15 Minuten – wann genau, entscheidet iOS).
@@ -128,4 +136,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             completionHandler()
         }
     }
+}
+
+/// BGTask an den Hauptakteur reichen (wie ProcessingTaskBox in Account/AutoBackup.swift).
+private struct RefreshTaskBox: @unchecked Sendable {
+    let task: BGTask
 }

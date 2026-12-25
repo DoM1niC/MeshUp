@@ -178,11 +178,12 @@ enum GalleryMedia {
         return await Task.detached { UIImage(data: data) }.value
     }
 
-    /// In der Mediathek sichern (nur hinzufügen – keine Leseberechtigung nötig).
+    /// In der Mediathek sichern (nur hinzufügen – keine Leseberechtigung nötig). performChanges mit @Sendable: Photos ruft den
+    /// Block auf seiner eigenen Warteschlange auf, nicht am Main Actor.
     static func saveToPhotos(_ image: UIImage) async -> Bool {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited, let data = await Task.detached(operation: { image.jpegData(compressionQuality: 0.95) }).value else { return false }
-        return (try? await PHPhotoLibrary.shared().performChanges { PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil) }) != nil
+        return (try? await PHPhotoLibrary.shared().performChanges { @Sendable in PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil) }) != nil
     }
 
     static func saveToPhotos(_ m: ChatMessage) async -> Bool {
@@ -190,12 +191,12 @@ enum GalleryMedia {
         guard status == .authorized || status == .limited else { return false }
         if isVideo(m) {
             guard let url = await AppModel.shared.fileURL(m) else { return false }
-            return (try? await PHPhotoLibrary.shared().performChanges {
+            return (try? await PHPhotoLibrary.shared().performChanges { @Sendable in
                 PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: url, options: nil)
             }) != nil
         }
         guard let data = await imageData(m) else { return false }
-        return (try? await PHPhotoLibrary.shared().performChanges {
+        return (try? await PHPhotoLibrary.shared().performChanges { @Sendable in
             PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
         }) != nil
     }

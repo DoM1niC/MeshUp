@@ -490,7 +490,7 @@ final class CallController: NSObject {
         }
         let uuid = UUID(uuidString: s.callId) ?? UUID()
         uuids[s.callId] = uuid
-        provider.reportNewIncomingCall(with: uuid, update: update(s)) { error in
+        provider.reportNewIncomingCall(with: uuid, update: update(s)) { @Sendable error in
             guard let error else { return }
             // Nicht klingeln lassen (Nicht stören, gesperrte Anrufe): ablehnen wie „besetzt“ wäre falsch – einfach als
             // verpasst auslaufen lassen; die App zeigt ihn trotzdem.
@@ -666,7 +666,7 @@ final class CallController: NSObject {
         logger.info("VoIP-Push: Anruf")
         // Klingelt schon ein Anruf (das Angebot war schneller): denselben noch einmal melden – iOS übergeht Doppeltes.
         if let s = state, s.phase == .incoming, let uuid = uuids[s.callId] {
-            provider.reportNewIncomingCall(with: uuid, update: update(s)) { _ in completion() }
+            provider.reportNewIncomingCall(with: uuid, update: update(s)) { @Sendable _ in completion() }
             return
         }
         let uuid = UUID()
@@ -678,7 +678,7 @@ final class CallController: NSObject {
         u.supportsUngrouping = false
         u.supportsDTMF = false
         let busy = state != nil || pushCall != nil
-        provider.reportNewIncomingCall(with: uuid, update: u) { error in
+        provider.reportNewIncomingCall(with: uuid, update: u) { @Sendable error in
             Task { @MainActor in
                 let me = CallController.shared
                 if busy || error != nil {

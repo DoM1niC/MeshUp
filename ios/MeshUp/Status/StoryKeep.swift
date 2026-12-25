@@ -45,14 +45,15 @@ enum StoryKeep {
         return await add(.photo, data: data)
     }
 
+    // @Sendable: Photos ruft den Block auf seiner eigenen Warteschlange auf, nicht am Main Actor.
     private static func add(_ type: PHAssetResourceType, data: Data) async -> Result {
-        (try? await PHPhotoLibrary.shared().performChanges {
+        (try? await PHPhotoLibrary.shared().performChanges { @Sendable in
             PHAssetCreationRequest.forAsset().addResource(with: type, data: data, options: nil)
         }) != nil ? .saved : .failed
     }
 
     private static func add(_ type: PHAssetResourceType, url: URL) async -> Result {
-        (try? await PHPhotoLibrary.shared().performChanges {
+        (try? await PHPhotoLibrary.shared().performChanges { @Sendable in
             PHAssetCreationRequest.forAsset().addResource(with: type, fileURL: url, options: nil)
         }) != nil ? .saved : .failed
     }

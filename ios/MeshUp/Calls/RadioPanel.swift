@@ -61,7 +61,8 @@ final class RadioController {
         lastResult = nil
         switch AVAudioApplication.shared.recordPermission {
         case .undetermined:
-            AVAudioApplication.requestRecordPermission { _ in }
+            // @Sendable: die Antwort kommt auf einer beliebigen Warteschlange, nicht am Main Actor.
+            AVAudioApplication.requestRecordPermission { @Sendable _ in }
             pressedAt = nil
             return
         case .denied:

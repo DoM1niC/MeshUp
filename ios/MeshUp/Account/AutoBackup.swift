@@ -114,8 +114,9 @@ final class AutoBackup {
     }
 
     private func runInBackground(_ task: BGProcessingTask) {
-        // Gleich zu Beginn: läuft die Zeit ab, bricht das Backup ab (sonst beendet iOS die App).
-        task.expirationHandler = {
+        // Gleich zu Beginn: läuft die Zeit ab, bricht das Backup ab (sonst beendet iOS die App). @Sendable: iOS ruft den Block nicht
+        // auf dem Hauptthread auf; als Closure des Main Actors bräche Swift die App dort ab.
+        task.expirationHandler = { @Sendable in
             Task { @MainActor in AutoBackup.shared.cancel() }
         }
         Task {

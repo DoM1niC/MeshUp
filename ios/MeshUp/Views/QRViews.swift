@@ -50,7 +50,8 @@ struct QRScannerView: UIViewControllerRepresentable {
         override func viewDidLoad() {
             super.viewDidLoad()
             view.backgroundColor = .black
-            AVCaptureDevice.requestAccess(for: .video) { granted in
+            // @Sendable: die Antwort kommt auf einer beliebigen Warteschlange, nicht am Main Actor.
+            AVCaptureDevice.requestAccess(for: .video) { @Sendable granted in
                 DispatchQueue.main.async { granted ? self.setUp() : self.showHint(String(localized: "Kein Zugriff auf die Kamera – in den Einstellungen erlauben oder den Link einfügen.")) }
             }
         }
