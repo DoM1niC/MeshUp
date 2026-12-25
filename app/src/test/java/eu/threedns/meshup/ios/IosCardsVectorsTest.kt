@@ -44,7 +44,7 @@ import java.util.Locale
  * des iOS-Cores (Vectors/ios-cards.json) mit VCard.parse und ICal.parse.
  */
 class IosCardsVectorsTest {
-    private val dir = File("../ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors")
+    private val dir = File("../vectors/ios")
 
     /** Ein „JPEG“ (die Kennung reicht beiden Seiten): FF D8 FF, dann 0, 7, 14 … */
     private val photo = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()) + ByteArray(120) { (it * 7).toByte() }

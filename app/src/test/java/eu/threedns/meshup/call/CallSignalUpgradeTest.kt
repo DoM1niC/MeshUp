@@ -12,7 +12,7 @@ import org.junit.Test
 
 /**
  * Wechsel zu Video auf dem Draht: [CallSignal.upgrade] als neues letztes Feld nach `net`, die Typen 16–18 und die Gründe von
- * VIDEO_DECLINE – so, wie die Bridge (meshcall) und das Gateway (relay/src/mesh/payload.js, test/vectors.test.js) es erwarten.
+ * VIDEO_DECLINE – so, wie die Bridge (meshcall) und das Gateway (meshup_node/gateway/src/mesh/payload.js, test/vectors.test.js) es erwarten.
  */
 class CallSignalUpgradeTest {
     /** CallSignal vor dem Wechsel zu Video (mit net) – so lesen und schreiben Versionen mit Netz-Anrufen. */
@@ -39,7 +39,7 @@ class CallSignalUpgradeTest {
         val d = CallSignal.serializer().descriptor
         assertEquals("upgrade", d.getElementName(d.elementsCount - 1))
         assertEquals("net", d.getElementName(d.elementsCount - 2))
-        // Dieselben Bytes prüft das Gateway (relay/test/vectors.test.js, „CallSignal.upgrade“).
+        // Dieselben Bytes prüft das Gateway (meshup_node/gateway/test/vectors.test.js, „CallSignal.upgrade“).
         val expected = listOf(
             "bf",
             "6663616c6c4964", "626331", // callId: "c1"

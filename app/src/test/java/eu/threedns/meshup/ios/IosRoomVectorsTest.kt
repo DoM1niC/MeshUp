@@ -65,7 +65,7 @@ import java.util.zip.ZipInputStream
  * (AppDatabase.create) und SettingsRepository.applyAccountSettings.
  */
 class IosRoomVectorsTest {
-    private val file = File("../ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/ios-room.json")
+    private val file = File("../vectors/ios/ios-room.json")
 
     /** Version, die das iPhone schreibt (RoomSchema.version im iOS-Core) – eine neuere App wandert sie beim Öffnen hoch. */
     private val iosVersion = 59

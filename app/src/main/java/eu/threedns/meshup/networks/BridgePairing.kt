@@ -3,7 +3,7 @@ package eu.threedns.meshup.networks
 import eu.threedns.meshup.crypto.toHex
 
 /**
- * Kopplungslink einer Bridge (Plan „MeshUp-Bridges“ §5.6, relay/src/gateway/pairing.js):
+ * Kopplungslink einer Bridge (Plan „MeshUp-Bridges“ §5.6, meshup_node/gateway/src/gateway/pairing.js):
  *
  *     meshup://bridge?k=<B>&s=<Geheimnis>&a=<host:port,…>&n=<Name>&v=1          (Base64url ohne Auffüllen)
  *

@@ -23,8 +23,7 @@ const { KeyPair } = require('../src/shared/noise');
 const { connectPhone, phoneAtRelay, parsePairing, demoHandler, DemoFeed, demoPng } = require('./phone-sim');
 const { build } = require('./build-web');
 const { Page, serveSite, startWindow, waitFor } = require('./web-harness');
-const { Relay } = require('../../relay/src/relay');
-const { KeyPair: RelayKeyPair } = require('../../relay/src/noise');
+const { startMeshNode } = require('./mesh-node');
 
 const ROOT = path.join(__dirname, '..');
 const arg = (name, fallback) => {
@@ -52,10 +51,8 @@ async function main() {
   const downloads = path.join(dir, 'downloads');
   fs.mkdirSync(downloads, { recursive: true });
 
-  const relay = new Relay({ identity: RelayKeyPair.generate(), name: 'e2e-node' });
-  const relayPort = await relay.listen(0, '127.0.0.1');
-  const wsPort = await relay.listenWs(0, '127.0.0.1', { origins: [`http://127.0.0.1:${httpPort}`] });
-  const wsUrl = `ws://127.0.0.1:${wsPort}/ws`;
+  const node = await startMeshNode({ name: 'e2e-node', ws: true, origins: [`http://127.0.0.1:${httpPort}`] });
+  const wsUrl = `ws://127.0.0.1:${node.wsPort}/ws`;
   const site = path.join(dir, 'site');
   const built = await build({ out: site, relay: 'wss://mesh-node1.3xd.eu/ws', minify: false });
   const { server } = await serveSite(site, httpPort, wsUrl);
@@ -74,7 +71,7 @@ async function main() {
     await page.reload();
     const st = await waitFor('QR-Code', () => page.eval(`window.meshup.state().then((s) => s.paired === false && s.relay.state === 'online' && s)`), 20000);
     const pairing = parsePairing(st.pairing.uri);
-    phone = await phoneAtRelay({ host: '127.0.0.1', port: relayPort, identity: phoneKeys, watch: [pairing.key.toString('hex')] });
+    phone = await phoneAtRelay({ host: '127.0.0.1', port: node.port, identity: phoneKeys, watch: [pairing.key.toString('hex')] });
     const socket = await phone.tunnel(pairing.key.toString('hex'));
     conn = await connectPhone({ socket, desktopKey: pairing.key, identity: phoneKeys, secret: pairing.secret, name: 'Annas Handy', handler: demo, features: { api: 66, calls: 1, appVersion: '0.1.feed-web-e2e' } });
     conn.send({ t: 'event', e: 'chats', chats: (await demo({ t: 'chats' })).chats });
@@ -475,7 +472,7 @@ async function main() {
     phone?.close();
     electron.quit();
     server.close();
-    relay.close();
+    await node.close();
   }
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} Prüfungen bestanden`);

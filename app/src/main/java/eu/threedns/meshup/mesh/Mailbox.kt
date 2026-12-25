@@ -41,7 +41,7 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Postfach auf dem Mesh-Node (relay/src/mailbox.js): Bisher wartete eine Nachricht an einen schlafenden oder ausgeschalteten
+ * Postfach auf dem Mesh-Node (meshup_node/internal/mailbox): Bisher wartete eine Nachricht an einen schlafenden oder ausgeschalteten
  * Empfänger im Postausgang des Absenders, bis beide zugleich erreichbar waren – ging der Absender vorher offline, kam nichts an.
  * Jetzt legt der Absender, was er nicht zustellen kann, im Postfach des Nodes ab, an dem der Empfänger hängt; der Empfänger holt
  * beim nächsten Verbinden ab, bestätigt, und der Node löscht sofort. Danach laufen Quittung (über den Zustellweg, siehe

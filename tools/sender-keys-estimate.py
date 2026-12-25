@@ -7,8 +7,8 @@ unten als Konstanten und im Plan (Abschnitt 1). Aufruf: python3 tools/sender-key
 Formeln aus dem Code:
   Umschlag      = 66 (Kopf) + 96 (Noise_X) + Inhalt mit 4-Byte-Länge auf 128 aufgefüllt      (mesh/protocol/Envelope.kt)
   Inventar      = 32 Byte je eigenem wartendem Umschlag, an jede neue Verbindung             (MeshEngine.kt onLinkUp, packInventory)
-  Postfach      = Umschlag als Base64 in JSON (mbox-put), 60 Ablagen/min, 64 MB/Tag je Adresse (relay/src/mailbox.js)
-  Tunnel        = 120 connect/min, höchstens 64 gleichzeitig                                 (relay/src/relay.js)
+  Postfach      = Umschlag als Base64 in JSON (mbox-put), 60 Ablagen/min, 64 MB/Tag je Adresse (meshup_node/internal/mailbox)
+  Tunnel        = 120 connect/min, höchstens 64 gleichzeitig                                 (meshup_node/internal/relay)
 
 „Akku“ ist eine Untergrenze: Funk aktiv, solange hochgeladen wird bzw. die Grenzen des Nodes warten lassen (das Längere von
 beiden) – ohne Weckrufe an Schlafende, ohne die Minute bis zur Postfach-Ablage und ohne Wiederholungen.
@@ -134,7 +134,7 @@ def sender_keys_fanout(n, payload):
                 db=env, node=env + e * 48, requests=1)
 
 
-# ---- So wie umgesetzt (Etappe 1, Nebenbefunde): mesh/FanOut.kt, mesh/SharedContent.kt, relay/src/mailbox.js mbox-fan
+# ---- So wie umgesetzt (Etappe 1, Nebenbefunde): mesh/FanOut.kt, mesh/SharedContent.kt, meshup_node/internal/mailbox mbox-fan
 # Kleiner Umschlag: Payload.Shared (Blob-ID 16, Schlüssel 32, Größe, ID 16 und Quittungsgeheimnis 32 des gewöhnlichen Umschlags,
 # CBOR) ≈ 130 B Inhalt. Der Blob ist der ganze Inhalt (auch Text) + 16 B Tag. Der gewöhnliche Umschlag bleibt im Postausgang.
 SHARED_POINTER = 130

@@ -54,6 +54,7 @@ jobs:
       - name: Abhängigkeiten + Tests
         run: |
           npm ci --no-audit --no-fund
+          ../tools/mesh-node.sh # Mesh-Node (Nightly aus meshup_node) für die Tests
           npm test
 
       - name: Version bestimmen

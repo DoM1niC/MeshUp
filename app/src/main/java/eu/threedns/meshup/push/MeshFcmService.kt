@@ -9,7 +9,7 @@ import eu.threedns.meshup.MeshUpApp
 
 /**
  * Ereignisse von Firebase Cloud Messaging: neues Token und Weckrufe. Der Mesh-Node schickt nur reine
- * Daten-Nachrichten {t: "wake"} mit hoher Priorität (relay/src/fcm.js) – keine Inhalte. Eine solche
+ * Daten-Nachrichten {t: "wake"} mit hoher Priorität (meshup_node/internal/push/fcm.go) – keine Inhalte. Eine solche
  * Nachricht erlaubt Android für einige Sekunden, den Verbindungsdienst aus dem Hintergrund zu starten;
  * derselbe Weg wie beim UnifiedPush-Weckruf ([PushManager.onMessage]).
  *

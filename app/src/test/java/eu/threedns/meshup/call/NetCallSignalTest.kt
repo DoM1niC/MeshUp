@@ -24,7 +24,7 @@ import org.junit.Test
  * `src/test/resources/call_signal_vectors.json` ist eine unveränderte Kopie von
  * meshup-bridge `pkg/meshcall/testdata/signal_vectors.json` (Stand 873edfe „Wechsel Sprache → Video“, sha256 faeb464c…), erzeugt von
  * `pkg/meshcall/testdata/gen-signal-vectors.sh` mit echtem kotlinx-serialization-cbor 1.11.0 aus einer wörtlichen Kopie von
- * CallSignal und NetCallRef. Dieselbe Datei liegt im Gateway als `relay/test/vectors/call-signal-vectors.json`. Je Fall:
+ * CallSignal und NetCallRef. Dieselbe Datei liegt im Gateway als `meshup_node/gateway/test/vectors/call-signal-vectors.json`. Je Fall:
  * `kotlin` = was kotlinx (wie die App) schreibt, `go` = was die Bridge schreibt (kerndeterministisch, bestimmte Längen),
  * `kotlinReadsGo`/`oldAppReadsGo` = was kotlinx davon liest – mit bzw. ohne `net` und `upgrade` (Fälle mit den Typen 16–18 und
  * `upgrade` prüft außerdem CallSignalUpgradeTest). Ändert sich CallSignal, die Datei in der

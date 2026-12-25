@@ -151,7 +151,7 @@ class NetPayloadTest {
 
     @Test
     fun gatewayMediaWithByteStringsDecodes() {
-        // So schreibt das Gateway Medien in NetEvent.inner (relay/src/mesh/payload.js, BYTE_STRINGS): Medienfelder als
+        // So schreibt das Gateway Medien in NetEvent.inner (meshup_node/gateway/src/mesh/payload.js, BYTE_STRINGS): Medienfelder als
         // CBOR-Byte-String, FileOffer.fileId/key weiter als Zahlenliste. Erzeugt mit payload.encodePayload(…, BYTE_STRINGS).
         val image = Codec.decodePayload(
             hex(

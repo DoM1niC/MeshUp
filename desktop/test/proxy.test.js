@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Proxy am Computer (Einstellungen → Proxy): main/proxy.js als wörtliche Kopie von relay/src/proxy.js, Einstellung und Wege
+ * Proxy am Computer (Einstellungen → Proxy): main/proxy.js als wörtliche Kopie von gateway/src/proxy.js (meshup_node), Einstellung und Wege
  * (main/proxynet.js) samt fail-closed, der Weiterleiter für Chromium, „Verbindung testen“ gegen einen echten Mesh-Node,
  * „Computer unterwegs“ nur über den Proxy (mit Kopplung durch den Tunnel und Neuverbinden beim Umstellen), die Regeln der Seite
  * (renderer/proxy.js) und ihre Texte. Die Oberfläche in Electron prüft tools/proxy-e2e.js.
@@ -22,9 +22,8 @@ const { DesktopServer } = require('../src/main/link');
 const { KeyPair } = require('../src/shared/noise');
 const bytes = require('../src/shared/bytes');
 const { connectPhone, phoneAtRelay, parsePairing } = require('../tools/phone-sim');
-const { Relay } = require('../../relay/src/relay');
-const { KeyPair: RelayKeyPair } = require('../../relay/src/noise');
-const { startSocksProxy, startHttpProxy, startEcho, listen } = require('../../relay/test/testproxy');
+const { startMeshNode } = require('../tools/mesh-node');
+const { startSocksProxy, startHttpProxy, startEcho, listen } = require('../tools/testproxy');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(fn, timeout = 5000) {
@@ -55,10 +54,11 @@ function readBytes(socket, n) {
   });
 }
 
-test('main/proxy.js ist eine wörtliche Kopie von relay/src/proxy.js', () => {
-  const relay = path.join(__dirname, '..', '..', 'relay', 'src', 'proxy.js');
+test('main/proxy.js ist eine wörtliche Kopie von gateway/src/proxy.js in meshup_node', (t) => {
+  const gateway = path.join(__dirname, '..', '..', '..', 'meshup-node', 'gateway', 'src', 'proxy.js');
+  if (!fs.existsSync(gateway)) return t.skip('meshup_node liegt nicht daneben');
   const own = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'proxy.js'), 'utf8');
-  assert.equal(own, fs.readFileSync(relay, 'utf8'), 'nach Änderungen an relay/src/proxy.js: cp relay/src/proxy.js desktop/src/main/proxy.js');
+  assert.equal(own, fs.readFileSync(gateway, 'utf8'), 'nach Änderungen dort: cp ../meshup-node/gateway/src/proxy.js desktop/src/main/proxy.js');
 });
 
 test('Seite: Entwurf, Prüfung, Speichern nötig, Kurzform, Fehlertexte', () => {
@@ -235,13 +235,13 @@ test('Weiterleiter für Chromium: 407 ohne Zugangsdaten, CONNECT und Klartext ü
 });
 
 test('„Verbindung testen“: über den Proxy zum Node mit Noise-Anmeldung; Fehler mit Code', async (t) => {
-  const relay = new Relay({ identity: RelayKeyPair.generate(), name: 'test-node' });
-  const nodePort = await relay.listen(0, '127.0.0.1');
+  const node = await startMeshNode();
+  const nodePort = node.port;
   const socks = await startSocksProxy({ users: { u: 'p' }, hosts: { 'node.test': '127.0.0.1' } });
   const silent = http.createServer();
   const silentPort = await listen(silent);
   t.after(() => {
-    relay.close();
+    node.close();
     socks.close();
     silent.close();
   });
@@ -259,8 +259,8 @@ test('„Verbindung testen“: über den Proxy zum Node mit Noise-Anmeldung; Feh
 });
 
 test('Computer unterwegs nur über den Proxy: Node, Kopplung durch den Tunnel, Umstellen verbindet neu', async (t) => {
-  const relay = new Relay({ identity: RelayKeyPair.generate(), name: 'test-node' });
-  const nodePort = await relay.listen(0, '127.0.0.1');
+  const node = await startMeshNode();
+  const nodePort = node.port;
   const socks = await startSocksProxy({ hosts: { 'node.test': '127.0.0.1' } });
   const httpProxy = await startHttpProxy({ users: { u: 'p' }, hosts: { 'node.test': '127.0.0.1' } });
   const store = tempStore();
@@ -278,7 +278,7 @@ test('Computer unterwegs nur über den Proxy: Node, Kopplung durch den Tunnel, U
     phone?.close();
     server.stop();
     pn.stop();
-    relay.close();
+    node.close();
     socks.close();
     httpProxy.close();
   });

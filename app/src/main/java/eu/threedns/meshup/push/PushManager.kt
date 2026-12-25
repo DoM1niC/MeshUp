@@ -39,7 +39,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Zwei Wege, Rangfolge siehe [PushRoute]: UnifiedPush (etwa die App ntfy mit dem Server
  * push-gateway.messenger.3dns.eu) vor Firebase Cloud Messaging. FCM nur mit Einwilligung und mit
  * Google-Play-Diensten (oder microG); die Adresse ist dann <FCM_GATEWAY>/<Token>, den Weckruf an Google
- * schickt der Mesh-Node des Nutzers (relay/src/fcm.js). Senden ist für beide Wege gleich (POST an die Adresse).
+ * schickt der Mesh-Node des Nutzers (meshup_node/internal/push/fcm.go). Senden ist für beide Wege gleich (POST an die Adresse).
  */
 class PushManager(
     private val app: Application,

@@ -14,8 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { build } = require('./build-web');
 const { Page, serveSite, startWindow, waitFor, sleep } = require('./web-harness');
-const { Relay } = require('../../relay/src/relay');
-const { KeyPair: RelayKeyPair } = require('../../relay/src/noise');
+const { startMeshNode } = require('./mesh-node');
 
 const ROOT = path.join(__dirname, '..');
 const arg = (name, fallback) => {
@@ -38,10 +37,8 @@ async function main() {
   const shots = arg('shots', null) ? path.resolve(arg('shots')) : null;
   if (shots) fs.mkdirSync(shots, { recursive: true });
 
-  const relay = new Relay({ identity: RelayKeyPair.generate(), name: 'e2e-node' });
-  await relay.listen(0, '127.0.0.1');
-  const wsPort = await relay.listenWs(0, '127.0.0.1', { origins: [`http://127.0.0.1:${httpPort}`] });
-  const wsUrl = `ws://127.0.0.1:${wsPort}/ws`;
+  const node = await startMeshNode({ name: 'e2e-node', ws: true, origins: [`http://127.0.0.1:${httpPort}`] });
+  const wsUrl = `ws://127.0.0.1:${node.wsPort}/ws`;
   const site = path.join(dir, 'site');
   const built = await build({ out: site, relay: 'wss://mesh-node1.3xd.eu/ws', quiet: true });
   const versionFile = path.join(site, 'version.json');
@@ -81,7 +78,7 @@ async function main() {
     page?.close();
     electron.quit();
     server.close();
-    await relay.close?.();
+    await node.close();
     await sleep(500);
     if (!process.argv.includes('--keep') && !arg('dir', null)) fs.rmSync(dir, { recursive: true, force: true });
   }

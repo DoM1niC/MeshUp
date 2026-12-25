@@ -17,7 +17,7 @@ test('Push-Adresse: nur https mit richtigem Hostnamen', () => {
   assert.equal(validEndpoint(`https://push.example.org/${'x'.repeat(600)}`), null);
 });
 
-// FCM über den Mesh-Node (relay/src/fcm.js): Token mit Doppelpunkt, Base64url-Zeichen.
+// FCM über den Mesh-Node (meshup_node, internal/push): Token mit Doppelpunkt, Base64url-Zeichen.
 const FCM_ADDRESS = `https://mesh-node1.3xd.eu/fcm/dXk3c1RfTgS:APA91b${'Gx-_7'.repeat(28)}`;
 
 test('Push-Adresse über FCM (Mesh-Node) gilt wie jede https-Adresse', () => {

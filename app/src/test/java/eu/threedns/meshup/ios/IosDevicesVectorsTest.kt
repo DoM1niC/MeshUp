@@ -43,7 +43,7 @@ import java.io.File
  * Liste, die der iOS-Core signiert (Vectors/ios-devices.json, DeviceVectorTests.swift).
  */
 class IosDevicesVectorsTest {
-    private val dir = File("../ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors")
+    private val dir = File("../vectors/ios")
     private val at = 1791727402000L
     private val account = KeyPair.fromPrivate(fill(32, 0x11))
     private val tablet = KeyPair.fromPrivate(fill(32, 0x12))

@@ -1231,14 +1231,14 @@ dabei (aktuell Stufe 57); mit älterer App ist es gesperrt und sagt warum.
   Kontakte bekommen dafür im Profil ein Ablage-Token nur für sie; blockierte nicht mehr. Der Node
   sieht keine Inhalte und speichert keine Absender, nur Größe und Zeitpunkt unter einer
   Postfach-Kennung (und die eigene Push-Adresse, um zu wecken) – Einzelheiten unter
-  [relay/README.md](../relay/README.md#postfach)
+  [meshup_node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md#postfach)
 - **Mesh-Nodes** (Standard `mesh-node1.3xd.eu`): Kontakte über das Internet erreichen, wenn
   WLAN und Bluetooth nicht reichen. Der Node vermittelt nur Tunnel zwischen zwei Geräten,
   darin läuft die normale Noise-Verbindung; er sieht keine Inhalte. Gespeichert wird nur das
   freiwillige Verzeichnis (Prüfsummen von Telefonnummern bzw. E-Mail-Adressen, siehe
-  [relay/README.md](../relay/README.md#verzeichnis-kontakte-finden)) und – wo der Betreiber es
+  [meshup_node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md#verzeichnis-kontakte-finden)) und – wo der Betreiber es
   anbietet – das Postfach (verschlüsselte Umschläge bis zur Abholung). Eigene Nodes lassen sich
-  eintragen, der Server liegt unter [`relay/`](../relay/). Kontakte mit einem anderen Node bleiben
+  eintragen, der Server liegt unter [meshup_node](https://git.3dns.eu/dom1nic/meshup_node). Kontakte mit einem anderen Node bleiben
   erreichbar: Die Apps nennen einander ihre Nodes (QR-Code, Profil, Gruppen), und wo es keinen
   gemeinsamen gibt, verbindet sich MeshUp bei Bedarf kurz als Gast mit dem Node des Kontakts
   („Nodes von Kontakten nutzen“, abschaltbar – der fremde Node sieht dabei die IP-Adresse)
@@ -1252,7 +1252,7 @@ dabei (aktuell Stufe 57); mit älterer App ist es gesperrt und sagt warum.
   Nodes mit lokaler IP-Adresse; Push über die ntfy-App bzw. Google und Links im Browser liegen
   außerhalb von MeshUp. „Verbindung testen“ prüft den Weg zum Node, bevor man einschaltet. Am
   Computer gibt es dieselbe Seite ([desktop/README.md](../desktop/README.md)), für Node und
-  Gateway die Option `--proxy` ([relay/README.md](../relay/README.md)), für die Bridges `proxy:`
+  Gateway die Option `--proxy` ([meshup_node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md)), für die Bridges `proxy:`
   in ihrer Config
 - **Netzwechsel in Sekunden:** Schaltet die Gegenseite WLAN oder Bluetooth ab, prüft MeshUp die
   alte Verbindung kurz per Ping und übernimmt den Tunnel über den Mesh-Node; nach einem

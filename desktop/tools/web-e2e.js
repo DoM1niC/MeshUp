@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Ende-zu-Ende-Test von MeshUp im Browser ohne Emulator: ein lokaler Mesh-Node mit WebSocket (relay/src, im selben
+ * Ende-zu-Ende-Test von MeshUp im Browser ohne Emulator: ein lokaler Mesh-Node mit WebSocket (mesh-node.js, eigener
  * Prozess), der Web-Build (tools/build-web.js) hinter einem kleinen HTTP-Server mit derselben strengen CSP wie auf
  * meshup.3xd.eu, ein unsichtbares Electron-Fenster, das ihn als gewöhnliche Webseite lädt (ohne Preload,
  * tools/web-e2e-window.js), und das simulierte Handy (phone-sim.js), das sich wie die App über den Node verbindet.
@@ -19,6 +19,7 @@
  * im hellen Schema, auch wenn das System dunkel ist (Bildschirmfotos vergleichbar).
  */
 const fs = require('node:fs');
+const https = require('node:https');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
@@ -26,9 +27,8 @@ const { KeyPair } = require('../src/shared/noise');
 const { connectPhone, phoneAtRelay, parsePairing, demoHandler, DemoFiles, DemoCalls } = require('./phone-sim');
 const { build } = require('./build-web');
 const { Page, serveSite, startWindow, waitFor, sleep, png } = require('./web-harness');
-const { Relay } = require('../../relay/src/relay');
-const { KeyPair: RelayKeyPair } = require('../../relay/src/noise');
-const { WakeProxy } = require('../../relay/src/wake');
+const { startMeshNode } = require('./mesh-node');
+const { startSocksProxy, listen, TLS_CERT, TLS_KEY } = require('./testproxy');
 
 const ROOT = path.join(__dirname, '..');
 const arg = (name, fallback) => {
@@ -57,19 +57,22 @@ async function main() {
   fs.rmSync(downloads, { recursive: true, force: true });
   fs.mkdirSync(downloads, { recursive: true });
 
-  // Mesh-Node mit WebSocket; Weckrufe an push.example.test landen hier statt im Netz.
+  // Mesh-Node mit WebSocket. Weckrufe gehen an einen Push-Server hier: Der Node erreicht „tls.test“ über einen Proxy, der den
+  // Namen kennt, und vertraut dessen Testzertifikat (SSL_CERT_FILE).
   const wakes = [];
-  const waker = new WakeProxy({
-    hosts: ['push.example.test'],
-    fetch: async (url, options) => {
-      wakes.push({ url, method: options.method, urgency: options.headers.Urgency });
-      return new Response(null, { status: 201 });
-    },
+  const push = https.createServer({ cert: TLS_CERT, key: TLS_KEY }, (req, res) => {
+    wakes.push({ url: `https://${req.headers.host}${req.url}`, method: req.method, urgency: req.headers.urgency });
+    req.resume();
+    res.writeHead(201).end();
   });
-  const relay = new Relay({ identity: RelayKeyPair.generate(), name: 'e2e-node', waker });
-  const relayPort = await relay.listen(0, '127.0.0.1');
-  const wsPort = await relay.listenWs(0, '127.0.0.1', { origins: [`http://127.0.0.1:${httpPort}`] });
-  const wsUrl = `ws://127.0.0.1:${wsPort}/ws`;
+  const pushHost = `tls.test:${await listen(push)}`;
+  const socks = await startSocksProxy({ hosts: { 'tls.test': '127.0.0.1' } });
+  const trusted = path.join(dir, 'push.pem');
+  fs.writeFileSync(trusted, TLS_CERT);
+  const node = await startMeshNode({
+    name: 'e2e-node', ws: true, origins: [`http://127.0.0.1:${httpPort}`], wakeHosts: [pushHost], proxy: `socks5://127.0.0.1:${socks.port}`, env: { SSL_CERT_FILE: trusted },
+  });
+  const wsUrl = `ws://127.0.0.1:${node.wsPort}/ws`;
 
   const site = path.join(dir, 'site');
   const built = await build({ out: site, relay: 'wss://mesh-node1.3xd.eu/ws', minify: false });
@@ -157,7 +160,7 @@ async function main() {
     return base(req);
   };
   const phoneKeys = KeyPair.generate();
-  const features = { api: 9, calls: 1, appVersion: '0.1.web-e2e', push: 'https://push.example.test/upE2E?up=1' };
+  const features = { api: 9, calls: 1, appVersion: '0.1.web-e2e', push: `https://${pushHost}/upE2E?up=1` };
   let phone = null;
   let conn = null;
 
@@ -190,7 +193,7 @@ async function main() {
     check('Schlüssel nicht exportierbar in IndexedDB (WebCrypto X25519)', identity.cryptoKey && identity.extractable === false && identity.keyExtractable === false, JSON.stringify(identity));
 
     // Kopplung: Das Handy ist am Node, fragt einen Tunnel an und koppelt mit dem Geheimnis aus dem QR-Code.
-    phone = await phoneAtRelay({ host: '127.0.0.1', port: relayPort, identity: phoneKeys, watch: [firstKey] });
+    phone = await phoneAtRelay({ host: '127.0.0.1', port: node.port, identity: phoneKeys, watch: [firstKey] });
     await connect(pairing.key, pairing.secret);
     await waitFor('Hauptansicht', () => page.eval(`S.layout === 'main' && S.app.connected && document.querySelectorAll('#chat-list .chat-row').length >= ${chats.length}`), 15000);
     check('Kopplung über den Mesh-Node', true, `Handy ${(await page.eval('S.app.phone.name'))}`);
@@ -525,7 +528,7 @@ async function main() {
     await waitFor('Weckruf am Push-Server', () => wakes.length > 0, 15000);
     check('Weckruf über den Mesh-Node (CSP erlaubt keinen direkten POST)', wakes[0].url === features.push && wakes[0].urgency === 'high', JSON.stringify(wakes[0]));
     await page.shot(shots && path.join(shots, 'web-4-weckruf.png'));
-    phone = await phoneAtRelay({ host: '127.0.0.1', port: relayPort, identity: phoneKeys, watch: [firstKey] });
+    phone = await phoneAtRelay({ host: '127.0.0.1', port: node.port, identity: phoneKeys, watch: [firstKey] });
     await phone.waitOnline(firstKey);
     await connect(pairing.key, null);
     await waitFor('Wieder verbunden nach Weckruf', () => page.eval(`S.app.connected`), 15000);
@@ -573,7 +576,9 @@ async function main() {
     phone?.close();
     electron.quit();
     server.close();
-    relay.close();
+    await node.close();
+    socks.close();
+    push.close();
   }
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} Prüfungen bestanden`);

@@ -9,7 +9,7 @@
  * Unterschiede zum Computer: kein Infobereich, keine Updates (der Code kommt jedes Mal frisch von der Seite),
  * kein Autostart; Dateien gehen über Auswahl bzw. Ziehen & Ablegen und landen als Download; geladene Medien
  * bleiben nur im Speicher (Profilbilder begrenzt auch übers Neuladen, avatars.js); Benachrichtigungen über die Notification API nach Erlaubnis; geweckt wird das Handy
- * über den Mesh-Node (relay/src/wake.js). Anrufe laufen mit demselben Code wie am Computer, wo der Browser die
+ * über den Mesh-Node (meshup_node, internal/push). Anrufe laufen mit demselben Code wie am Computer, wo der Browser die
  * nötigen Schnittstellen hat (AudioWorklet, WebCodecs, MediaStreamTrackProcessor – Chrome, Edge, Brave …);
  * sonst sind die Knöpfe gesperrt und sagen warum.
  */
@@ -524,7 +524,7 @@ class WebClient {
     return this.qrCache.svg;
   }
 
-  /** Darf der Mesh-Node an diese Push-Adresse wecken (relay/src/wake.js: --wake-hosts, --fcm-hosts)? */
+  /** Darf der Mesh-Node an diese Push-Adresse wecken (meshup_node: --wake-hosts, --fcm-hosts)? */
   hostAllowed(push) {
     try {
       const u = new URL(push);

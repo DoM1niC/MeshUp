@@ -2,13 +2,17 @@
 
 /*
  * Geteilter Protokoll-Code (src/shared) – am Computer (Node) und in der Browser-Variante: nicht exportierbarer
- * WebCrypto-Schlüssel, WebSocket statt TCP, Tunnel über einen echten Mesh-Node (relay/src) mit dem simulierten
+ * WebCrypto-Schlüssel, WebSocket statt TCP, Tunnel über einen echten Mesh-Node (tools/mesh-node.js) mit dem simulierten
  * Handy auf der anderen Seite (TCP wie die App).
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
 const bytes = require('../src/shared/bytes');
 const { KeyPair, HandshakeState } = require('../src/shared/noise');
 const { LinkEndpoint } = require('../src/shared/link');
@@ -16,9 +20,7 @@ const { RelayLink } = require('../src/shared/relay');
 const { WebSocketSocket } = require('../src/shared/wssocket');
 const { PhoneWaker } = require('../src/shared/wake');
 const { connectPhone, phoneAtRelay, parsePairing } = require('../tools/phone-sim');
-const { Relay } = require('../../relay/src/relay');
-const { KeyPair: RelayKeyPair } = require('../../relay/src/noise');
-const { WakeProxy } = require('../../relay/src/wake');
+const { startMeshNode, freePort } = require('../tools/mesh-node');
 const vector = require('./noise_xx_vector.json');
 
 const once = (emitter, event) => new Promise((resolve) => emitter.once(event, (...args) => resolve(args)));
@@ -109,11 +111,9 @@ test('QR-Code des Browsers: ohne Adressen, mit r=1 – ältere Handys können ih
 });
 
 /** Mesh-Node mit WebSocket wie auf dem Router; Browser per WebSocket (globales WebSocket wie im Browser). */
-async function startNode({ waker = null } = {}) {
-  const relay = new Relay({ identity: RelayKeyPair.generate(), name: 'test-node', waker });
-  const port = await relay.listen(0, '127.0.0.1');
-  const wsPort = await relay.listenWs(0, '127.0.0.1', { origins: ['*'] });
-  return { relay, port, url: `ws://127.0.0.1:${wsPort}/ws` };
+async function startNode(options = {}) {
+  const node = await startMeshNode({ ws: true, ...options });
+  return { node, port: node.port, url: `ws://127.0.0.1:${node.wsPort}/ws` };
 }
 
 /** Wie MeshUp im Browser: Schlüssel aus WebCrypto, LinkEndpoint, angemeldet am Node per WebSocket. */
@@ -147,7 +147,7 @@ async function waitFor(fn, timeout = 5000) {
 
 test('Browser ↔ Handy über den Mesh-Node: koppeln, anfragen, Erreichbarkeit, neu verbinden ohne Geheimnis', async (t) => {
   const node = await startNode();
-  t.after(() => node.relay.close());
+  t.after(() => node.node.close());
   const browser = await startBrowser(node.url);
   t.after(() => browser.stop());
   const pairing = parsePairing(browser.endpoint.pairing().uri);
@@ -201,7 +201,7 @@ test('Browser ↔ Handy über den Mesh-Node: koppeln, anfragen, Erreichbarkeit, 
 
 test('Fremdes Handy über den Node wird abgewiesen; ohne Kopplung gilt nur das Geheimnis', async (t) => {
   const node = await startNode();
-  t.after(() => node.relay.close());
+  t.after(() => node.node.close());
   const store = memoryStore();
   store.setPhone({ key: 'ab'.repeat(32), name: 'Annas Handy' });
   const browser = await startBrowser(node.url, { store });
@@ -234,8 +234,8 @@ test('Weckruf aus dem Browser über den Node (wake.js) – mit den Abständen de
   await new Promise((resolve) => push.listen(0, '127.0.0.1', resolve));
   t.after(() => push.close());
   const host = `127.0.0.1:${push.address().port}`;
-  const node = await startNode({ waker: new WakeProxy({ hosts: [host], insecure: true }) });
-  t.after(() => node.relay.close());
+  const node = await startNode({ wakeHosts: [host], insecureWake: true });
+  t.after(() => node.node.close());
   const browser = await startBrowser(node.url);
   t.after(() => browser.stop());
   assert.deepEqual(browser.link.wakeHosts, [host]);
@@ -256,10 +256,11 @@ test('Weckruf aus dem Browser über den Node (wake.js) – mit den Abständen de
 });
 
 test('Node weg und wieder da: Der Browser meldet sich von selbst neu an und sieht sein Handy wieder', async (t) => {
-  const identity = RelayKeyPair.generate();
-  let relay = new Relay({ identity, name: 'n' });
-  const port = await relay.listen(0, '127.0.0.1');
-  const wsPort = await relay.listenWs(0, '127.0.0.1', { origins: ['*'] });
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-node-'));
+  t.after(() => fs.rmSync(data, { recursive: true, force: true }));
+  // Derselbe Schlüssel (Datenordner) und dieselben Ports nach dem Neustart.
+  let node = await startMeshNode({ ws: true, data, port: await freePort() });
+  const { port, wsPort } = node;
   const url = `ws://127.0.0.1:${wsPort}/ws`;
   const phoneKeys = KeyPair.generate();
   const store = memoryStore();
@@ -273,14 +274,12 @@ test('Node weg und wieder da: Der Browser meldet sich von selbst neu an und sieh
   const states = [];
   browser.link.on('state', (s) => states.push(s));
   phone.close();
-  relay.close();
+  await node.close();
   await waitFor(() => browser.link.state !== 'online');
   assert.ok(!browser.link.isOnline(store.phone.key));
 
-  relay = new Relay({ identity, name: 'n' });
-  t.after(() => relay.close());
-  await relay.listen(port, '127.0.0.1');
-  await relay.listenWs(wsPort, '127.0.0.1', { origins: ['*'] });
+  node = await startMeshNode({ ws: true, data, port, wsPort });
+  t.after(() => node.close());
   phone = await phoneAtRelay({ host: '127.0.0.1', port, identity: phoneKeys, watch: [browserKey] });
   t.after(() => phone.close());
   await waitFor(() => browser.link.isOnline(store.phone.key), 8000);
@@ -288,11 +287,32 @@ test('Node weg und wieder da: Der Browser meldet sich von selbst neu an und sieh
   assert.ok(states.includes('connecting') || states.includes('offline'));
 });
 
+/** Kleinster WebSocket-Server unter /ws: schickt jeden Binär-Rahmen (unter 126 Byte) zurück, bestätigt das Schließen. */
+function echoServer() {
+  const server = http.createServer((req, res) => res.writeHead(426).end());
+  server.on('upgrade', (req, socket) => {
+    if (req.url !== '/ws') return socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    const accept = crypto.createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    let buf = Buffer.alloc(0);
+    socket.on('error', () => {});
+    socket.on('data', (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      for (let size; buf.length >= 6 && buf.length >= (size = 6 + (buf[1] & 0x7f)); buf = buf.subarray(size)) {
+        const mask = buf.subarray(2, 6);
+        const data = Buffer.from(buf.subarray(6, size)).map((b, i) => b ^ mask[i % 4]);
+        socket.write(Buffer.concat([Buffer.from([buf[0], data.length]), data]));
+        if ((buf[0] & 0x0f) === 0x8) return socket.end();
+      }
+    });
+    return undefined;
+  });
+  return server;
+}
+
 test('Socket-Adapter: WebSocket des Browsers verhält sich wie ein net.Socket', async (t) => {
-  // Kleiner Echo-WebSocket-Server über den Node-Teil des Mesh-Nodes (ws.js).
-  const { WsServer } = require('../../relay/src/ws');
-  const server = new WsServer({ origins: ['*'], onSocket: (ws) => ws.pipe(ws) });
-  const port = await server.listen(0);
+  const server = echoServer();
+  const port = await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
   t.after(() => server.close());
   const socket = await WebSocketSocket.connect(`ws://127.0.0.1:${port}/ws`);
   assert.equal(socket.label, `127.0.0.1:${port}`);
@@ -322,7 +342,7 @@ test('Computer unterwegs (Vorschau): MeshUp am Computer zusätzlich über den Me
   const { DesktopServer } = require('../src/main/link');
   const { Store } = require('../src/main/store');
   const node = await startNode();
-  t.after(() => node.relay.close());
+  t.after(() => node.node.close());
   const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-unterwegs-')));
   const server = new DesktopServer({ identity: store.identity(), store, name: 'Laptop', port: 0, relay: `127.0.0.1:${node.port}` });
   await server.start();

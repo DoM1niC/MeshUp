@@ -36,9 +36,10 @@ import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 /**
- * Postfach Ende zu Ende gegen einen echten Mesh-Node (relay/src/index.js mit --mailbox on, Node.js): Die App-Seite von
+ * Postfach Ende zu Ende gegen einen echten Mesh-Node (Repo meshup_node, mit --mailbox on): Die App-Seite von
  * RelayTransport richtet ein Postfach ein, legt einen in Kotlin versiegelten Umschlag (fast 768 KiB) mit einem in Kotlin
- * abgeleiteten Token ab, bekommt „neu“ gemeldet, holt ab, öffnet und bestätigt. Ohne Node.js (oder ohne relay/) übersprungen.
+ * abgeleiteten Token ab, bekommt „neu“ gemeldet, holt ab, öffnet und bestätigt. Den Node nimmt der Test aus
+ * MESHUP_NODE_BIN, aus dem gebauten Repo meshup_node daneben oder von tools/mesh-node.sh (Nightly) – sonst übersprungen.
  */
 class MailboxNodeTest {
     private val data: File = Files.createTempDirectory("meshup-mbox").toFile()
@@ -48,12 +49,12 @@ class MailboxNodeTest {
 
     @Before
     fun startNode() {
-        val script = File("../relay/src/index.js")
-        assumeTrue("relay/ fehlt", script.exists())
-        assumeTrue("Node.js fehlt", runCatching { ProcessBuilder("node", "--version").start().waitFor(10, TimeUnit.SECONDS) }.getOrDefault(false))
+        val node = listOfNotNull(System.getenv("MESHUP_NODE_BIN"), "../../meshup-node/build/meshup-node", "../build/mesh-node/meshup-node")
+            .map(::File).firstOrNull { it.canExecute() }
+        assumeTrue("Kein Mesh-Node (tools/mesh-node.sh holt einen)", node != null)
         port = ServerSocket(0).use { it.localPort }
         val p = ProcessBuilder(
-            "node", script.path, "--port", "$port", "--host", "127.0.0.1", "--data", data.path, "--name", "test-node",
+            node!!.path, "--port", "$port", "--host", "127.0.0.1", "--data", data.path, "--name", "test-node",
             "--directory", "off", "--mailbox", "on",
         ).redirectErrorStream(true).start()
         process = p

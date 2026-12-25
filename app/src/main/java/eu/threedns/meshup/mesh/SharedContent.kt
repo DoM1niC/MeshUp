@@ -9,7 +9,7 @@ import eu.threedns.meshup.mesh.protocol.Payload
  *
  * Der Inhalt (ein kodierter Payload, für alle Empfänger gleich) wird **einmal** verschlüsselt: ChaCha20-Poly1305 mit einem
  * zufälligen Schlüssel nur für diesen Blob, Nonce 0 (der Schlüssel dient genau einmal), zusätzliche Daten `MeshUp-shared/1`.
- * Blob-ID = SHA-256(Blob)[0..16) – so rechnet sie auch der Mesh-Node (relay/src/mailbox.js). Schlüssel, ID und Größe gehen je
+ * Blob-ID = SHA-256(Blob)[0..16) – so rechnet sie auch der Mesh-Node (meshup_node/internal/mailbox). Schlüssel, ID und Größe gehen je
  * Empfänger-Gerät im gewöhnlichen Noise_X-Umschlag mit; der Node sieht nur den Blob und kann ihn weder lesen noch unbemerkt
  * tauschen (der Empfänger prüft die ID, die im Ende-zu-Ende-Umschlag steht). Sicherheit damit wie bisher: Wer den Schlüssel
  * eines Empfänger-Geräts hat, liest, was an dieses Gerät ging – nicht mehr.

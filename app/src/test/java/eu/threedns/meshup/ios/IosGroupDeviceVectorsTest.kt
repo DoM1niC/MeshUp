@@ -59,7 +59,7 @@ class IosGroupDeviceVectorsTest {
     private val gid = GroupStateCodec.groupId(anna.publicKey, nonce)
     private val cid = CommunityCodec.communityId(anna.publicKey, nonce)
     private val announcement = GroupStateCodec.groupId(anna.publicKey, fill(16, 0x23))
-    private val dir = File("../ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors")
+    private val dir = File("../vectors/ios")
 
     @Test
     fun groupDeviceVectorsMatchTheCommittedFile() {

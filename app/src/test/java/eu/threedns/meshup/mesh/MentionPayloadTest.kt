@@ -16,12 +16,12 @@ import java.io.File
 
 /**
  * Erwähnungen im Protokoll: Payload.Message.mentions und Payload.Edit.mentions. Ohne Erwähnungen bleiben die Bytes genau wie
- * vor dem Feld (dieselben Vektoren wie in relay/test/vectors/kotlin.json, dort von der Zeit vor den Erwähnungen) – ältere
+ * vor dem Feld (dieselben Vektoren wie in vectors/kotlin.json, dort von der Zeit vor den Erwähnungen) – ältere
  * Versionen lesen neue Nachrichten, sie überlesen das unbekannte Feld (Codec.cbor ignoreUnknownKeys).
  */
 class MentionPayloadTest {
     private val vectors by lazy {
-        Json.parseToJsonElement(File("../relay/test/vectors/kotlin.json").readText()).jsonObject.getValue("payloads").jsonArray.map { it.jsonObject }
+        Json.parseToJsonElement(File("../vectors/kotlin.json").readText()).jsonObject.getValue("payloads").jsonArray.map { it.jsonObject }
     }
 
     private fun hexOf(name: String) = vectors.first { it.getValue("name").jsonPrimitive.content == name }.getValue("hex").jsonPrimitive.content

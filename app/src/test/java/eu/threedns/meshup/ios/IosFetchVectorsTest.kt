@@ -45,7 +45,7 @@ import javax.imageio.ImageIO
  * Nachlade-Datei des iOS-Cores (Vectors/ios-fetch.json) mit PairingArchive.readMedia.
  */
 class IosFetchVectorsTest {
-    private val dir = File("../ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors")
+    private val dir = File("../vectors/ios")
     private val at = 1791727402000L
     private val device = KeyPair.fromPrivate(fill(32, 0x21))
 

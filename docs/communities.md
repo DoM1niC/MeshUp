@@ -4,8 +4,8 @@ Vertrag zwischen App (Android und Computer), Gateway und Bridge für Communities
 Bridge-Link 1.23 (Ergänzungen bis 1.29). Bisher zeigt die App eine Community nur als `NetChat` mit `kind: "space"`; ab `community.v1` lässt sie
 sich anlegen und verwalten, und Gruppen tragen, was die App für die Verwaltung braucht.
 
-Code: Gateway `relay/src/gateway/bridges.js` (Feature je Befehl, Fristen, Chat-IDs), `relay/src/gateway/gateway.js`
-(`group_info` mit Bild), `relay/src/gateway/translate.js` (`netChat`), `relay/src/mesh/payload.js` (`net-chat`); Bridge
+Code: Gateway `meshup_node/gateway/src/gateway/bridges.js` (Feature je Befehl, Fristen, Chat-IDs), `meshup_node/gateway/src/gateway/gateway.js`
+(`group_info` mit Bild), `meshup_node/gateway/src/gateway/translate.js` (`netChat`), `meshup_node/gateway/src/mesh/payload.js` (`net-chat`); Bridge
 (Repo `meshup-bridge`) `pkg/link/community.go`, `internal/linkbridge/community.go`, `internal/wahybrid/community.go`,
 Bridge-Link `docs/bridge-link.md` §5.19.
 

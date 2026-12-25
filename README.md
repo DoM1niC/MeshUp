@@ -9,10 +9,10 @@ Empfänger – ohne Server, ohne Konto, ohne Telefonnummer.
 🌐 **[meshup.3xd.eu](https://meshup.3xd.eu)** – die Vorstellung mit Bildern, Download und häufigen Fragen
 
 <p align="center">
-  <img src="site/assets/screens/android-chats-dark-de.webp" width="180"
+  <img src="https://git.3dns.eu/dom1nic/meshup_landing/raw/branch/main/assets/screens/android-chats-dark-de.webp" width="180"
        alt="MeshUp auf Android: Chatliste mit Einzel- und Gruppenchats, Profilbildern, ungelesenen Nachrichten und angehefteten Chats (dunkles Design)">
   &nbsp;
-  <img src="site/assets/screens/desktop-chat-dark-de.webp" width="624"
+  <img src="https://git.3dns.eu/dom1nic/meshup_landing/raw/branch/main/assets/screens/desktop-chat-dark-de.webp" width="624"
        alt="MeshUp am Computer: Chatliste und Gespräch mit Foto, Sprachnachricht und Antwort (dunkles Design)">
 </p>
 
@@ -53,7 +53,7 @@ Empfänger – ohne Server, ohne Konto, ohne Telefonnummer.
   verbindet sich durch einen Tunnel über den Mesh-Node, Ende-zu-Ende-verschlüsselt
   ([Details](desktop/README.md#meshup-im-browser)).
 - **Mesh-Node:** erreicht Kontakte über das Internet, wenn WLAN und Bluetooth nicht reichen; einen
-  eigenen Node kann jeder betreiben ([relay/README.md](relay/README.md)).
+  eigenen Node kann jeder betreiben ([meshup_node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md)).
 - **Push statt Dauer-Dienst:** Im Hintergrund schläft MeshUp und wird per UnifiedPush (z. B. ntfy)
   geweckt, auf Wunsch per Firebase Cloud Messaging; ohne Push hält ein Vordergrunddienst die
   Verbindung ([Push und Hintergrund](docs/push-und-hintergrund.md)).
@@ -64,10 +64,10 @@ Alle Funktionen im Einzelnen: [docs/funktionen.md](docs/funktionen.md).
 
 📦 **Aktuelle Nightly:** [meshup-nightly.apk](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk)
 💻 **Am Computer (Nightly):** [Linux – AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage) · [Linux – AppImage (ARM)](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-arm64.AppImage) · [Windows – Installer](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe) · [macOS – Apple Silicon](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-arm64.dmg) · [macOS – Intel](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-x64.dmg), aktualisieren sich selbst ([mehr](desktop/README.md#download-nightly))
-📱 **iPhone (Nightly):** [per Link in Safari installieren](ios/README.md#installieren) – für im Team registrierte Geräte
+📱 **iPhone und iPad (Beta):** [über TestFlight](https://testflight.apple.com/join/sGbMkua9) · [per Link in Safari installieren](https://git.3dns.eu/dom1nic/meshup_ios/src/branch/main/README.md#installieren) (für im Team registrierte Geräte) · [Quellcode](https://git.3dns.eu/dom1nic/meshup_ios)
 🗂 **Alle Releases:** [git.3dns.eu/dom1nic/meshup/releases](https://git.3dns.eu/dom1nic/meshup/releases)
 
-Nightlies entstehen nach jedem Push auf `main` (Android, iPhone und Computer getrennt, siehe [docs/bauen.md](docs/bauen.md#nightly-gitea-actions)), sind mit dem Release-Keystore signiert und ersetzen eine bestehende
+Nightlies entstehen nach jedem Push auf `main` (Android und Computer getrennt, siehe [docs/bauen.md](docs/bauen.md#nightly-gitea-actions)), sind mit dem Release-Keystore signiert und ersetzen eine bestehende
 Installation in-place. Jeder Build bekommt als Versionscode seine Bauzeit (Minuten seit
 1.1.2024) und heißt `nightly-JJJJMMTT-HHMM` – so ist jede Nightly eine neue, höhere Version,
 die die App (und App-Stores) als Update erkennen. Installationen von `0.1.0` (vor dem
@@ -86,7 +86,7 @@ Voraussetzungen: JDK 21, Android SDK mit Plattform 37.
 Varianten, Signatur, Versionen und Nightly, Tests mit zwei Instanzen und die Bildschirmfotos stehen
 in [docs/bauen.md](docs/bauen.md). Den Desktop-Client startet man nach
 [desktop/README.md](desktop/README.md#starten), den Mesh-Node nach
-[relay/README.md](relay/README.md#betrieb).
+[meshup_node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md#betrieb).
 
 ## Dokumentation
 
@@ -108,9 +108,9 @@ in [docs/bauen.md](docs/bauen.md). Den Desktop-Client startet man nach
 - [Projektaufbau](docs/projektaufbau.md) – wo im Repo was liegt
 - [MeshUp am Computer](desktop/README.md) – der Desktop-Client: Download, Starten, Updates, Anrufe,
   Protokoll und Verbindung zum Handy
-- [Mesh-Node](relay/README.md) – der Server für Tunnel, Verzeichnis, Postfach und FCM-Weckrufe: Betrieb
+- [Mesh-Node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md) – der Server für Tunnel, Verzeichnis, Postfach und FCM-Weckrufe: Betrieb
   und Protokoll
-- [Landingpage](site/README.md) – meshup.3xd.eu: Aufbau, Bildschirmfotos, Server und Bereitstellung
+- [Landingpage](https://git.3dns.eu/dom1nic/meshup_landing/src/branch/main/README.md) – meshup.3xd.eu: Aufbau, Bildschirmfotos, Server und Bereitstellung
 
 ## Lizenz
 

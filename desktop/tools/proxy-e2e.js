@@ -3,7 +3,7 @@
 /**
  * Ende-zu-Ende-Test für den Proxy am Computer (main/proxynet.js, renderer/proxy.js): MeshUp startet unsichtbar mit einem
  * eingeschalteten SOCKS5-Proxy (proxy.json im eigenen Datenordner) und „Computer unterwegs“ an einem echten Mesh-Node
- * (relay/src, im Prozess) unter einem Namen, den nur der Testproxy kennt (node.test). Geprüft wird:
+ * (mesh-node.js) unter einem Namen, den nur der Testproxy kennt (node.test). Geprüft wird:
  *   - der Computer meldet sich über den Proxy am Node an (der Proxy sieht den Namen, kein DNS am Computer);
  *   - Chromium geht über den Weiterleiter und den Proxy (Abruf über die Netzwerkschicht des Fensters, CDP
  *     Network.loadNetworkResource – wie ein Update-Abruf), mit Anmeldung am Weiterleiter;
@@ -19,9 +19,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
-const { Relay } = require('../../relay/src/relay');
-const { KeyPair: RelayKeyPair } = require('../../relay/src/noise');
-const { startSocksProxy, listen } = require('../../relay/test/testproxy');
+const { startMeshNode } = require('./mesh-node');
+const { startSocksProxy, listen } = require('./testproxy');
 
 const ROOT = path.join(__dirname, '..');
 const arg = (name, fallback) => {
@@ -163,8 +162,9 @@ async function main() {
   const shots = arg('shots', null);
   if (shots) fs.mkdirSync(shots, { recursive: true });
 
-  const relay = new Relay({ identity: RelayKeyPair.generate(), name: 'e2e-node' });
-  const nodePort = await relay.listen(0, '127.0.0.1');
+  const node = await startMeshNode({ name: 'e2e-node' });
+  const nodePort = node.port;
+  const clients = async () => (await node.status()).clients;
   const socks = await startSocksProxy({ hosts: { 'node.test': '127.0.0.1', 'web.test': '127.0.0.1' } });
   const hits = [];
   const web = http.createServer((req, res) => {
@@ -203,7 +203,7 @@ async function main() {
     await waitFor('Oberfläche geladen', () => page.eval("document.readyState === 'complete' && !!window.meshupProxy"), 15000);
 
     // 1. Node nur über den Proxy.
-    await waitFor('am Node angemeldet', () => relay.clients.size >= 1, 15000);
+    await waitFor('am Node angemeldet', async () => (await clients()) >= 1, 15000);
     check('Computer unterwegs: am Node angemeldet, über den Proxy', socks.seen.some((s) => s.host === 'node.test' && s.port === nodePort && s.atyp === 3), JSON.stringify(socks.seen));
 
     // 2. Chromium über Weiterleiter (mit Anmeldung über „login“) und Proxy.
@@ -244,14 +244,14 @@ async function main() {
     check('Ausgeschaltet: gespeichert, Schalter aus', st.checked === false, st.sub);
     const toast = await waitFor('Hinweis', () => page.eval("document.getElementById('toast')?.textContent"));
     check('Hinweis nach dem Ausschalten', toast === 'Proxy aus – MeshUp verbindet sich direkt', toast);
-    await waitFor('Node-Verbindung getrennt', () => relay.clients.size === 0, 10000);
+    await waitFor('Node-Verbindung getrennt', async () => (await clients()) === 0, 10000);
     await sleep(2500);
-    check('Aus: kein weiterer Weg über den Proxy, Node (nur beim Proxy bekannt) nicht erreichbar', socks.seen.length === before && relay.clients.size === 0, `${socks.seen.length - before} neue`);
+    check('Aus: kein weiterer Weg über den Proxy, Node (nur beim Proxy bekannt) nicht erreichbar', socks.seen.length === before && (await clients()) === 0, `${socks.seen.length - before} neue`);
 
     // 5. Wieder an: über den Proxy zurück.
     await page.eval("document.querySelector('#sidebar .set-toggle input').click()");
     await waitFor('gespeichert: an', () => JSON.parse(fs.readFileSync(path.join(data, 'proxy.json'), 'utf8')).enabled === true);
-    await waitFor('wieder am Node', () => relay.clients.size >= 1, 70000, 200);
+    await waitFor('wieder am Node', async () => (await clients()) >= 1, 70000, 200);
     check('Wieder an: zurück am Node, über den Proxy', socks.seen.length > before && socks.seen.at(-1).host === 'node.test');
 
     // 6. Aus: Chromium wieder wie das System (hier ohne Proxy-Einstellung: direkt).
@@ -266,7 +266,7 @@ async function main() {
     main?.close();
     child.kill();
     await Promise.race([exited, sleep(5000)]);
-    relay.close();
+    await node.close();
     socks.close();
     web.closeAllConnections();
     web.close();

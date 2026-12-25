@@ -134,7 +134,7 @@ android {
         buildConfigField("boolean", "SELF_UPDATE", "true")
         // Anrufe bei Android anmelden (Telecom, call/SystemCalls.kt).
         buildConfigField("boolean", "SYSTEM_CALLS", "true")
-        // Weckrufe per FCM sendet der Mesh-Node des Nutzers (relay/src/fcm.js, Caddy reicht /fcm/* weiter):
+        // Weckrufe per FCM sendet der Mesh-Node des Nutzers (meshup_node/internal/push/fcm.go, Caddy reicht /fcm/* weiter):
         // eigene Push-Adresse = <FCM_GATEWAY>/<FCM-Token>.
         buildConfigField("String", "FCM_GATEWAY", "\"https://mesh-node1.3xd.eu/fcm\"")
         fcmFields(baseApplicationId)

@@ -80,7 +80,7 @@ class NetCookieLoginPayloadTest {
 
     /**
      * Ohne die neuen Felder ist die Kodierung genau die bisherige (Standardwerte fehlen, encodeDefaults = false) – die
-     * Vektoren für das Gateway (relay/test/vectors/kotlin.json) bleiben gleich.
+     * Vektoren für das Gateway (vectors/kotlin.json) bleiben gleich.
      */
     @Test
     fun defaultsAreNotEncoded() {
@@ -153,13 +153,13 @@ class NetCookieLoginPayloadTest {
     }
 
     /**
-     * Gegen die Testvektoren des Bridge-Links (relay/test/vectors/bridge-link.json, aus meshup-bridge): Jeder net.login und
+     * Gegen die Testvektoren des Bridge-Links (vectors/bridge-link.json, aus meshup-bridge): Jeder net.login und
      * net.login.submit dort lässt sich ohne unbekannte Felder als NetLoginStep bzw. NetLoginSubmit lesen – auch die
      * Cookie-Felder von 1.11, sobald die Datei sie enthält. Das Gateway reicht die Felder unter denselben Namen weiter.
      */
     @Test
     fun bridgeLinkVectorsFitThePayloads() {
-        val file = java.io.File("../relay/test/vectors/bridge-link.json")
+        val file = java.io.File("../vectors/bridge-link.json")
         if (!file.exists()) return
         val strict = kotlinx.serialization.json.Json { ignoreUnknownKeys = false }
         val vectors = strict.parseToJsonElement(file.readText()) as kotlinx.serialization.json.JsonArray

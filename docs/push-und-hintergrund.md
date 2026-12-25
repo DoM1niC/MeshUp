@@ -57,7 +57,7 @@ Die Push-Adresse bekommen nur Kontakte, im verschlüsselten Profil; der Weckruf 
 noch Absender. Danach verbindet sich das Gerät ganz normal über WLAN, Bluetooth oder einen Mesh-Node
 und holt ab, was wartet. Die Einzelheiten stehen in der Zeile „Push“ unter
 [So funktioniert es](so-funktioniert-es.md#verzeichnis-und-push); einen Weckruf per FCM reicht der
-Mesh-Node an Google weiter ([relay/README.md](../relay/README.md#fcm-weckrufe)).
+Mesh-Node an Google weiter ([meshup_node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md#fcm-weckrufe)).
 
 Wie das Handy die Verbindung zu MeshUp am Computer hält – mit und ohne Push –, steht unter
 [Am Computer](funktionen.md#am-computer-meshup-desktop).
@@ -65,7 +65,7 @@ Wie das Handy die Verbindung zu MeshUp am Computer hält – mit und ohne Push �
 ## FCM einrichten (eigenes Firebase-Projekt)
 
 Für Geräte ohne ntfy weckt MeshUp auf Wunsch über FCM. Den Weckruf an Google schickt der eigene
-Mesh-Node (`mesh-node1.3xd.eu`, siehe [relay/README.md](../relay/README.md#fcm-weckrufe)); die App
+Mesh-Node (`mesh-node1.3xd.eu`, siehe [meshup_node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md#fcm-weckrufe)); die App
 meldet dafür die Adresse `https://mesh-node1.3xd.eu/fcm/<FCM-Token>`. Einrichten:
 
 1. In der [Firebase-Konsole](https://console.firebase.google.com) ein Projekt anlegen (Analytics
@@ -82,7 +82,7 @@ meldet dafür die Adresse `https://mesh-node1.3xd.eu/fcm/<FCM-Token>`. Einrichte
 3. Projekteinstellungen > Dienstkonten > „Neuen privaten Schlüssel generieren“: Diese JSON ist
    geheim – **nie committen**. Auf dem Host des Mesh-Nodes (messenger) als `/etc/credstore/meshup-fcm.json`
    (root, 0600) ablegen, den Node aktualisieren und auf dem Router die Caddy-Route einrichten
-   ([Schritte](../relay/README.md#einrichten-node-auf-messenger-caddy-auf-dem-router)).
+   ([Schritte](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md#einrichten-node-auf-messenger-caddy-auf-dem-router)).
 4. Ohne diese Dateien: Der Build läuft für alle Varianten (das Google-Services-Plugin wird nicht
    genutzt; die App liest die JSON selbst). Fehlt die Datei oder darin der Paketname einer Variante,
    gibt es dort kein FCM – keine Frage, kein Schalter; der Node antwortet mit 503. Ohne

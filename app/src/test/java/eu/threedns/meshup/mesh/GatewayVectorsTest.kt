@@ -59,11 +59,11 @@ import java.io.File
 import java.nio.ByteBuffer
 
 /**
- * Testvektoren für das Bridge-Gateway (relay/src/gateway, Plan „MeshUp-Bridges“ P2): Das Gateway spricht das
+ * Testvektoren für das Bridge-Gateway (meshup_node/gateway, Plan „MeshUp-Bridges“ P2): Das Gateway spricht das
  * MeshUp-Protokoll in JavaScript nach – Noise X, Umschläge mit Auffüllen und Quittung, CBOR wie kotlinx, Hello,
  * Gerätelisten mit XEdDSA, SecureLink. Dieser Test erzeugt dafür feste Vektoren aus den Quellen der App (feste Schlüssel,
- * feste Ephemerals, fester Zufall beim Signieren) und vergleicht sie mit relay/test/vectors/kotlin.json; die JS-Tests
- * (relay/test/vectors.test.js) prüfen dieselbe Datei gegen ihren Nachbau.
+ * feste Ephemerals, fester Zufall beim Signieren) und vergleicht sie mit vectors/kotlin.json; die JS-Tests
+ * (meshup_node/gateway/test/vectors.test.js) prüfen dieselbe Datei gegen ihren Nachbau.
  *
  * Ändert sich ein Format, schlägt dieser Test fehl. Neu erzeugen mit
  *   MESHUP_WRITE_VECTORS=1 gradle.sh "$PWD" :app:testDebugUnitTest --tests '*GatewayVectorsTest*'
@@ -71,7 +71,7 @@ import java.nio.ByteBuffer
  */
 class GatewayVectorsTest {
 
-    private val file = File("../relay/test/vectors/kotlin.json")
+    private val file = File("../vectors/kotlin.json")
 
     @Test
     fun vectorsMatchTheCommittedFile() {
@@ -677,7 +677,7 @@ class GatewayVectorsTest {
         val presence = PresenceSignal(true, 1234)
         add(entry("presence", PresenceSignal.serializer(), presence, Codec.cbor.encodeToByteArray(PresenceSignal.serializer(), presence)))
         // Bridge-Link 1.4 (presence.v1): dieselben Werte wie die Vektoren net-presence-* der Bridge – das Gateway setzt sie
-        // Byte für Byte so um (relay/test/vectors.test.js).
+        // Byte für Byte so um (meshup_node/gateway/test/vectors.test.js).
         val ghost = "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
         fun netPresence(name: String, p: NetPresence) = add(entry(name, NetPresence.serializer(), p, Codec.cbor.encodeToByteArray(NetPresence.serializer(), p)))
         netPresence("net-presence-online", NetPresence(ghost, online = true, at = 1791090700000))

@@ -58,7 +58,7 @@ import java.util.zip.ZipOutputStream
  * schreibt (Vectors/ios-account.json, AccountVectorTests.swift).
  */
 class IosAccountVectorsTest {
-    private val dir = File("../ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors")
+    private val dir = File("../vectors/ios")
     private val de = ResourceTexts.german("strings_export.xml", "strings_data.xml", "strings_cards.xml", "strings_locreq.xml", "strings_threads.xml")
     private val at = 1791727402000L // 2026-10-11 14:03:22 UTC
 

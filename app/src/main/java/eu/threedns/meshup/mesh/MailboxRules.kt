@@ -28,9 +28,9 @@ object MailboxState {
 /**
  * Schlüssel des eigenen Postfachs und Ablage-Token für Kontakte – aus einem Geheimnis des Geräts ([master], 32 Byte) und dem
  * statischen Schlüssel des Nodes ([nodeKey], aus dem Noise-Handshake). Je Node andere Werte: Was ein Node sieht, nützt bei
- * keinem anderen, und die Kennung verrät den eigenen Schlüssel nicht. Der Node prüft nur [token] (relay/src/mailbox.js,
+ * keinem anderen, und die Kennung verrät den eigenen Schlüssel nicht. Der Node prüft nur [token] (meshup_node/internal/mailbox,
  * mailboxToken) – mit dem Postfach-Schlüssel, den er beim Einrichten bekommt; die Kontakte kennt er nicht.
- * Gemeinsamer Testvektor: relay/test/mailbox.test.js und MailboxKeysTest.
+ * Gemeinsamer Testvektor: meshup_node/internal/mailbox und MailboxKeysTest.
  */
 object MailboxKeys {
     private val KEY = "MeshUp-mailbox-key/1".toByteArray()
@@ -121,7 +121,7 @@ object MailboxRules {
         messageId != Outbox.RECEIPT_TAG && messageId != Outbox.SEEN_TAG && messageId?.startsWith(eu.threedns.meshup.data.Feeds.QUIET_PREFIX) != true
 
     /**
-     * Platz im Postfach (relay/src/mailbox.js, `slot`): Ein Umschlag mit Platz ersetzt dort den bisherigen desselben Absenders –
+     * Platz im Postfach (meshup_node/internal/mailbox, `slot`): Ein Umschlag mit Platz ersetzt dort den bisherigen desselben Absenders –
      * für „zuletzt online“, von dem nur der neueste zählt. null = kein Platz (alles andere).
      */
     fun slot(messageId: String?): String? = if (messageId == Outbox.SEEN_TAG) SEEN_SLOT else null

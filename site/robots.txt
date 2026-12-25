@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://meshup.3xd.eu/sitemap.xml

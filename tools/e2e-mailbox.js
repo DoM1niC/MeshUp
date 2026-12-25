@@ -1,37 +1,34 @@
 'use strict';
 /**
  * Ende-zu-Ende-Test Postfach: echte App (Debug-Build im Emulator) ↔ lokaler Mesh-Node (--mailbox on) ↔ simuliertes Gerät „Ben“
- * (Node.js, Protokoll aus relay/src/mesh). Steuert die App über GroupTestReceiver (adb broadcast, nur Debug-Builds).
+ * (Node.js, Protokoll aus meshup_node/gateway/src/mesh). Steuert die App über GroupTestReceiver (adb broadcast, nur Debug-Builds).
  *
  *   adb -s emulator-5664 shell pm clear eu.threedns.meshup.debug     # frische App (Debug-APK installiert)
- *   SERIAL=emulator-5664 node tools/e2e-mailbox.js [relay-dir] [port]
+ *   SERIAL=emulator-5664 node tools/e2e-mailbox.js [gateway-Ordner aus meshup_node] [port]
  *
  * A: Ben legt bei der ausgeschalteten App ab, die App holt nach dem Start ab, zeigt die Nachricht und meldet den Zustellweg
  *    „Postfach“ samt Quittung. B: Ben hat ein Postfach und ist weg, die App legt nach einer Minute dort ab (✓), Ben holt ab
  *    und meldet den Weg mit Quittung zurück – ✓✓ nur darüber (direkt Nachgereichtes quittiert Ben nicht).
  */
-const { execFileSync, spawn } = require('node:child_process');
+const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
-const fs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
+const { startMeshNode } = require('../desktop/tools/mesh-node');
 
-const RELAY = path.resolve(process.argv[2] || path.join(__dirname, '..', 'relay'));
+const GATEWAY = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', 'meshup-node', 'gateway'));
 const PORT = Number(process.argv[3] || 47596);
-const STATUS = PORT + 1;
 const ADB = process.env.ADB || 'adb';
 const SERIAL = process.env.SERIAL || 'emulator-5664';
 const PKG = 'eu.threedns.meshup.debug';
 const NODE_FOR_APP = `10.0.2.2:${PORT}`;
 
-const { KeyPair } = require(path.join(RELAY, 'src/noise'));
-const { RelayClient } = require(path.join(RELAY, 'src/client'));
-const { SimDevice } = require(path.join(RELAY, 'test/sim-device'));
-const { FrameType } = require(path.join(RELAY, 'src/mesh/securelink'));
-const envelope = require(path.join(RELAY, 'src/mesh/envelope'));
-const payload = require(path.join(RELAY, 'src/mesh/payload'));
-const cbor = require(path.join(RELAY, 'src/mesh/cbor'));
-const { mailboxToken } = require(path.join(RELAY, 'src/mailbox'));
+const { KeyPair } = require(path.join(GATEWAY, 'src/noise'));
+const { RelayClient } = require(path.join(GATEWAY, 'src/client'));
+const { SimDevice } = require(path.join(GATEWAY, 'test/sim-device'));
+const { FrameType } = require(path.join(GATEWAY, 'src/mesh/securelink'));
+const envelope = require(path.join(GATEWAY, 'src/mesh/envelope'));
+const payload = require(path.join(GATEWAY, 'src/mesh/payload'));
+const cbor = require(path.join(GATEWAY, 'src/mesh/cbor'));
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -40,6 +37,8 @@ const hmac = (key, ...parts) => {
   for (const p of parts) h.update(p);
   return h.digest();
 };
+/** Ablage-Token zu einer Absender-Kennung (Mailbox.kt): HMAC-SHA256(Postfach-Schlüssel, Label ‖ Kennung), 16 Byte. */
+const mailboxToken = (boxKey, label) => hmac(boxKey, Buffer.from('MeshUp-mailbox-token/1'), label).subarray(0, 16);
 
 function adb(...args) {
   return execFileSync(ADB, ['-s', SERIAL, ...args], { encoding: 'utf8' });
@@ -61,11 +60,6 @@ async function until(what, fn, timeoutMs = 30000, every = 1000) {
     if (Date.now() > end) throw new Error(`${what}: Zeit abgelaufen`);
     await wait(every);
   }
-}
-
-async function status() {
-  const res = await fetch(`http://127.0.0.1:${STATUS}`);
-  return res.json();
 }
 
 /** Ben: liest Inhalte allgemein (auch Typen, die das Gateway-Schema nicht kennt: nodes, route). */
@@ -165,13 +159,12 @@ function messages(conv) {
 }
 
 (async () => {
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-node-'));
-  const node = spawn('node', [path.join(RELAY, 'src/index.js'), '--port', String(PORT), '--host', '0.0.0.0', '--data', data, '--name', 'e2e', '--directory', 'off', '--mailbox', 'on', '--status-port', String(STATUS)], { stdio: ['ignore', 'pipe', 'pipe'] });
-  node.stdout.on('data', (d) => process.stdout.write(`[node] ${d}`));
-  node.stderr.on('data', (d) => process.stdout.write(`[node!] ${d}`));
+  const node = await startMeshNode({
+    name: 'e2e', port: PORT, host: '0.0.0.0', env: { MESHUP_RELAY_DIRECTORY: 'off', MESHUP_RELAY_MAILBOX: 'on' }, log: (l) => console.log(`[node] ${l}`),
+  });
+  const { status } = node;
   let ben;
   try {
-    await wait(1500);
     log('Node läuft', (await status()).mailbox);
 
     // App einrichten: Name, nur der lokale Node.
@@ -292,7 +285,6 @@ function messages(conv) {
     process.exitCode = 1;
   } finally {
     ben?.close();
-    node.kill();
-    fs.rmSync(data, { recursive: true, force: true });
+    await node.close();
   }
 })();

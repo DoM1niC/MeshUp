@@ -12,7 +12,7 @@ import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** Normalisierung und Prüfsummen für das Verzeichnis – auf allen Geräten gleich (siehe relay/README.md). */
+/** Normalisierung und Prüfsummen für das Verzeichnis – auf allen Geräten gleich (siehe meshup_node/README.md). */
 class DiscoveryIdsTest {
     private fun phone(raw: String, iso: String? = "de") = DiscoveryIds.normalizePhone(raw, iso)
 
@@ -72,7 +72,7 @@ class DiscoveryIdsTest {
         assertEquals("tel:+4915123456789", DiscoveryIds.phoneInput("+4915123456789"))
     }
 
-    /** Dieselben Werte prüft relay/test/directory.test.js gegen OpenSSL. */
+    /** Dieselben Werte prüft meshup_node/internal/directory gegen OpenSSL. */
     @Test
     fun argon2idVectors() {
         val hasher = DiscoveryIds.Hasher()

@@ -144,7 +144,7 @@ class Page {
 }
 
 /**
- * CSP wie für https://meshup.3xd.eu/web/ (site/server.js, site/web/README.md) – mit dem Mesh-Node relayOrigin, ohne
+ * CSP wie für https://meshup.3xd.eu/web/ (meshup_landing: server.js, web/README.md) – mit dem Mesh-Node relayOrigin, ohne
  * upgrade-insecure-requests (hier läuft alles über http://127.0.0.1 und ws://).
  */
 function cspFor(relayOrigin) {

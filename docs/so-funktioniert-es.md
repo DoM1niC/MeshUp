@@ -74,7 +74,7 @@ erst beim Senden geladen.
 Ohne Postfach wartet eine Nachricht an ein schlafendes oder ausgeschaltetes Handy beim Absender, bis
 beide zugleich erreichbar sind. Mit Postfach (in der App Standard, auf dem Node Sache des Betreibers,
 `--mailbox on`) legt der Absender Umschläge, die er nicht zustellen kann, beim Node des Empfängers ab
-(`mesh/Mailbox.kt`, `relay/src/mailbox.js`):
+(`mesh/Mailbox.kt`, `meshup_node/internal/mailbox`):
 
 | Schicht | Umsetzung |
 |---|---|
@@ -98,7 +98,7 @@ nicht: Wer Postfach-Hinweise schickt, kann sie auch nutzen.
 | Verzeichnis | Nummer (E.164) bzw. E-Mail als Argon2id-Prüfsumme (8 MiB, 2 Durchläufe, festes Salz `MeshUp-directory/v1`), an den angemeldeten Schlüssel gebunden; wer zuerst einträgt, behält die Kennung, solange er erneuert (30 Tage); der Node speichert nur HMACs mit eigenem Geheimnis und begrenzt Abfragen je Schlüssel und Adresse |
 | Push | Adresse (UnifiedPush bzw. `https://mesh-node1.3xd.eu/fcm/<FCM-Token>`) nur im verschlüsselten Profil an Kontakte; Weckruf ohne Inhalt und Absender (bei FCM eine Daten-Nachricht `{t:"wake"}` über den Mesh-Node); danach Verbindung über WLAN, Bluetooth oder Mesh-Node |
 
-Mehr zum Verzeichnis in [relay/README.md](../relay/README.md#verzeichnis-kontakte-finden), zu Push unter
+Mehr zum Verzeichnis in [meshup_node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md#verzeichnis-kontakte-finden), zu Push unter
 [Push und Hintergrund](push-und-hintergrund.md).
 
 ## Funkgerät und Notruf

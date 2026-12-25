@@ -41,7 +41,7 @@ import java.util.zip.ZipOutputStream
  * [iosMoveFileOpensOnAndroid] die Datei, die der iOS-Core an einen Geräteschlüssel verschlüsselt (Vectors/ios-move.json).
  */
 class IosMoveVectorsTest {
-    private val dir = File("../ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors")
+    private val dir = File("../vectors/ios")
     private val at = 1791727402000L
     private val account = KeyPair.fromPrivate(fill(32, 0x11))
     private val device = KeyPair.fromPrivate(fill(32, 0x21))

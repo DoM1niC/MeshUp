@@ -8,7 +8,7 @@ import org.junit.Test
 
 /**
  * Postfach: Ableitung von Kennung, Schlüssel, Label und Token – Byte für Byte wie der Node sie prüft (gemeinsamer Vektor mit
- * relay/test/mailbox.test.js, „Token: Ableitung wie in der App“).
+ * meshup_node/internal/mailbox, „Token: Ableitung wie in der App“).
  */
 class MailboxKeysTest {
     private val master = ByteArray(32) { 1 }

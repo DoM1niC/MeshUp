@@ -4,7 +4,7 @@
  * Ein WebSocket des Browsers als „Socket“ wie net.Socket (on 'data'|'end'|'close'|'error', write, end,
  * destroy, writableLength) – damit der geteilte Code (link.js, relay.js) im Browser dieselben Bytes über den
  * Mesh-Node schickt wie am Computer über TCP. Jede write() wird eine Binär-Nachricht; der Node setzt daraus
- * wieder den Bytestrom zusammen (relay/src/ws.js). Läuft auch unter Node ≥ 22 (globales WebSocket) – so
+ * wieder den Bytestrom zusammen (meshup_node, internal/ws). Läuft auch unter Node ≥ 22 (globales WebSocket) – so
  * prüfen die Tests die Browser-Variante gegen einen echten Mesh-Node.
  */
 const bytes = require('./bytes');

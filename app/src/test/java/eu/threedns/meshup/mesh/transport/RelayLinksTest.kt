@@ -33,7 +33,7 @@ class RelayLinksTest {
 
     @Test
     fun everyMailboxReplyOfTheNodeReachesTheWaitingRequest() {
-        // Alle Antworten aus relay/src/mailbox.js – fehlte „mbox-fanned“, lief jede Sammel-Ablage 90 s in die Zeitüberschreitung.
+        // Alle Antworten aus meshup_node/internal/mailbox – fehlte „mbox-fanned“, lief jede Sammel-Ablage 90 s in die Zeitüberschreitung.
         val replies = setOf("mbox-opened", "mbox-closed", "mbox-item", "mbox-fetched", "mbox-acked", "mbox-stored", "mbox-fanned")
         assertEquals(replies, RelayTransport.MAILBOX_REPLIES)
     }

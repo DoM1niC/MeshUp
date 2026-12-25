@@ -4,8 +4,8 @@ Vertrag zwischen App (Android und Computer), Gateway und Bridge für das **Sende
 Sprachnachricht zum einmaligen Ansehen bzw. Anhören) in Netz-Chats. Stand 2026-11-09, Bridge-Link 1.24. Empfangen geht
 schon seit Bridge-Link 1.21 (`viewonce.v1`, [netze.md](netze.md#medien) „Einmal ansehen empfangen“) und bleibt, wie es ist.
 
-Code: Gateway `relay/src/gateway/gateway.js` (`netSend`, `uploadMedia`, `viewOnceSendProblem`, `sentMediaFields`),
-`relay/src/gateway/translate.js` (`viewOnceKind`, `viewOnceSource`, `viewOnceToContent`), `relay/src/gateway/bridgelink.js`
+Code: Gateway `meshup_node/gateway/src/gateway/gateway.js` (`netSend`, `uploadMedia`, `viewOnceSendProblem`, `sentMediaFields`),
+`meshup_node/gateway/src/gateway/translate.js` (`viewOnceKind`, `viewOnceSource`, `viewOnceToContent`), `meshup_node/gateway/src/gateway/bridgelink.js`
 (Feature); Bridge (Repo `meshup-bridge`) `pkg/link/viewoncesend.go`, `internal/linkbridge/viewoncesend.go`,
 `internal/wahybrid/viewonce.go`, `pkg/meshupconn/netcontent.go` (`InboundEvent`), `pkg/signalconn/connector.go` (Quittung
 VIEWED), Bridge-Link `docs/bridge-link.md` §5.20.

@@ -10,7 +10,7 @@ import eu.threedns.meshup.mesh.TransportKind
  * Warum ist eine eigene Nachricht noch nicht angekommen? Ohne Server gibt es keine Stelle, die das weiß – die App
  * kann nur ableiten, was sie selbst sieht: Ist ein Gerät des Empfängers direkt verbunden (WLAN, Bluetooth, Tunnel
  * über den Mesh-Node)? Hat dieses Handy Internet und einen Mesh-Node? Kennt es eine Push-Adresse des Empfängers,
- * und wann ging der letzte Weckruf hinaus? Der Mesh-Node bewahrt nichts auf (relay/README.md) – er vermittelt nur
+ * und wann ging der letzte Weckruf hinaus? Der Mesh-Node bewahrt nichts auf (meshup_node/README.md) – er vermittelt nur
  * Tunnel zwischen zwei Geräten, die beide gerade online sind. Hier steht nur die reine Ableitung samt Texten;
  * was gerade gilt, sammelt PendingDeliveries.
  */

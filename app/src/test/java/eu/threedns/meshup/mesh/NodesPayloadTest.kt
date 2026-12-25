@@ -15,12 +15,12 @@ import java.io.File
 
 /**
  * Mesh-Nodes im Protokoll: Profile.nodes, der Hinweis Payload.Nodes und GroupMember.nodes. Ohne Nodes bleiben die Bytes wie vor
- * den Feldern (Vektoren aus relay/test/vectors/kotlin.json) – ältere Versionen überlesen die neuen Felder. Beim Profil heißt
+ * den Feldern (Vektoren aus vectors/kotlin.json) – ältere Versionen überlesen die neuen Felder. Beim Profil heißt
  * „fehlt“ (null) etwas anderes als „leer“: Eine ältere Version sagt nichts dazu, eine neue ohne Nodes sagt „keine“.
  */
 class NodesPayloadTest {
     private val vectors by lazy {
-        Json.parseToJsonElement(File("../relay/test/vectors/kotlin.json").readText()).jsonObject.getValue("payloads").jsonArray.map { it.jsonObject }
+        Json.parseToJsonElement(File("../vectors/kotlin.json").readText()).jsonObject.getValue("payloads").jsonArray.map { it.jsonObject }
     }
 
     private fun hexOf(name: String) = vectors.first { it.getValue("name").jsonPrimitive.content == name }.getValue("hex").jsonPrimitive.content

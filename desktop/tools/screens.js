@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Bildschirmfotos von MeshUp Desktop für die Landingpage (site/assets/screens). Startet MeshUp unsichtbar mit eigenem
+ * Bildschirmfotos von MeshUp Desktop für die Landingpage (meshup_landing, assets/screens). Startet MeshUp unsichtbar mit eigenem
  * Datenordner, koppelt ein simuliertes Handy (phone-sim.js) mit erfundenen Demodaten – dieselben Personen, Chats und
  * selbst gemalten Bilder wie in der App (app/src/debug/…/demo/DemoData.kt), auf Deutsch oder Englisch – und zieht
  * Bildschirmfotos in fester Fenstergröße über das DevTools-Protokoll (Page.captureScreenshot, wie die *-e2e.js).

@@ -10,7 +10,7 @@ import org.junit.Test
 
 /** Kopplungslink, Fähigkeiten und Zustände der Netze über eine Bridge – reine Regeln ohne Android. */
 class NetRulesTest {
-    // Ausgabe von `meshup-gateway pair` (relay/src/gateway/pairing.js) aus dem P2-Test.
+    // Ausgabe von `meshup-gateway pair` (meshup_node/gateway/src/gateway/pairing.js) aus dem P2-Test.
     private val link = "meshup://bridge?k=D3VchIKgHHYUNigRcowXFhwRwcbIyL2t030JFBDoEDA&s=D44ldVtEGyWFHOwaIIxkoA&a=10.0.2.2%3A47590&n=WhatsApp-Bridge&v=1"
 
     @Test

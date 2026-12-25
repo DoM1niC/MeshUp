@@ -3,7 +3,7 @@
 Wie man die Android-App baut, signiert und testet, wie die Nightly entsteht und wie die
 Bildschirmfotos für die Landingpage gemacht werden. Zurück zur [README](../README.md); den
 Desktop-Client baut man nach [desktop/README.md](../desktop/README.md), den Mesh-Node nach
-[relay/README.md](../relay/README.md).
+[meshup_node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md).
 
 **Inhalt:** [Voraussetzungen und Befehle](#voraussetzungen-und-befehle) · [Varianten](#varianten) ·
 [Versionsnummer](#versionsnummer) · [Signatur](#signatur) · [Nightly (Gitea Actions)](#nightly-gitea-actions) ·
@@ -54,10 +54,11 @@ Release-Build mit dem Debug-Key signiert.
 
 ## Nightly (Gitea Actions)
 
-Getrennte Workflows bauen die Android-App, die iPhone-App und den Computer, jeder für sich: Android baut nach jedem Push
-auf `main`, der `app/` oder die Gradle-Dateien betrifft, das iPhone nach jedem, der `ios/` betrifft, der Computer nach jedem,
-der `desktop/` betrifft (Linux und Windows zusammen, macOS für sich auf dem Mac-Runner); von Hand gehen alle (Actions →
-„Android Nightly“, „iOS Nightly“, „Desktop Nightly“ bzw. „Desktop Nightly macOS“ → „Run workflow“). Alle hängen ihre Dateien an dasselbe Release `nightly`, ohne die der anderen
+Getrennte Workflows bauen die Android-App und den Computer, jeder für sich: Android baut nach jedem Push auf `main`, der
+`app/` oder die Gradle-Dateien betrifft, der Computer nach jedem, der `desktop/` betrifft (Linux und Windows zusammen, macOS
+für sich auf dem Mac-Runner); von Hand gehen alle (Actions → „Android Nightly“, „Desktop Nightly“ bzw. „Desktop Nightly macOS“
+→ „Run workflow“). iPhone-App und Mesh-Node bauen in ihren eigenen Repos
+([meshup_ios](https://git.3dns.eu/dom1nic/meshup_ios), [meshup_node](https://git.3dns.eu/dom1nic/meshup_node)). Alle hängen ihre Dateien an dasselbe Release `nightly`, ohne die der anderen
 anzufassen ([.gitea/scripts/nightly-release.sh](../.gitea/scripts/nightly-release.sh): Release anlegen, falls es
 fehlt, eigene Dateien ersetzen, eigenen Abschnitt im Release-Text aktualisieren).
 
@@ -70,10 +71,6 @@ fehlt, eigene Dateien ersetzen, eigenen Abschnitt im Release-Text aktualisieren)
   die SHA-256 der APK) und, wenn AGP sie erzeugt, die Dex-Metadaten des Baseline-Profils je Android-Bereich
   (`meshup-nightly-apiNN.dm`, Liste `dm`; die App gibt sie als `meshup.dm` mit in die Installation). Ältere Apps
   übergehen beide Felder. `mapping.txt` bleibt als Artefakt des Laufs (90 Tage).
-- **[iOS Nightly](../.gitea/workflows/ios.yml)** – Kompilierprüfung, MeshUpCore-Tests unter macOS und die `.ipa` (unsigniert
-  und, mit hinterlegtem App-Store-Connect-Schlüssel, signiert mit Manifest für Safari) auf dem eigenen Mac-Runner
-  (`macos-arm64`). Ist er aus, warten die Läufe. Vorgabe, auch nach einem Push, ist `ziel=alles`: `.ipa` ans Release und
-  Upload zu TestFlight; einzeln, aufs angeschlossene iPhone oder nur prüfen geht von Hand. Secrets und Ziele stehen oben im Workflow.
 - **[Desktop Nightly](../.gitea/workflows/desktop.yml)** – `npm ci`, `npm test`,
   Wine aus den Ubuntu-Paketen für den Windows-Installer; angehängt werden AppImage, Windows-Installer und die
   Update-Metadaten (`latest-linux.yml`, `latest.yml`, Blockmap). Weitere Secrets braucht er nicht, siehe
@@ -100,9 +97,15 @@ die darin eingetragenen Varianten FCM. Einrichten, die Datei für Tests austausc
   ADPCM, Videostufen, Backup-Format, Funk, Notruf …)
 - **Desktop:** `cd desktop && npm ci && npm test`, siehe
   [desktop/README.md](../desktop/README.md#tests-und-werkzeuge)
-- **Mesh-Node:** `cd relay && npm test`
-- **Landingpage:** `node --test site/test/` und `node site/tools/check.mjs`, siehe
-  [site/README.md](../site/README.md#ansehen-und-prüfen)
+- **Mesh-Node:** Einige Tests der App und des Computers sprechen mit einem echten Node. `tools/mesh-node.sh` holt dafür den
+  Nightly-Build nach `build/mesh-node`; liegt das gebaute Repo meshup_node daneben, nehmen sie das. Ohne Node überspringt die
+  App den Test, am Computer schlägt er fehl. Eigene Tests des Nodes und des Gateways:
+  [meshup_node](https://git.3dns.eu/dom1nic/meshup_node)
+- **Gemeinsame Vektoren:** `vectors/` hält fest, wie die App ihre Formate schreibt; Gateway und iOS-Kern prüfen dagegen. Hat sich
+  ein Format gewollt geändert: `vectors/write.sh`, dann die Dateien dort übernehmen (`meshup_node/gateway/test/vectors`,
+  in meshup_ios `tools/shared.sh`)
+- **Landingpage:** eigenes Repo, siehe
+  [meshup_landing](https://git.3dns.eu/dom1nic/meshup_landing/src/branch/main/README.md#ansehen-und-prüfen)
 
 Die Nightly der App baut ohne Unit-Tests (schneller) – sie laufen vor jedem Push lokal. Der Desktop-Client
 baut nur, wenn seine Tests durchlaufen (dauert wenige Sekunden).
@@ -117,7 +120,7 @@ Debug-Builds schreiben die eigene Kontaktkarte ins Log (`adb logcat -s MeshUp`),
 zum Hinzufügen per `adb shell am start -d "meshup://add?…"`.
 
 „Kontakte finden“ lässt sich mit einem lokalen Mesh-Node ausprobieren:
-`node relay/src/index.js --port 47581 --data /tmp/meshup-node`, dann in beiden Instanzen unter
+`tools/mesh-node.sh && build/mesh-node/meshup-node --port 47581 --data /tmp/meshup-node`, dann in beiden Instanzen unter
 Einstellungen > Verbindungen `10.0.2.2:47581` als Mesh-Node eintragen (Emulator → Rechner). Die
 SIM des Emulators hat die Nummer `+1 555 521 <Konsolen-Port>`; Adressbuch-Einträge lassen sich
 mit der Kontakte-App oder per `adb shell content insert --uri content://com.android.contacts/…`
@@ -146,7 +149,7 @@ adb shell am broadcast $D --es cmd stories-light --es lang de  # dazu Status auf
 adb shell am broadcast $D --es cmd clear                 # Demodaten entfernen
 ```
 
-Die Bildschirmfotos für die Landingpage (`site/assets/screens/`) entstehen mit drei Werkzeugen:
+Die Bildschirmfotos für die Landingpage (meshup_landing, `assets/screens/`) entstehen mit drei Werkzeugen:
 `tools/screens-android.sh -s emulator-5660 -o <ordner>` stellt einen laufenden Emulator ein (1080×2340, 420 dpi,
 Uhr 09:41, Demo-Modus der Statusleiste, keine Animationen), installiert `app-debug.apk` und `app-peer.apk` und
 fotografiert alle Szenen in beiden Sprachen – im Videoanruf ist die zweite Instanz auf einem zweiten Display das

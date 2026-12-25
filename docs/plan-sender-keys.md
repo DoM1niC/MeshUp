@@ -22,7 +22,7 @@ gesammeltem Stand (Etappe 2); Sender-Keys und MLS **jetzt nicht**. Keine Datenba
 | 0 Nebenbefund Inventar | **umgesetzt** | `mesh/InventoryRules.kt`, `MeshEngine.onLinkUp`/`distribute` |
 | 0 Nebenbefund Tarnabruf | **umgesetzt** | `mesh/CoverRules.kt`, Frame `INVENTORY_SIZES` (0x14), `MeshEngine.handleInventory` |
 | 0 Messen auf A063 | offen (live) | – |
-| 1 Sammel-Ablage, Node | **umgesetzt** | `relay/src/mailbox.js` (`mbox-fan`, `blobs/`), `relay/README.md` |
+| 1 Sammel-Ablage, Node | **umgesetzt** | `meshup_node/internal/mailbox` (`mbox-fan`, `blobs/`), `meshup_node/README.md` |
 | 1 Sammel-Ablage, App | **umgesetzt** (Gruppen-, Community-Stände, alle Gruppeninhalte) | `mesh/SharedContent.kt`, `mesh/FanOut.kt`, `mesh/Mailbox.kt`, `data/Outbox.kt`, `data/IncomingHandler.kt` |
 | 2 Reaktionen/Stimmen an Admins | **umgesetzt** | `data/Tallies.kt`, `Payload.Tally`, `ChatRepository.react`/`vote` |
 | 3 Sender-Keys | zurückgestellt | (Merkmal-Bit dann 8192) |
@@ -155,11 +155,11 @@ durch den Node), Reaktion eines Mitglieds (erscheint beim Admin sofort, bei den 
    - **direkt** (WLAN, Bluetooth, schon offener Tunnel): Umschlag an die Verbindung mit passendem Empfänger-Tag;
    - **Mesh-Node:** Für jedes Gerät, an das etwas wartet, fragt die App einen **eigenen Tunnel** an (`wanted`,
      `mesh/transport/RelayTransport.kt:679`, `requestTunnel` `:554`): neue TCP-Datenverbindung, Noise_XX samt Hello, PRESENCE,
-     ABOUT, Inventar, DONE-Abgleich. Der Node erlaubt 120 Anfragen je Minute und 64 Tunnel gleichzeitig (`relay/src/relay.js:87-90`);
+     ABOUT, Inventar, DONE-Abgleich. Der Node erlaubt 120 Anfragen je Minute und 64 Tunnel gleichzeitig (`meshup_node/internal/relay`);
    - **Inventar:** Jede neue Verbindung bekommt die Köpfe **aller** eigenen wartenden Umschläge (32 Byte je Eintrag,
      `MeshEngine.kt:1169`, `packInventory` `:1761`) – bei einer Nachricht an N Geräte wächst das mit N²;
    - **Postfach:** Ist ein Gerät eine Minute nicht erreichbar (`mesh/MailboxRules.kt:71`), legt die App jeden Umschlag **einzeln**
-     als Base64 in JSON ab (`mbox-put`, `relay/src/mailbox.js:24`) – höchstens 60 je Minute und 64 MB je Adresse und Tag, 200 MB
+     als Base64 in JSON ab (`mbox-put`, `meshup_node/internal/mailbox`) – höchstens 60 je Minute und 64 MB je Adresse und Tag, 200 MB
      für alle Postfächer zusammen (`mailbox.js:77-89`). Abgelegt wird nur bei Geräten, deren Postfach-Hinweis man hat – und den
      schickt nur, wer einem sein Profil geschickt hat (`Outbox.kt:432`, `data/PeerNodes.kt:42`);
    - **Wecken:** Schlafende weckt der Node nach der Ablage, sonst das Handy selbst per POST an jede Push-Adresse
@@ -266,7 +266,7 @@ Community auf 256 füllen: heute ≈ 820 MB, mit Stand einmal verschlüsselt + F
 
 Das Handy lädt **einmal** hoch, mit einer Liste von Postfach-Einträgen (Kennung, Label, Ablage-Token je Empfänger-Gerät); der
 Node legt in jedes Postfach, weckt wie heute je Postfach und meldet verbundenen Besitzern „neu“. Vorhandene Bausteine: Postfach,
-Ablage-Token je Kontakt, Wecken, Plätze (`relay/src/mailbox.js:1-47`, `mesh/Mailbox.kt`).
+Ablage-Token je Kontakt, Wecken, Plätze (`meshup_node/internal/mailbox`, `mesh/Mailbox.kt`).
 
 | Vorteile | Nachteile |
 |---|---|
@@ -408,7 +408,7 @@ kleinen Nachrichten (Reaktionen) spürbar und ist der einzige Weg, der im Nahber
 | | heute | mit Fan-out (b) |
 |---|---|---|
 | wer sendet | angemeldeter Schlüssel der Steuerverbindung | gleich |
-| an wen | bei Tunneln die **Geräteschlüssel** der Empfänger (`connect`, `relay/src/relay.js:16`); bei Ablagen Postfach-Kennung und Label je Ablage, zeitlich gebündelt | Postfach-Kennungen und Labels **in einer Anfrage** – keine Geräteschlüssel; Tunnel entfallen für diese Empfänger |
+| an wen | bei Tunneln die **Geräteschlüssel** der Empfänger (`connect`, `meshup_node/internal/relay`); bei Ablagen Postfach-Kennung und Label je Ablage, zeitlich gebündelt | Postfach-Kennungen und Labels **in einer Anfrage** – keine Geräteschlüssel; Tunnel entfallen für diese Empfänger |
 | Gruppengröße | aus Zeit und gleicher (aufgefüllter) Größe ableitbar | ausdrücklich |
 | Inhalt, Gruppen-ID, Namen | nein | nein |
 | Größe | je Umschlag (auf 128 B aufgefüllt) | Blob-Größe – Vorschlag: auf Stufen (16 KB, dann +25 %) auffüllen |
@@ -441,14 +441,14 @@ dasselbe; dort nur für Empfänger, die diesen Node selbst nennen.
   schneller und billiger). Alle anderen bekommen **genau den heutigen Umschlag** – eine Nachricht geht also als eine
   Sammel-Ablage plus K Einzelumschläge raus. Unbekannt heißt immer: heutiger Weg.
 - **Ältere Weiterleitende und Nodes:** Gruppen- und Blob-Umschläge behalten Kopf Version 1 und die ID-Regel (32 Zufallsbyte an der
-  Stelle des Ephemerals), damit `Envelope.decode`/`hasValidId` in alten Apps und `parseEnvelope` in `relay/src/mailbox.js:110-119`
+  Stelle des Ephemerals), damit `Envelope.decode`/`hasValidId` in alten Apps und `parseEnvelope` in `meshup_node/internal/mailbox`
   sie annehmen und weiterreichen. Ältere Nodes ohne `fan`: heutiger Weg.
 - **Ältere Apps als Absender** schicken weiter paarweise – neue Empfänger nehmen beides an.
 - **Ein neuer Inhalt `Shared` darf nie an ältere Geräte gehen:** Sie würden ihn still verwerfen und trotzdem quittieren
   (`docs/so-funktioniert-es.md:139-141`) – die Nachricht wäre verloren, der Absender sähe ✓✓. Daher die strenge Regel „nur bei
   bekannter Fähigkeit“.
 - **Computer und Gateway:** Der Computer bekommt Nachrichten über das Handy (keine Änderung); das Bridge-Gateway
-  (`relay/src/mesh/envelope.js`) ist in keiner MeshUp-Gruppe und überliest Unbekanntes.
+  (`meshup_node/gateway/src/mesh/envelope.js`) ist in keiner MeshUp-Gruppe und überliest Unbekanntes.
 - Kein Herabstufungs-Problem: Der Rückfall auf den heutigen Weg ist genauso sicher, nur teurer.
 
 ## 5. Empfehlung
@@ -460,13 +460,13 @@ größten Teil der Ersparnis ohne neuen Schlüsselzustand; Sender-Keys kommen da
 ### Etappe 0 – Messen und Nebenbefunde (1–2 Tage)
 
 - Auf A063 messen: X25519, ChaCha20-Poly1305, Ed25519, Einfügen großer Umschläge in `envelopes`; Upload (TrafficStats) und
-  Wachzeit einer Ankündigung an simulierte Mitglieder (lokaler Node + `relay/test/sim-device.js`).
+  Wachzeit einer Ankündigung an simulierte Mitglieder (lokaler Node + `meshup_node/gateway/test/sim-device.js`).
 - Nebenbefunde 1.5 entscheiden: Inventar über den Node auf Umschläge an dieses Gegenüber beschränken bzw. Tarnabruf über den Node
   deckeln.
 
 ### Etappe 1 – Sammel-Ablage mit Inhaltsschlüssel (≈ 2–3 Wochen)
 
-- **Node** (`relay/src/mailbox.js`): `mbox-fan` – ein Blob plus bis zu 1024 Einträge (Kennung, Label, Token, kleiner Umschlag),
+- **Node** (`meshup_node/internal/mailbox`): `mbox-fan` – ein Blob plus bis zu 1024 Einträge (Kennung, Label, Token, kleiner Umschlag),
   Blob einmal gespeichert mit Referenzzähler, gelöscht nach der letzten Abholung bzw. nach Ablauf; `mbox-item` nennt Blob-ID und
   Größe, `mbox-blob` liefert ihn nur an Besitzer eines Postfachs mit passendem Eintrag. Kontingente: Blob einmal (Adresse/Tag,
   Gesamtspeicher), Einträge je Postfach wie heute (`boxItems`, `senderItems`); eine Sammel-Ablage zählt für die Ratenbremse wie
@@ -530,11 +530,11 @@ Ergebnis: Text an 255 206 KB → 39 KB, keine DH je Empfänger, eine Kopie im Na
   Testvektoren App ↔ Node für Blob-ID und Kopf (wie `MailboxKeysTest`); Kette mit Vektoren, Zähler, übersprungene Schlüssel
   (Grenze 2000, Ablauf), Doppeltes; Wechselregeln (Entfernen, Sperren, Verlassen, Gerät widerrufen, Restore); `GroupArrival` mit
   Ketten entfernter und abgesetzter Absender; Halten und Nachfordern.
-- **Node (`node --test` in `relay/test`):** `mbox-fan` speichert einmal, zählt Referenzen, löscht nach letzter Abholung bzw. Ablauf;
+- **Node (`node --test` in `meshup_node/gateway/test`):** `mbox-fan` speichert einmal, zählt Referenzen, löscht nach letzter Abholung bzw. Ablauf;
   Token je Eintrag geprüft (falsche fallen einzeln durch); Kontingente; Wecken je Postfach; `mbox-blob` nur für Besitzer; ältere
   Clients ohne `fan` unverändert.
 - **Ende-zu-Ende:** `tools/e2e-mailbox.js` erweitern bzw. `tools/e2e-fanout.js`: lokaler Node, 255 simulierte Mitglieder
-  (`relay/test/sim-device.js`), die App auf A063 als Admin – Ankündigung mit Foto, Beitritte, Entfernen; messen: Upload,
+  (`meshup_node/gateway/test/sim-device.js`), die App auf A063 als Admin – Ankündigung mit Foto, Beitritte, Entfernen; messen: Upload,
   Anfragen, Wachzeit, Häkchen je Mitglied.
 - **Geräte:** A063 (Admin) und – nach Okay – Pixel 9 Pro als Mitglied; ein Gerät mit älterer APK (Rückfall); Zweitgerät als
   Mitglied; Flugmodus/Schlaf (Postfach, Weckruf); gleiches WLAN (direkter Weg bleibt). Akku vorher/nachher über `batterystats`.

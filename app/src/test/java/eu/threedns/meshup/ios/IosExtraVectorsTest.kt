@@ -23,7 +23,7 @@ import kotlinx.serialization.json.putJsonArray
 import org.junit.Test
 
 /**
- * Vectors/kotlin-extra.json: Inhalte, die relay/test/vectors/kotlin.json nicht enthält (Profil mit Nodes und Postfach,
+ * Vectors/kotlin-extra.json: Inhalte, die vectors/kotlin.json nicht enthält (Profil mit Nodes und Postfach,
  * Node-Hinweis, Zustellweg, „zuletzt online“, Info, Hello des iOS-Clients, Nachrichten der Phase 1/2), dazu
  * Sicherheitsnummern und Kontaktkarten. Benannte Argumente, damit neue Felder mit Vorgabewert den Generator nicht brechen.
  */
@@ -97,7 +97,7 @@ class IosExtraVectorsTest {
             ContactCard(key = kb, name = "Folgen", follow = true),
         )
         return buildJsonObject {
-            put("comment", "Erzeugt von IosExtraVectorsTest.kt (app/src/test) aus den Quellen der App, siehe ios/README.md.")
+            put("comment", "Erzeugt von IosExtraVectorsTest.kt (app/src/test) aus den Quellen der App, siehe meshup_ios.")
             putJsonArray("payloads") { payloads.forEach { (name, p) -> add(entry(name, Codec.encodePayload(p))) } }
             putJsonArray("classes") { classes.forEach { add(it) } }
             putJsonArray("safetyNumbers") {

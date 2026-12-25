@@ -23,7 +23,7 @@ class SharedContentTest {
 
     @Test
     fun blobIdVectorSharedWithNode() {
-        // Gleicher Vektor in relay/test/mailbox-fan.test.js: der Node rechnet die Blob-ID genauso.
+        // Gleicher Vektor in meshup_node/internal/mailbox: der Node rechnet die Blob-ID genauso.
         val blob = SharedContent.seal("MeshUp-shared-vector".toByteArray(), ByteArray(32) { 1 })
         assertEquals("4c423eb9bb223bb16c9a1be8ca892d378aff007d7dc5e2d071beeabf1cf025177d8910bb", blob.data.toHex())
         assertEquals("136331057c609e3ef21db49e4a1d706e", blob.id.toHex())

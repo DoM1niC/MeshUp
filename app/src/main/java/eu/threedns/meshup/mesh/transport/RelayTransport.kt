@@ -77,7 +77,7 @@ import java.util.concurrent.atomic.AtomicReference
  * Verbindung über Mesh-Nodes (Standard: mesh-node1.3xd.eu): für Kontakte, die weder im selben
  * WLAN noch per Bluetooth erreichbar sind – etwa unterwegs im Mobilfunk. Der Node vermittelt nur
  * Tunnel zwischen zwei Geräten; darin läuft die normale Noise-Verbindung der Engine Ende-zu-Ende.
- * Er sieht nur Chiffretext; gespeichert wird höchstens das freiwillige Verzeichnis (siehe relay/README.md).
+ * Er sieht nur Chiffretext; gespeichert wird höchstens das freiwillige Verzeichnis (siehe meshup_node/README.md).
  *
  * [watchKeys] = Kontakte, deren Erreichbarkeit uns interessiert (der Node meldet sie nur, wenn sie
  * uns ebenfalls beobachten). [wanted] = Schlüssel, für die etwas wartet (unzugestellte Nachrichten,
@@ -881,7 +881,7 @@ class RelayTransport(
         const val MAILBOX_TIMEOUT_MS = 90_000L
 
         /**
-         * Antworten des Nodes auf Postfach-Anfragen (relay/src/mailbox.js) – sie gehen an die wartende Anfrage ([mailboxCall]).
+         * Antworten des Nodes auf Postfach-Anfragen (meshup_node/internal/mailbox) – sie gehen an die wartende Anfrage ([mailboxCall]).
          * Fehlt hier ein Typ, läuft die Anfrage in die Zeitüberschreitung, obwohl der Node geantwortet hat.
          */
         internal val MAILBOX_REPLIES = setOf("mbox-opened", "mbox-closed", "mbox-item", "mbox-fetched", "mbox-acked", "mbox-stored", "mbox-fanned")

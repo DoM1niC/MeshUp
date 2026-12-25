@@ -4,16 +4,16 @@
  * Baut MeshUp im Browser (https://meshup.3xd.eu/web/) – dieselbe Oberfläche wie am Computer, statt Preload
  * und Hauptprozess die Browser-Seite aus src/web (window.meshup):
  *
- *   npm run build:web                       → ../site/web
+ *   npm run build:web                       → meshup_landing/web (Repo neben diesem, ../../meshup-landing/web)
  *   node tools/build-web.js [--out <Ordner>] [--relay wss://mesh-node1.3xd.eu/ws] [--minify] [--keep-comments] [--no-precompress]
  *
  * Ausgabe (alles selbst gehostet, keine fremden Ressourcen, keine Inline-Skripte – passt zur strengen CSP aus
- * site/web/README.md):
+ * web/README.md in meshup_landing):
  *   index.html, app.js (src/web gebündelt mit esbuild, dahinter src/renderer in der Reihenfolge aus dessen
  *   index.html – ohne die Teile, die erst bei Bedarf nachkommen: emojidata.js, callmedia.js, mapview.js und qrcode.js,
  *   siehe LAZY und renderer/lazy.js), app.css (style.css + web.css), callcodec.js und callworklet.js (AudioWorklet der Anrufe,
  *   eigene Dateien), sw.js (App-Gerüst, Cache-Name mit Prüfsumme), manifest.webmanifest, Symbole – dazu je Text-Datei
- *   eine .br- und .gz-Fassung (vorkomprimiert, nicht eingecheckt; site/deploy/install.sh legt sie sonst vor dem Hochladen an).
+ *   eine .br- und .gz-Fassung (vorkomprimiert, nicht eingecheckt; deploy/install.sh dort legt sie sonst vor dem Hochladen an).
  *   Sticker (Stufe 35) bis auf sticker.js nachgeladen: stickerview.js, stickertexts.js, stickerpanel.js, stickermask.js, stickereditor.js, stickers.css, das Modell zum
  *   Freistellen (models/, aus src/renderer) und die fremden Bibliotheken unter vendor/ (tools/vendor.js: ONNX Runtime Web samt
  *   WASM-Datei, lottie-web – aus node_modules). Die großen davon (WASM, Modell) stehen nicht im Gerüst des Service Workers:
@@ -21,7 +21,7 @@
  * Lesbar, nicht verkleinert (der Code lässt sich prüfen): Die Oberfläche (src/renderer, auch die nachgeladenen Teile) kommt ohne
  * Kommentare, aber mit allen Namen und lesbar formatiert (esbuild ohne Verkleinern, [stripComments]) – die Kommentare stehen im
  * Quelltext; das spart gut 30 % (komprimiert). --keep-comments lässt sie drin, --minify verkleinert nur den gebündelten Teil.
- * site/web/README.md und README.en.md bleiben stehen, alles andere im Zielordner wird ersetzt.
+ * README.md und README.en.md im Zielordner bleiben stehen, alles andere im Zielordner wird ersetzt.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -32,6 +32,8 @@ const esbuild = require('esbuild');
 const { vendorFiles } = require('./vendor');
 
 const ROOT = path.join(__dirname, '..');
+/** Die Landingpage (Repo meshup_landing), ausgecheckt neben diesem Repo – sie liefert den Web-Build unter /web/ aus. */
+const LANDING = path.join(ROOT, '..', '..', 'meshup-landing');
 const RENDERER = path.join(ROOT, 'src', 'renderer');
 const WEB = path.join(ROOT, 'src', 'web');
 
@@ -106,7 +108,7 @@ function version() {
 }
 
 /**
- * out: Zielordner; precompress: .br/.gz neben die Text-Dateien legen (site/tools/precompress.cjs) – der Server liefert sie
+ * out: Zielordner; precompress: .br/.gz neben die Text-Dateien legen (tools/precompress.cjs der Landingpage) – der Server liefert sie
  * dann, statt beim ersten Abruf nach jedem Neustart selbst zu komprimieren. Die Tests bauen ohne (schneller).
  */
 async function build({ out, relay, minify = false, quiet = false, precompress = false, keepComments = false }) {
@@ -204,9 +206,9 @@ async function build({ out, relay, minify = false, quiet = false, precompress = 
   const size = (n) => `${Math.round(Buffer.byteLength(files.get(n)) / 1024)} KiB`;
   let packed = '';
   if (precompress) {
-    const { precompressDir } = require(path.join(ROOT, '..', 'site', 'tools', 'precompress.cjs'));
+    const { precompressDir } = require(path.join(LANDING, 'tools', 'precompress.cjs'));
     precompressDir(out);
-    // Die WASM-Datei (gut 14 MB, Brotli knapp 3 MB) kennt precompress.cjs nicht – hier daneben legen; site/server.js liefert sie.
+    // Die WASM-Datei (gut 14 MB, Brotli knapp 3 MB) kennt precompress.cjs nicht – hier daneben legen; server.js der Landingpage liefert sie.
     for (const name of large.filter((n) => /\.wasm$/.test(n))) precompressBinary(path.join(out, name));
     const br = (n) => (fs.existsSync(path.join(out, `${n}.br`)) ? ` (br ${Math.round(fs.statSync(path.join(out, `${n}.br`)).size / 1024)} KiB)` : '');
     packed = br('app.js');
@@ -221,7 +223,7 @@ async function build({ out, relay, minify = false, quiet = false, precompress = 
 
 if (require.main === module) {
   build({
-    out: path.resolve(arg('out', path.join(ROOT, '..', 'site', 'web'))),
+    out: path.resolve(arg('out', path.join(LANDING, 'web'))),
     relay: arg('relay', 'wss://mesh-node1.3xd.eu/ws'),
     minify: process.argv.includes('--minify'),
     precompress: !process.argv.includes('--no-precompress'),

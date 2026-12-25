@@ -424,7 +424,7 @@ class AppContainer(val app: Application) {
 
     /**
      * Postfach auf dem Mesh-Node: Umschläge an nicht erreichbare Kontakte beim Node ihres Geräts ablegen, die eigenen beim eigenen
-     * abholen (mesh.Mailbox, relay/src/mailbox.js).
+     * abholen (mesh.Mailbox, meshup_node/internal/mailbox).
      */
     /**
      * Sammel-Ablage (docs/plan-sender-keys.md Etappe 1): Inhalte an mehrere Geräte einmal verschlüsselt im Speicher – die Mailbox legt

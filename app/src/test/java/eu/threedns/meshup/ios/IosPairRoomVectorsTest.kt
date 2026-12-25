@@ -78,7 +78,7 @@ import javax.imageio.ImageIO
  * Einstellungen, jede Datei Byte für Byte und die Datenbank als geordneter Auszug aller Tabellen) – sonst entsteht eine neue.
  */
 class IosPairRoomVectorsTest {
-    private val dir = File("../ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors")
+    private val dir = File("../vectors/ios")
     private val name = "kotlin-pair-room.json"
 
     private val at = 1791727402000L

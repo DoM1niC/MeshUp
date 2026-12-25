@@ -33,7 +33,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Freiwilliges Verzeichnis der Mesh-Nodes (siehe relay/README.md): die eigene Telefonnummer bzw.
+ * Freiwilliges Verzeichnis der Mesh-Nodes (siehe meshup_node/README.md): die eigene Telefonnummer bzw.
  * E-Mail-Adresse als Prüfsumme eintragen, damit andere einen aus ihrem Adressbuch finden – und
  * umgekehrt Kontakte aus dem eigenen Adressbuch finden.
  *

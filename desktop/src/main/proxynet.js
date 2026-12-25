@@ -6,7 +6,7 @@
  *
  *   - Node.js im Hauptprozess: Verbindungen zum Mesh-Node („Computer unterwegs“, link.js startRelay – Steuer- und
  *     Datenverbindungen) über dial(), Weckrufe ans Handy (wake.js) über fetch(). Beides per proxy.js (Kopie von
- *     relay/src/proxy.js): SOCKS5 mit Anmeldung bzw. HTTP CONNECT, das Ziel als Name beim Proxy (kein DNS-Leck).
+ *     main/proxy.js): SOCKS5 mit Anmeldung bzw. HTTP CONNECT, das Ziel als Name beim Proxy (kein DNS-Leck).
  *   - Chromium (Fenster, Updates über electron-updater, Wörterbücher der Rechtschreibprüfung …): Electron kann SOCKS5 nicht mit
  *     Anmeldung. Deshalb ein Weiterleiter hier im Prozess auf 127.0.0.1:<zufällig> (HTTP-Proxy: CONNECT und Klartext-Anfragen),
  *     der über proxy.js zum echten Proxy tunnelt. Er verlangt zufällige Zugangsdaten (Basic), die nur MeshUp kennt – andere

@@ -189,7 +189,7 @@ class IosMediaVectorsTest {
         val fileId = ramp(16, 17)
         val plain = ByteArray(1000) { (it * 31 + 7).toByte() }
         return buildJsonObject {
-            put("comment", "Erzeugt von IosMediaVectorsTest.kt (app/src/test) aus den Quellen der App, siehe ios/README.md.")
+            put("comment", "Erzeugt von IosMediaVectorsTest.kt (app/src/test) aus den Quellen der App, siehe meshup_ios.")
             putJsonArray("payloads") { payloads.forEach { (name, p) -> add(entry(name, Codec.encodePayload(p))) } }
             putJsonArray("classes") { classes.forEach { add(it) } }
             putJsonArray("chunkSizes") {

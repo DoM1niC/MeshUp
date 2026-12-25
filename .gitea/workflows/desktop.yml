@@ -8,8 +8,8 @@ name: Desktop Nightly
 # Workflow (android.yml, läuft auch nach einem Push auf main), der Mac auch (desktop-mac.yml, auf dem eigenen Mac-Runner); alle teilen sich das Release über
 # .gitea/scripts/nightly-release.sh. Keine weiteren Secrets nötig. Die Dateinamen tragen keine Version, damit
 # Download-Links stabil bleiben.
-# Nach einem Push auf main – aber nur, wenn sich etwas am Computer geändert hat (nicht bei reinen Änderungen an App, Node,
-# Doku oder dem Web-Build in site/) –, und weiterhin von Hand.
+# Nach einem Push auf main – aber nur, wenn sich etwas am Computer geändert hat (nicht bei reinen Änderungen an App
+# oder Doku) –, und weiterhin von Hand.
 on:
   push:
     branches: [main]
@@ -57,6 +57,7 @@ jobs:
       - name: Abhängigkeiten + Tests
         run: |
           npm ci --no-audit --no-fund
+          ../tools/mesh-node.sh # Mesh-Node (Nightly aus meshup_node) für die Tests
           npm test
 
       - name: Wine für den Windows-Installer

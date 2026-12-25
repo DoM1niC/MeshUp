@@ -74,7 +74,7 @@ import java.util.zip.ZipOutputStream
  * Alle Schlüssel sind Testwerte. Die Datei hat einen zufälligen ephemeren Schlüssel und bleibt, solange sie entschlüsselt dasselbe enthält.
  */
 class IosBackupRoomVectorsTest {
-    private val dir = File("../ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors")
+    private val dir = File("../vectors/ios")
     private val name = "kotlin-backup-room.json"
 
     private val at = 1791727402000L

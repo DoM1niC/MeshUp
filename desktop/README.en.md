@@ -529,7 +529,7 @@ Stored in `proxy.json` in the data folder (0600), the password encrypted with th
 - **Fail-closed:** if the proxy is on, there is no fallback to direct – if it is unreachable (or the entry is
   incomplete), nothing goes out. Switching applies immediately: connections to the node and tunnels close and are re-established
   over the new route.
-- **Structure:** `src/main/proxy.js` is a verbatim copy of `relay/src/proxy.js` (SOCKS5 per RFC 1928/1929, HTTP
+- **Structure:** `src/main/proxy.js` is a verbatim copy of `meshup_node/gateway/src/proxy.js` (SOCKS5 per RFC 1928/1929, HTTP
   CONNECT, fetch through the proxy; `test/proxy.test.js` keeps both identical). `src/main/proxynet.js` holds the setting and the routes:
   Node.js in the main process directly via `proxy.js`; Chromium cannot do SOCKS5 with authentication, so all sessions
   (including those of electron-updater and fetches without a session, `app.setProxy`) point to a forwarder on `127.0.0.1:<random>`
@@ -777,7 +777,7 @@ the remaining texts (`stickertexts.js` via `MeshI18n.add`), picker, view, menu i
   (`env.wasm.wasmBinary`): on the computer the main process reads them (`api.assetBytes`, only `vendor/` and `models/` – the
   interface's CSP has no `connect-src`), in the browser `fetch` from its own server (with progress the first time).
 - **CSP:** `script-src 'self' 'wasm-unsafe-eval'` – on the computer in `src/renderer/index.html`, in the browser in
-  `site/server.js` (and `tools/web-harness.js`). It only allows compiling WebAssembly (without it
+  `server.js` in meshup_landing (and `tools/web-harness.js`). It only allows compiling WebAssembly (without it
   `WebAssembly.instantiate` fails because of the CSP); `eval` and `new Function` stay forbidden, lottie_light needs neither.
 
 ```bash
@@ -802,7 +802,7 @@ preload and main process, `src/web` provides the same `window.meshup` interface 
 in `src/preload.js`); protocol and cryptography are the same code as on the computer (`src/shared`).
 
 ```bash
-npm run build:web                  # → ../site/web (index.html, app.js, app.css, worklets, sw.js, manifest, icons)
+npm run build:web                  # → ../../meshup-landing/web (index.html, app.js, app.css, worklets, sw.js, manifest, icons)
 node tools/build-web.js --out <folder> --relay wss://mein-node.example/ws   # a different mesh node as the default
 node tools/web-e2e.js --dir "$PWD/build-test/web-e2e" --shots build-test/web-e2e/shots  # end to end (ports 47490, 9390)
 node tools/web-live.js             # own mesh node + page for trying out with a real phone/emulator
@@ -810,7 +810,7 @@ node tools/web-live.js             # own mesh node + page for trying out with a 
 
 **How the phone reaches the browser.** Browsers can neither listen nor do TCP. The browser therefore logs in
 to the mesh node via WebSocket (`wss://mesh-node1.3xd.eu/ws`, control connection `MSHR` 0x01 with its own
-key, see [relay/README.en.md](../relay/README.en.md#websocket-meshup-in-the-browser)) and watches the
+key, see [meshup_node/README.en.md](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.en.md#websocket-meshup-in-the-browser)) and watches the
 paired phone; the phone (from level 9) watches the browser over its connection to the node, which exists
 anyway. Once the browser is there, the phone requests a tunnel (`connect`), both open the data connection
 (`MSHR` 0x02 + token), and inside it runs the **unchanged MSHD protocol** – the phone is the Noise initiator
@@ -855,7 +855,7 @@ and use the same node (default `mesh-node1.3xd.eu:47480` = `wss://mesh-node1.3xd
   video call the screen stays on (Screen Wake Lock).
 - **Wake-up call:** a POST to the phone's push address does not work from the browser (the CSP only allows the
   mesh node, push servers rarely answer with CORS). The browser asks the node instead
-  (`{t: "wake", push}`, [relay/README.en.md](../relay/README.en.md#wake-ups-for-the-browser)); the intervals are
+  (`{t: "wake", push}`, [meshup_node/README.en.md](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.en.md#wake-ups-for-the-browser)); the intervals are
   the same as on the computer (`src/shared/wake.js`). If the node may not wake at this address (host not
   allowed), the browser confirms `{t: "pushOk", push: null}` to the phone – the phone then keeps the connection
   as without push instead of falling asleep.
@@ -867,7 +867,7 @@ and use the same node (default `mesh-node1.3xd.eu:47480` = `wss://mesh-node1.3xd
 - PWA: `manifest.webmanifest`, service worker (`sw.js`) only for the app shell – network first, the cache only without
   a network; messages and files run over the WebSocket and never end up in a cache.
 - Mesh node: default at build time (`--relay`), for testing `?relay=ws://127.0.0.1:…/ws` (ws:// only for localhost,
-  only for this visit, not remembered). The page's CSP must allow the node (see `site/web/README.en.md`).
+  only for this visit, not remembered). The page's CSP must allow the node (see `web/README.en.md` in meshup_landing).
 
 **Computer on the go (preview).** The same route also works for MeshUp on the computer: with
 `MESHUP_RELAY=mesh-node1.3xd.eu:47480` it additionally logs in to the mesh node (via TCP), the QR code carries
@@ -890,7 +890,7 @@ local network. A switch in the interface is still missing.
   interface says so on the pairing page and in the menu (“code from …”); anyone who does not want that uses the
   Electron app. The code is built readable (not minified) and states its version (`<meta name="meshup-version">`).
 - **Strict CSP, no inline scripts, nothing foreign:** everything is under `/web/`, connections only go to
-  our own mesh node; the complete CSP is in `site/web/README.en.md`. The node additionally checks the
+  our own mesh node; the complete CSP is in `web/README.en.md` in meshup_landing. The node additionally checks the
   origin of the WebSocket connections.
 - **Other people's or shared computers:** log out after use – that deletes key, pairing,
   settings, drafts and the cache in this browser, and the phone forgets the browser. On the phone,
@@ -900,7 +900,7 @@ local network. A switch in the interface is still missing.
 
 ```bash
 npm test                                   # Noise, pairing, RPC, updater, app menu and autostart on Linux (.desktop file, escaping, idempotence), call formats and waveform against the app, emergency alerts, video streaming, shared protocol code (Node and browser), web build, no “null” as text in the interface, emoji search and “:” pattern
-npm run build:web                          # build MeshUp in the browser (→ ../site/web)
+npm run build:web                          # build MeshUp in the browser (→ ../../meshup-landing/web)
 node tools/web-e2e.js --shots /tmp/shots   # MeshUp in the browser end to end: local mesh node, page with CSP, simulated phone via the node
 node tools/proxy-e2e.js [--shots <folder>]  # proxy: Node and Chromium only through a test SOCKS5 proxy, Settings → Proxy, test, off/on (ports 47627, 9485, 9486)
 node tools/web-live.js                     # own mesh node + page for trying out with a real phone (emulator: mesh node 10.0.2.2:47580)

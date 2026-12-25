@@ -13,7 +13,7 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Kennungen für das Verzeichnis der Mesh-Nodes (siehe relay/README.md): Telefonnummer im
+ * Kennungen für das Verzeichnis der Mesh-Nodes (siehe meshup_node/README.md): Telefonnummer im
  * E.164-Format und E-Mail-Adresse, normalisiert und als langsame Prüfsumme – nur die verlässt das
  * Gerät, nie die Nummer oder Adresse selbst. Hier steht nichts, was Android braucht: Die Regeln
  * sind so in Unit-Tests prüfbar und auf allen Geräten gleich.

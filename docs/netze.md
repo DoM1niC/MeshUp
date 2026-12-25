@@ -1,7 +1,7 @@
 # Verbundene Netze (über eine eigene Bridge)
 
 Optional und bewusst unauffällig: Wer eine eigene Bridge betreibt (`meshup-bridge`, eigenes Repo, Go,
-AGPL, plus das Gateway im Mesh-Node-Code, siehe [relay/README.md](../relay/README.md), „Gateway“),
+AGPL, plus das Gateway im Mesh-Node-Code, siehe [meshup_node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md), „Gateway“),
 liest und beantwortet Chats aus einem anderen Netz – zunächst WhatsApp – in MeshUp. Ohne gekoppelte
 Bridge zeigt die App davon nichts: keine Plakette, kein Filter, kein Benachrichtigungskanal.
 

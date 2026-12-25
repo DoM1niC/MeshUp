@@ -1,5 +1,5 @@
 #!/bin/bash
-# Bildschirmfotos der App für die Landingpage (site/assets/screens), auf einem laufenden Emulator mit den Demodaten aus
+# Bildschirmfotos der App für die Landingpage (meshup_landing, assets/screens), auf einem laufenden Emulator mit den Demodaten aus
 # app/src/debug/…/demo/DemoData.kt. Ergebnis: unverkleinerte PNGs android-<szene>-<theme>-<sprache>.png im Zielordner;
 # tools/screens-pack.py macht daraus die WebP-Dateien und screens.json.
 #

@@ -1,8 +1,8 @@
 # Projektaufbau
 
 Wo im Repo was liegt. Zurück zur [README](../README.md); die Teilprojekte haben eigene Beschreibungen:
-[desktop/README.md](../desktop/README.md), [relay/README.md](../relay/README.md) und
-[site/README.md](../site/README.md).
+[desktop/README.md](../desktop/README.md), [meshup_node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md) und
+[meshup_landing](https://git.3dns.eu/dom1nic/meshup_landing/src/branch/main/README.md).
 
 ```
 app/src/main/java/eu/threedns/meshup/
@@ -36,9 +36,15 @@ app/src/main/java/eu/threedns/meshup/
   util/        kleine Hilfen für Texte
 desktop/       MeshUp Desktop (Electron) – src/web: dieselbe Oberfläche im Browser, src/shared: Protokoll für beide
 docs/          Ausführliche Dokumentation (diese Dateien)
-ios/           MeshUp für iOS (Swift/SwiftUI): MeshUpCore (Protokoll, Mesh-Node, Postfach, Speicher) und die App, siehe ios/README.md
-relay/         Mesh-Node-Server (Node.js, ohne Abhängigkeiten), mit WebSocket-Zugang für den Browser
-site/          Landingpage meshup.3xd.eu (statische Seiten, Server, Bildschirmfotos)
-site/web/      MeshUp im Browser, gebaut (npm run build:web), für https://meshup.3xd.eu/web/
-tools/         Bildschirmfotos für die Landingpage: Android-Szenen am Emulator, WebP und screens.json
+vectors/       Testvektoren, die App, Gateway und iOS-Kern gemeinsam prüfen (vectors/write.sh)
+tools/         Mesh-Node für die Tests holen; Bildschirmfotos für die Landingpage: Android-Szenen am Emulator, WebP und screens.json
 ```
+
+Eigene Repos:
+
+| Repo | Inhalt |
+|---|---|
+| [meshup_node](https://git.3dns.eu/dom1nic/meshup_node) | Mesh-Node (Go) mit WebSocket-Zugang für den Browser, dazu das Gateway für verbundene Netze (`gateway/`, Node.js) |
+| [meshup_ios](https://git.3dns.eu/dom1nic/meshup_ios) | MeshUp für iOS (Swift/SwiftUI): MeshUpCore und die App |
+| [meshup_landing](https://git.3dns.eu/dom1nic/meshup_landing) | Landingpage meshup.3xd.eu samt MeshUp im Browser (`web/`, gebaut mit `npm run build:web` in `desktop/`) |
+| [meshup_bridge](https://git.3dns.eu/dom1nic/meshup_bridge) | Bridge zu WhatsApp, Signal, Matrix & Co. |

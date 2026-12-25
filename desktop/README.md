@@ -525,7 +525,7 @@ Gespeichert in `proxy.json` im Datenordner (0600), das Passwort mit dem Schlüss
 - **Fail-closed:** Ist der Proxy an, gibt es keinen Rückfall auf direkt – ist er nicht erreichbar (oder die Angabe
   unvollständig), geht nichts raus. Umschalten gilt sofort: Verbindungen zum Node und Tunnel gehen zu und bauen sich auf
   dem neuen Weg neu auf.
-- **Aufbau:** `src/main/proxy.js` ist eine wörtliche Kopie von `relay/src/proxy.js` (SOCKS5 nach RFC 1928/1929, HTTP
+- **Aufbau:** `src/main/proxy.js` ist eine wörtliche Kopie von `meshup_node/gateway/src/proxy.js` (SOCKS5 nach RFC 1928/1929, HTTP
   CONNECT, fetch über den Proxy; `test/proxy.test.js` hält beide gleich). `src/main/proxynet.js` hält Einstellung und Wege:
   Node.js im Hauptprozess direkt über `proxy.js`; Chromium kann SOCKS5 nicht mit Anmeldung, deshalb zeigen alle Sitzungen
   (auch die von electron-updater und Abrufe ohne Sitzung, `app.setProxy`) auf einen Weiterleiter auf `127.0.0.1:<zufällig>`,
@@ -774,7 +774,7 @@ die übrigen Texte (`stickertexts.js` über `MeshI18n.add`), Auswahl, Ansicht, M
   (`env.wasm.wasmBinary`): am Computer liest sie der Hauptprozess (`api.assetBytes`, nur `vendor/` und `models/` – die
   CSP der Oberfläche kennt kein `connect-src`), im Browser `fetch` vom eigenen Server (mit Fortschritt beim ersten Mal).
 - **CSP:** `script-src 'self' 'wasm-unsafe-eval'` – am Computer in `src/renderer/index.html`, im Browser in
-  `site/server.js` (und `tools/web-harness.js`). Erlaubt nur, WebAssembly zu übersetzen (ohne dies scheitert
+  `server.js` in meshup_landing (und `tools/web-harness.js`). Erlaubt nur, WebAssembly zu übersetzen (ohne dies scheitert
   `WebAssembly.instantiate` an der CSP); `eval` und `new Function` bleiben verboten, lottie_light braucht keins.
 
 ```bash
@@ -799,7 +799,7 @@ Preload und Hauptprozess stellt `src/web` dieselbe `window.meshup`-Schnittstelle
 in `src/preload.js`); Protokoll und Kryptografie sind derselbe Code wie am Computer (`src/shared`).
 
 ```bash
-npm run build:web                  # → ../site/web (index.html, app.js, app.css, Worklets, sw.js, Manifest, Symbole)
+npm run build:web                  # → ../../meshup-landing/web (index.html, app.js, app.css, Worklets, sw.js, Manifest, Symbole)
 node tools/build-web.js --out <Ordner> --relay wss://mein-node.example/ws   # anderer Mesh-Node als Standard
 node tools/web-e2e.js --dir "$PWD/build-test/web-e2e" --shots build-test/web-e2e/shots  # Ende zu Ende (Ports 47490, 9390)
 node tools/web-live.js             # eigener Mesh-Node + Seite zum Ausprobieren mit echtem Handy/Emulator
@@ -807,7 +807,7 @@ node tools/web-live.js             # eigener Mesh-Node + Seite zum Ausprobieren 
 
 **Wie das Handy den Browser erreicht.** Browser können weder lauschen noch TCP. Der Browser meldet sich darum
 per WebSocket am Mesh-Node an (`wss://mesh-node1.3xd.eu/ws`, Steuerverbindung `MSHR` 0x01 mit seinem eigenen
-Schlüssel, siehe [relay/README.md](../relay/README.md#websocket-meshup-im-browser)) und beobachtet das
+Schlüssel, siehe [meshup_node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md#websocket-meshup-im-browser)) und beobachtet das
 gekoppelte Handy; das Handy (ab Stufe 9) beobachtet den Browser über seine ohnehin bestehende Verbindung zum
 Node. Ist der Browser da, fragt das Handy einen Tunnel an (`connect`), beide öffnen die Datenverbindung
 (`MSHR` 0x02 + Token), und darin läuft das **unveränderte MSHD-Protokoll** – das Handy ist wie im lokalen Netz
@@ -852,7 +852,7 @@ und denselben Node nutzen (Standard `mesh-node1.3xd.eu:47480` = `wss://mesh-node
   Videoanrufs bleibt der Bildschirm an (Screen Wake Lock).
 - **Weckruf:** Ein POST an die Push-Adresse des Handys geht aus dem Browser nicht (CSP erlaubt nur den
   Mesh-Node, Push-Server antworten selten mit CORS). Der Browser bittet stattdessen den Node
-  (`{t: "wake", push}`, [relay/README.md](../relay/README.md#weckrufe-für-den-browser)); die Abstände sind
+  (`{t: "wake", push}`, [meshup_node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.md#weckrufe-für-den-browser)); die Abstände sind
   dieselben wie am Computer (`src/shared/wake.js`). Darf der Node an diese Adresse nicht wecken (Rechner nicht
   freigegeben), bestätigt der Browser dem Handy `{t: "pushOk", push: null}` – das Handy hält die Verbindung
   dann wie ohne Push, statt einzuschlafen.
@@ -864,7 +864,7 @@ und denselben Node nutzen (Standard `mesh-node1.3xd.eu:47480` = `wss://mesh-node
 - PWA: `manifest.webmanifest`, Service Worker (`sw.js`) nur fürs App-Gerüst – erst das Netz, der Cache nur ohne
   Netz; Nachrichten und Dateien laufen über den WebSocket und kommen nie in einen Cache.
 - Mesh-Node: Standard beim Bauen (`--relay`), zum Testen `?relay=ws://127.0.0.1:…/ws` (ws:// nur für localhost,
-  nur für diesen Aufruf, nicht gemerkt). Die CSP der Seite muss den Node erlauben (siehe `site/web/README.md`).
+  nur für diesen Aufruf, nicht gemerkt). Die CSP der Seite muss den Node erlauben (siehe `web/README.md` in meshup_landing).
 
 **Computer unterwegs (Vorschau).** Derselbe Weg geht auch für MeshUp am Computer: Mit
 `MESHUP_RELAY=mesh-node1.3xd.eu:47480` meldet er sich zusätzlich (per TCP) am Mesh-Node an, der QR-Code trägt
@@ -887,7 +887,7 @@ lokalen Netz nicht findet. Ein Schalter in der Oberfläche fehlt noch.
   Oberfläche sagt das auf der Kopplungsseite und im Menü („Code von …“); wer das nicht möchte, nimmt die
   Electron-App. Der Code ist lesbar gebaut (nicht verkleinert) und nennt seine Version (`<meta name="meshup-version">`).
 - **Strenge CSP, keine Inline-Skripte, nichts Fremdes:** Alles liegt unter `/web/`, verbunden wird nur mit
-  dem eigenen Mesh-Node; die vollständige CSP steht in `site/web/README.md`. Der Node prüft zusätzlich die
+  dem eigenen Mesh-Node; die vollständige CSP steht in `web/README.md` in meshup_landing. Der Node prüft zusätzlich die
   Herkunft (Origin) der WebSocket-Verbindungen.
 - **Fremde oder geteilte Computer:** nach der Nutzung abmelden – das löscht Schlüssel, Kopplung,
   Einstellungen, Entwürfe und den Cache in diesem Browser, und das Handy vergisst den Browser. Am Handy lässt
@@ -897,7 +897,7 @@ lokalen Netz nicht findet. Ein Schalter in der Oberfläche fehlt noch.
 
 ```bash
 npm test                                   # Noise, Kopplung, RPC, Updater, App-Menü und Autostart unter Linux (.desktop-Datei, Escaping, Idempotenz), Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming, geteilter Protokoll-Code (Node und Browser), Web-Build, kein „null“ als Text in der Oberfläche, Emoji-Suche und „:“-Muster
-npm run build:web                          # MeshUp im Browser bauen (→ ../site/web)
+npm run build:web                          # MeshUp im Browser bauen (→ ../../meshup-landing/web)
 node tools/web-e2e.js --shots /tmp/shots   # MeshUp im Browser Ende zu Ende: lokaler Mesh-Node, Seite mit CSP, simuliertes Handy über den Node
 node tools/proxy-e2e.js [--shots <Ordner>]  # Proxy: Node und Chromium nur über einen Test-SOCKS5-Proxy, Einstellungen → Proxy, testen, aus/an (Ports 47627, 9485, 9486)
 node tools/web-live.js                     # eigener Mesh-Node + Seite zum Ausprobieren mit echtem Handy (Emulator: Mesh-Node 10.0.2.2:47580)

@@ -10,7 +10,7 @@ import eu.threedns.meshup.BuildConfig
  * Variante steht – dann gibt es hier schlicht kein FCM: keine Frage, kein Schalter.
  */
 object FcmConfig {
-    /** Der Mesh-Node des Nutzers sendet die Weckrufe (relay/src/fcm.js): Adresse = <GATEWAY>/<Token>. */
+    /** Der Mesh-Node des Nutzers sendet die Weckrufe (meshup_node/internal/push/fcm.go): Adresse = <GATEWAY>/<Token>. */
     val GATEWAY: String = BuildConfig.FCM_GATEWAY
 
     /** Paket der Google-Play-Dienste – auch microG nutzt diesen Namen. */

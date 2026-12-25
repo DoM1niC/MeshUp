@@ -21,12 +21,12 @@ import java.io.File
 /**
  * Eigene Emoji der Netze im Protokoll (Bridge-Link 1.19, emoji.v1): Payload.Message.emojis, Payload.Edit.emojis und
  * Payload.Reaction.emojiImage – optional, ans Ende der Klassen. Ohne sie bleiben die Bytes genau wie vorher (dieselben Vektoren
- * wie in relay/test/vectors/kotlin.json), ältere Versionen überlesen die Felder (Codec.cbor ignoreUnknownKeys); das Bild reist wie
+ * wie in vectors/kotlin.json), ältere Versionen überlesen die Felder (Codec.cbor ignoreUnknownKeys); das Bild reist wie
  * die Medien ([eu.threedns.meshup.mesh.protocol.MediaBytesSerializer]).
  */
 class CustomEmojiPayloadTest {
     private val vectors by lazy {
-        Json.parseToJsonElement(File("../relay/test/vectors/kotlin.json").readText()).jsonObject.getValue("payloads").jsonArray.map { it.jsonObject }
+        Json.parseToJsonElement(File("../vectors/kotlin.json").readText()).jsonObject.getValue("payloads").jsonArray.map { it.jsonObject }
     }
 
     private fun vector(name: String): JsonObject = vectors.first { it.getValue("name").jsonPrimitive.content == name }

@@ -27,6 +27,3 @@ Thumbs.db
 *service-account*.json
 meshup-fcm.json
 
-## MeshUp im Browser: vorkomprimierte Fassungen (desktop/tools/build-web.js bzw. site/tools/precompress.cjs beim Deploy)
-site/web/**/*.br
-site/web/**/*.gz

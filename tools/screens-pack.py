@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 Bildschirmfotos für die Landingpage verpacken: unverkleinerte PNGs aus tools/screens-android.sh und
-desktop/tools/screens.js → WebP in site/assets/screens/ samt screens.json.
+desktop/tools/screens.js → WebP in assets/screens/ der Landingpage (Repo meshup_landing) samt screens.json.
 
-    tools/screens-pack.py <Ordner mit PNGs> [Zielordner, Standard: site/assets/screens]
+    tools/screens-pack.py <Ordner mit PNGs> [Zielordner, Standard: ../meshup-landing/assets/screens]
 
 Dateinamen (Vertrag mit der Landingpage): <gerät>-<szene>-<theme>-<sprache>.webp mit gerät ∈ {android, desktop},
 theme ∈ {dark, light}, sprache ∈ {de, en}. Android bleibt 1080 px breit, der Computer wird auf höchstens 2400 px
@@ -93,7 +93,7 @@ def main() -> int:
         print(__doc__)
         return 2
     src = Path(sys.argv[1])
-    dst = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / 'site' / 'assets' / 'screens'
+    dst = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent.parent / 'meshup-landing' / 'assets' / 'screens'
     dst.mkdir(parents=True, exist_ok=True)
     entries = []
     for png in sorted(src.glob('*.png')):

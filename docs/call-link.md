@@ -13,9 +13,9 @@ App ──Noise/TCP── Mesh-Node ── Gateway ──unix call.sock── Br
                                   CTL  hello, devices, dev, wake, media, stat, ping, bye
 ```
 
-Umgesetzt im Gateway: `relay/src/gateway/calllink.js` (Client), `relay/src/gateway/calls.js` (Weiche),
-Tests `relay/test/calllink.test.js` und `relay/test/gateway-callmedia.test.js` mit der Server-Attrappe
-`relay/test/fake-callbridge.js`. Die Bridge-Seite (Go, `pkg/calllink`; die Bausteine `pkg/meshcall` sind fertig, siehe
+Umgesetzt im Gateway: `meshup_node/gateway/src/gateway/calllink.js` (Client), `meshup_node/gateway/src/gateway/calls.js` (Weiche),
+Tests `meshup_node/gateway/test/calllink.test.js` und `meshup_node/gateway/test/gateway-callmedia.test.js` mit der Server-Attrappe
+`meshup_node/gateway/test/fake-callbridge.js`. Die Bridge-Seite (Go, `pkg/calllink`; die Bausteine `pkg/meshcall` sind fertig, siehe
 `docs/meshcall.md` der Bridge) muss genau hierzu passen.
 
 **Inhalt:** [Aushandlung](#1-aushandlung-im-bridge-link-115-callv2) · [Socket und Rahmen](#2-socket-präambel-rahmen) ·
@@ -123,10 +123,10 @@ NetCallRef { chatId: text, callId: text? , login: text?, sender: text?, name: te
   an alle Teilnehmer. Nach RESUME bzw. PRESENT folgt HOLD erneut, solange gehalten wird. In einem Netz-Anruf schickt die App
   beides nicht – dort ist es nur still. Ältere Versionen ignorieren die Typen.
 - Hello-Bit der App: **`FEATURE_NET_CALLS = 64`**.
-- Gemeinsame Testvektoren: `relay/test/vectors/call-signal-vectors.json`, eine Kopie von `pkg/meshcall/testdata/signal_vectors.json`
+- Gemeinsame Testvektoren: `meshup_node/gateway/test/vectors/call-signal-vectors.json`, eine Kopie von `pkg/meshcall/testdata/signal_vectors.json`
   der Bridge, erzeugt mit echtem kotlinx-serialization-cbor 1.11.0 (`gen-signal-vectors.sh`). Sie enthalten je Fall die
   Kodierung der App (`kotlin`), die der Bridge (`go`) und was kotlinx daraus liest. Das Gateway prüft beide Richtungen:
-  `kotlin` lesen und Byte für Byte gleich schreiben, `go` lesen (`relay/test/vectors.test.js`). Die App prüft dieselbe
+  `kotlin` lesen und Byte für Byte gleich schreiben, `go` lesen (`meshup_node/gateway/test/vectors.test.js`). Die App prüft dieselbe
   Datei (`app/src/test/resources/call_signal_vectors.json`, `NetCallSignalTest`). Seit dem Wechsel zu Video (Bridge 873edfe)
   35 Fälle, auch mit den Typen 16–18, allen Gründen von VIDEO_DECLINE und `upgrade` (mit und ohne `net`); die 25 älteren
   sind Byte für Byte gleich geblieben.
@@ -145,7 +145,7 @@ NetCallRef { chatId: text, callId: text? , login: text?, sender: text?, name: te
 3. **Chat-IDs:** Kollidiert eine Chat-ID zwischen zwei Bridges, trägt der Chat im Gateway eine eigene ID (`aliases`). Zur
    Bridge hin wird `net.chatId` mit `outChat` übersetzt, zum Gerät hin zurück (nur bekannte Aliase, ohne Nebenwirkung). **Nur
    wenn sich die ID ändert, wird neu kodiert** (kotlinx-Stil; unbekannte Felder fallen dabei weg – deshalb kennt das Schema
-   des Gateways `upgrade`, `relay/src/mesh/payload.js`). Sonst gehen die Bytes unverändert durch. Die Typen 16–18 (Wechsel zu
+   des Gateways `upgrade`, `meshup_node/gateway/src/mesh/payload.js`). Sonst gehen die Bytes unverändert durch. Die Typen 16–18 (Wechsel zu
    Video) behandelt das Gateway wie jedes andere Signal: mit `net` an die Bridge des Chats, ohne über die Zuordnung, ohne
    Bridge überlesen (keine Ersatz-Antwort).
 4. **Ton:** AUD vom Gerät geht nur an die Bridge, für die `media on` gilt, sonst wird er verworfen. Zur Bridge verwirft das
@@ -309,7 +309,7 @@ Grundlage: `entwurf_bridge-zentral.md` §3.1–§3.5 und §6.3 vom 2026-10-05 sa
 ## 10. Offene Punkte
 
 **Bridge (Go):**
-- `pkg/calllink`: Server nach §2, §3 und §6, mit Tests gegen dieselben Fälle wie `relay/test/calllink.test.js` (Rahmung,
+- `pkg/calllink`: Server nach §2, §3 und §6, mit Tests gegen dieselben Fälle wie `meshup_node/gateway/test/calllink.test.js` (Rahmung,
   Fehlerfälle, bye, Lebenszeichen, Vorrang).
 - `pkg/meshcall` ist fertig (Signal mit `net`, Gründe 4–6, Vektoren). Noch einbauen: `Manager` an den Call-Link
   anschließen (`devices`/`dev` → `SetDevices`/`SetDevice`/`RemoveDevice`, Abriss → `LinkDown`, `media` und `wake` als CTL).

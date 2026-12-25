@@ -2,7 +2,7 @@
 
 /**
  * MeshUp im Browser mit eigenem Mesh-Node zum Ausprobieren – mit einem echten Handy oder dem Emulator, ohne etwas
- * zu deployen: startet einen Mesh-Node (relay/src, TCP für das Handy, WebSocket für den Browser), baut die Seite und
+ * zu deployen: startet einen Mesh-Node (mesh-node.js, TCP für das Handy, WebSocket für den Browser), baut die Seite und
  * liefert sie mit der strengen CSP unter http://127.0.0.1:<http-port>/web/ aus.
  *
  *   node tools/web-live.js [--relay-port 47580] [--ws-port 47583] [--http-port 47590] [--host ::] [--dir <Ordner>]
@@ -23,8 +23,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { build } = require('./build-web');
 const { Page, serveSite, startWindow } = require('./web-harness');
-const { Relay } = require('../../relay/src/relay');
-const { KeyPair } = require('../../relay/src/noise');
+const { startMeshNode } = require('./mesh-node');
 
 const ROOT = path.join(__dirname, '..');
 const arg = (name, fallback) => {
@@ -40,9 +39,9 @@ async function main() {
   const httpPort = Number(arg('http-port', 47590));
   const host = arg('host', '::');
 
-  const relay = new Relay({ identity: KeyPair.generate(), name: 'web-live', log: (m) => console.log(`[Node] ${m}`) });
-  await relay.listen(relayPort, host);
-  await relay.listenWs(wsPort, '127.0.0.1', { origins: [`http://127.0.0.1:${httpPort}`, `http://localhost:${httpPort}`] });
+  const node = await startMeshNode({
+    name: 'web-live', port: relayPort, host, ws: true, wsPort, origins: [`http://127.0.0.1:${httpPort}`, `http://localhost:${httpPort}`], log: (m) => console.log(`[Node] ${m}`),
+  });
   const wsUrl = `ws://127.0.0.1:${wsPort}/ws`;
   const site = path.join(dir, 'site');
   await build({ out: site, relay: wsUrl });
@@ -79,7 +78,7 @@ async function main() {
       if (u.pathname === '/quit') {
         reply(200, { ok: true });
         win.quit();
-        relay.close();
+        node.close();
         setTimeout(() => process.exit(0), 500);
         return undefined;
       }

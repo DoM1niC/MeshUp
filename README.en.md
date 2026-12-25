@@ -9,10 +9,10 @@ other MeshUp devices – no server, no account, no phone number.
 🌐 **[meshup.3xd.eu](https://meshup.3xd.eu/en/)** – the introduction with pictures, downloads and frequently asked questions
 
 <p align="center">
-  <img src="site/assets/screens/android-chats-dark-en.webp" width="180"
+  <img src="https://git.3dns.eu/dom1nic/meshup_landing/raw/branch/main/assets/screens/android-chats-dark-en.webp" width="180"
        alt="MeshUp on Android: chat list with one-to-one and group chats, profile pictures, unread messages and pinned chats (dark theme)">
   &nbsp;
-  <img src="site/assets/screens/desktop-chat-dark-en.webp" width="624"
+  <img src="https://git.3dns.eu/dom1nic/meshup_landing/raw/branch/main/assets/screens/desktop-chat-dark-en.webp" width="624"
        alt="MeshUp on the computer: chat list and a conversation with a photo, a voice message and a reply (dark theme)">
 </p>
 
@@ -53,7 +53,7 @@ other MeshUp devices – no server, no account, no phone number.
   phone connects through a tunnel via the mesh node, end-to-end encrypted
   ([details](desktop/README.en.md#meshup-in-the-browser)).
 - **Mesh node:** reaches contacts over the internet when Wi-Fi and Bluetooth are not enough; anyone
-  can run a node of their own ([relay/README.en.md](relay/README.en.md)).
+  can run a node of their own ([meshup_node/README.en.md](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.en.md)).
 - **Push instead of an always-on service:** In the background MeshUp sleeps and is woken by
   UnifiedPush (e.g. ntfy), or by Firebase Cloud Messaging if you prefer; without push, a foreground
   service keeps the connection ([Push and background](docs/push-und-hintergrund.md)).
@@ -65,9 +65,10 @@ in German).
 
 📦 **Latest nightly:** [meshup-nightly.apk](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk)
 💻 **On the computer (nightly):** [Linux – AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage) · [Linux – AppImage (ARM)](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-arm64.AppImage) · [Windows – installer](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe) · [macOS – Apple Silicon](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-arm64.dmg) · [macOS – Intel](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-x64.dmg), they update themselves ([more](desktop/README.en.md#download-nightly))
+📱 **iPhone and iPad (beta):** [through TestFlight](https://testflight.apple.com/join/sGbMkua9) · [source code](https://git.3dns.eu/dom1nic/meshup_ios)
 🗂 **All releases:** [git.3dns.eu/dom1nic/meshup/releases](https://git.3dns.eu/dom1nic/meshup/releases)
 
-Nightlies are built after every push to `main` (Android, iPhone and computer separately, see [docs/bauen.md](docs/bauen.md#nightly-gitea-actions)), are signed with the release keystore and replace an existing
+Nightlies are built after every push to `main` (Android and computer separately, see [docs/bauen.md](docs/bauen.md#nightly-gitea-actions)), are signed with the release keystore and replace an existing
 installation in place. Every build gets its build time as its version code (minutes since
 January 1, 2024) and is named `nightly-YYYYMMDD-HHMM` – so each nightly is a new, higher version
 that the app (and app stores) recognize as an update. Installations of `0.1.0` (from before the
@@ -86,7 +87,7 @@ Requirements: JDK 21, Android SDK with platform 37.
 Variants, signing, versions and nightly, tests with two instances and the screenshots are covered
 in [docs/bauen.md](docs/bauen.md). To start the desktop client, see
 [desktop/README.en.md](desktop/README.en.md#getting-started); for the mesh node, see
-[relay/README.en.md](relay/README.en.md#operation).
+[meshup_node/README.en.md](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.en.md#operation).
 
 ## Documentation
 
@@ -110,9 +111,9 @@ The READMEs are available in English; the documents under `docs/` are in German.
 - [Project layout](docs/projektaufbau.md) – what lives where in the repo
 - [MeshUp on the computer](desktop/README.en.md) – the desktop client: download, running, updates, calls,
   protocol and the connection to the phone
-- [Mesh node](relay/README.en.md) – the server for tunnels, directory, mailbox and FCM wake-ups: operation
+- [Mesh node](https://git.3dns.eu/dom1nic/meshup_node/src/branch/main/README.en.md) – the server for tunnels, directory, mailbox and FCM wake-ups: operation
   and protocol
-- [Landing page](site/README.en.md) – meshup.3xd.eu: structure, screenshots, server and deployment
+- [Landing page](https://git.3dns.eu/dom1nic/meshup_landing/src/branch/main/README.en.md) – meshup.3xd.eu: structure, screenshots, server and deployment
 
 ## License
 

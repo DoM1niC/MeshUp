@@ -1184,7 +1184,7 @@ sealed class Payload {
     ) : Payload()
 
     // Netze über eine Bridge (Plan „MeshUp-Bridges“ §5.4) – WhatsApp und später Signal, Telegram, Discord. Die Bridge ist
-    // ein eigener Kontakt B des Kontos (meshup-bridge + Gateway im Mesh-Node-Code, siehe relay/README.md, „Gateway“), kein
+    // ein eigener Kontakt B des Kontos (meshup-bridge + Gateway im Mesh-Node-Code, siehe meshup_node/README.md, „Gateway“), kein
     // Gerät: Sie bekommt die Geräteliste wie jeder Kontakt und versiegelt je Gerät. Feldnamen wie im Bridge-Link der Bridge
     // (docs/bridge-link.md), IDs unverändert von dort (Chat „!…:bridge.meshup.invalid“, Ereignis „$…“, Ghost „@netz_…“);
     // die Ereignis-IDs sind zugleich die Nachrichten-IDs. Frei geformte Maps der Bridge (Fähigkeiten, Befehlsdaten) stehen

@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
  *   am broadcast $T --es cmd relay --ez on false           keine fremden Umschläge mitnehmen (Reihenfolge erzwingen)
  *   am broadcast $T --es cmd net --ez lan false --ez bluetooth false --es nodes 10.0.2.2:47596
  *                                                          Test-Netz: WLAN-Suche/Bluetooth aus, nur diese Mesh-Nodes
- *                                                          (z. B. ein lokaler relay/ statt mesh-node1.3xd.eu; "" = keine)
+ *                                                          (z. B. ein lokaler Node statt mesh-node1.3xd.eu; "" = keine)
  *   am broadcast $T --es cmd mute --es chat <id> [--ez on false]   Chat stumm schalten (Erwähnungen melden sich trotzdem)
  *   am broadcast $T --es cmd dump --es chat <id>           Mitglieder und Nachrichten (mit Häkchen-Status und Erwähnungen) ins Log
  *

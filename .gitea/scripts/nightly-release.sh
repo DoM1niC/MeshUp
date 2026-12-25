@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Release „nightly“ auf Gitea: anlegen, falls es fehlt, die eigenen Dateien ersetzen und den eigenen Abschnitt im
-# Release-Text aktualisieren. Android-, Desktop-, Mac- und iOS-Workflow (android.yml, desktop.yml, desktop-mac.yml, ios.yml) laufen
+# Release-Text aktualisieren. Android-, Desktop- und Mac-Workflow (android.yml, desktop.yml, desktop-mac.yml) laufen
 # getrennt und nutzen alle dieses Skript – keiner löscht das Release oder die Dateien der anderen. Läuft unter Linux und
 # macOS (Mac-Runner): nur Werkzeuge, die es auf beiden gibt.
 #
 #   nightly-release.sh <abschnitt> <textdatei> <datei>…
-#     abschnitt  android | desktop | macos | ios
+#     abschnitt  android | desktop | macos (iPhone: eigenes Release in meshup_ios)
 #     textdatei  Markdown für den eigenen Abschnitt im Release-Text
 #     datei…     in dieser Reihenfolge hochladen (Update-Infos zuletzt: Clients sehen eine neue Version erst,
 #                wenn die Datei dazu schon liegt); gleichnamige Dateien eines früheren Laufs werden ersetzt
@@ -65,7 +65,7 @@ for f in "$@"; do
   echo "$name hochgeladen ($(wc -c <"$f" | tr -d ' ') Bytes)."
 done
 
-# 3) Release-Text: Kopf, dann die Abschnitte android, desktop, macos und ios in fester Reihenfolge; nur der eigene wird ersetzt.
+# 3) Release-Text: Kopf, dann die Abschnitte android, desktop und macos in fester Reihenfolge; nur der eigene wird ersetzt.
 #    Frisch lesen – der andere Workflow hat seinen Abschnitt vielleicht gerade geschrieben.
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -77,14 +77,15 @@ import sys
 section, text_file, old_file = sys.argv[1:4]
 old = open(old_file, encoding='utf-8').read()
 parts = {}
-for name in ('android', 'desktop', 'macos', 'ios'):
+for name in ('android', 'desktop', 'macos'):
     m = re.search(r'<!-- %s -->\n(.*?)\n<!-- /%s -->' % (name, name), old, re.S)
     if m:
         parts[name] = m.group(1).strip()
 parts[section] = open(text_file, encoding='utf-8').read().strip()
-out = ['Automatische Nightly-Builds. Android-App, Computer (Linux, Windows), Mac und iPhone werden getrennt gebaut '
-       '(eigene Workflows), jeder Abschnitt nennt seinen Commit.']
-for name in ('android', 'desktop', 'macos', 'ios'):
+out = ['Automatische Nightly-Builds. Android-App, Computer (Linux, Windows) und Mac werden getrennt gebaut '
+       '(eigene Workflows), jeder Abschnitt nennt seinen Commit. iPhone: '
+       '[meshup_ios](https://git.3dns.eu/dom1nic/meshup_ios/releases/tag/nightly).']
+for name in ('android', 'desktop', 'macos'):
     if name in parts:
         out.append('<!-- %s -->\n%s\n<!-- /%s -->' % (name, parts[name], name))
 print('\n\n'.join(out))
