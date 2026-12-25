@@ -2033,18 +2033,21 @@ class Networks(
         sendNet(bridge, chat, txn, Payload.Reaction(m.id, value, at = now))
     }
 
-    /** Eigene Nachricht bearbeiten – im Zeitfenster laut Fähigkeiten des Chats; [mentions] mit den IDs der App. */
+    /** Eigene Nachricht oder Bildunterschrift bearbeiten ([NetEdit]) – im Zeitfenster laut Fähigkeiten des Chats; [mentions] mit den IDs der App. */
     suspend fun edit(conv: ConversationEntity, m: MessageEntity, text: String, mentions: List<Mention> = emptyList()): Boolean {
-        val caps = NetCaps.parse(conv.capabilities, conv.network)
-        if (!m.outgoing || m.deleted || m.kind != MessageKind.TEXT || !caps.canEdit(m.sentAt)) return false
+        if (!NetEdit.can(m, NetCaps.parse(conv.capabilities, conv.network), captionEdit(conv))) return false
         val bridge = conv.bridgeKey ?: return false
         val chat = conv.remoteChatId ?: return false
         val editedAt = eu.threedns.meshup.devices.LogicalClock.next(System.currentTimeMillis(), m.editedAt.takeIf { it > 0 })
         val txn = UUID.randomUUID().toString()
         pending[txn] = PendingOp(OP_EDIT, conv.id, m.id, m.text, m.mentions, m.emojis)
         repo.applyEdit(m, text, editedAt, mentions)
-        return sendNet(bridge, chat, txn, Payload.Edit(m.id, text, editedAt, toNet(conv, mentions)))
+        return sendNet(bridge, chat, txn, Payload.Edit(m.id, text, editedAt, toNet(conv, mentions), caption = m.kind != MessageKind.TEXT))
     }
+
+    /** Ändert die Bridge dieses Chats auch Bildunterschriften ([NetCaps.captionEdit])? */
+    suspend fun captionEdit(conv: ConversationEntity): Boolean =
+        conv.bridgeKey?.let { net.bridge(it) }?.let { NetCaps.captionEdit(networkCaps(it, conv.network)) } == true
 
     /** Eigene Nachrichten für alle löschen – im Zeitfenster laut Fähigkeiten des Chats. */
     suspend fun delete(conv: ConversationEntity, list: List<MessageEntity>) {

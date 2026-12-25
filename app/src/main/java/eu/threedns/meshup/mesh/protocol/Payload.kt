@@ -429,6 +429,9 @@ sealed class Payload {
      * Foto, Video bzw. die Datei der Nachricht – so reicht WhatsApp die HD-Fassung nach, so wird ein Platzhalter zur später
      * entschlüsselten Nachricht. [hideEdited]: nicht „bearbeitet“ zeigen (das Netz reicht nur etwas nach). Ältere Versionen
      * überlesen die Felder.
+     *
+     * [caption] (nur ans Gateway, Netz-Chats; Bridge-Link 1.32): Der neue Text ist die Bildunterschrift eines Mediums. Kennt die
+     * Bridge das Medium nicht mehr, lehnt sie damit ab, statt es durch den Text zu ersetzen.
      */
     @Serializable
     @SerialName("edit")
@@ -443,6 +446,7 @@ sealed class Payload {
         val imageHeight: Int = 0,
         val file: FileOffer? = null,
         val hideEdited: Boolean = false,
+        val caption: Boolean = false,
     ) : Payload() {
         /** Bringt die Bearbeitung ein neues Medium mit? */
         val hasMedia: Boolean get() = image != null || file != null

@@ -140,7 +140,6 @@ import eu.threedns.meshup.call.CallManager
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
-import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.keepScreenOnWhile
@@ -554,9 +553,11 @@ fun ChatScreen(
     fun canReactTo(m: eu.threedns.meshup.data.db.MessageEntity): Boolean =
         !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL && !(isGroup && conversation?.active == false) &&
             !isBroadcast && (!isNetwork || netCaps.reaction)
-    // Bearbeiten (Stift in der Auswahl-Leiste, nach links wischen): eigene Textnachricht; im Netz-Chat, solange das Netz es zulässt.
+    // Bearbeiten (Stift in der Auswahl-Leiste, nach links wischen): eigene Textnachricht oder Bildunterschrift; im Netz-Chat,
+    // solange das Netz es zulässt.
+    val netCaptionEdit by vm.netCaptionEdit.collectAsStateWithLifecycle()
     fun editable(m: eu.threedns.meshup.data.db.MessageEntity): Boolean = if (isNetwork) {
-        m.outgoing && !m.deleted && m.kind == MessageKind.TEXT && m.status != MessageStatus.PENDING && netCaps.canEdit(m.sentAt)
+        eu.threedns.meshup.networks.NetEdit.can(m, netCaps, netCaptionEdit)
     } else {
         eu.threedns.meshup.data.ChatRepository.canEdit(m)
     }

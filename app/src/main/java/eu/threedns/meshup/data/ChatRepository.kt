@@ -2963,6 +2963,7 @@ class ChatRepository(
                 eu.threedns.meshup.networks.NetCaps.EditBlock.TOO_LATE -> return EditResult.TOO_LATE
                 null -> Unit
             }
+            if (m.kind != MessageKind.TEXT && System.currentTimeMillis() - m.sentAt > eu.threedns.meshup.networks.NetEdit.CAPTION_MAX_AGE_MS) return EditResult.TOO_LATE
             return if (networks?.edit(conv, m, text, mentions) == true) EditResult.OK else EditResult.FAILED
         }
         if (!canEdit(m)) return EditResult.TOO_LATE
@@ -4633,9 +4634,20 @@ class ChatRepository(
         /** Wie bei WhatsApp: eigene Texte und Bildunterschriften, bis 15 Minuten nach dem Senden. */
         const val EDIT_WINDOW_MS = 15 * 60_000L
 
+        /**
+         * Trägt die Nachricht einen Text, den man ändern kann? Eine Textnachricht, ein Foto oder ein Video bzw. eine Datei mit
+         * Bildunterschrift – keine Sticker und Videonotizen.
+         */
+        fun hasEditableText(m: MessageEntity) = when (m.kind) {
+            MessageKind.TEXT -> true
+            MessageKind.IMAGE -> m.sticker == null
+            MessageKind.FILE -> m.sticker == null && !m.videoNote && !m.text.isNullOrBlank()
+            else -> false
+        }
+
+        /** Eigene Nachricht in einem MeshUp-Chat noch bearbeiten? In Netz-Chats entscheidet networks.NetEdit. */
         fun canEdit(m: MessageEntity, now: Long = System.currentTimeMillis()) =
-            m.outgoing && !m.deleted && !isViewOnce(m) && !isUnsent(m) && (m.kind == MessageKind.TEXT || m.kind == MessageKind.IMAGE && m.sticker == null) &&
-                now - m.timestamp in 0..EDIT_WINDOW_MS
+            m.outgoing && !m.deleted && !isViewOnce(m) && !isUnsent(m) && hasEditableText(m) && now - m.timestamp in 0..EDIT_WINDOW_MS
 
         fun fallbackName(key: String) = "~" + key.take(8)
 

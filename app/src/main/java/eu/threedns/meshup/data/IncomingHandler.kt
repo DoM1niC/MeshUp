@@ -2363,7 +2363,8 @@ class IncomingHandler(
             return
         }
         if (m.senderKey != senderKey || m.outgoing || m.deleted) return
-        if (m.kind != MessageKind.TEXT && m.kind != MessageKind.IMAGE) return
+        // Text oder Bildunterschrift (Foto, Video, Datei); Versionen vor 2026-12-25 übernehmen sie bei Videos und Dateien nicht.
+        if (!ChatRepository.hasEditableText(m)) return
         // Beide Zeitpunkte stammen aus der Uhr des Absenders – das Zeitfenster lässt sich also prüfen.
         if (e.editedAt - m.sentAt > ChatRepository.EDIT_WINDOW_MS + 60_000 || e.editedAt <= m.editedAt) return
         val text = e.text.take(ChatRepository.MAX_TEXT).takeIf { it.isNotBlank() } ?: return

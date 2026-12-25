@@ -74,7 +74,9 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
 - **Senden:** Text, Antworten, Reaktionen, Bearbeiten und Löschen gehen als `NetSend` an die Bridge
   (`inner` = der gewohnte Payload). Zeitfenster für Bearbeiten und Löschen kommen aus den Fähigkeiten
   des Chats (`NetChat.caps`, bei WhatsApp 15 Minuten bzw. 48 Stunden; fehlen sie im Raumzustand, fragt die
-  Bridge den Netz-Client); ohne Angabe gilt, was MeshUp selbst kann. Fotos, Videos, Dateien und
+  Bridge den Netz-Client); ohne Angabe gilt, was MeshUp selbst kann. Der Text unter einem Bild, Video oder einer Datei lässt sich ebenso ändern
+  (Bridge-Link 1.32, `caps.captionEdit`; der Edit trägt dann `caption`), höchstens 48 Stunden lang: Die Bridge muss das Medium
+  noch vorhalten, sonst lehnt sie mit `too_old` ab. Fotos, Videos, Dateien und
   Sprachnachrichten siehe [Medien](#medien); Standort, Kontakte, Termine und Umfragen siehe
   [Standort, Karten, Umfragen](#standort-karten-umfragen).
 - **Haken:** ✓ = `NetAck` der Bridge, ✓✓ = `deliveredTo` (beim Gegenüber angekommen), blau =

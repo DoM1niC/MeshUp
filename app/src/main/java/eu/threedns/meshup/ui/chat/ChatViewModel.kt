@@ -567,6 +567,12 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         bridges.firstOrNull { it.key == chat.bridgeKey }?.let { c.networks.cardsAllowed(it, chat) } == true
     }.state(false)
 
+    /** Netz-Chat: Die Bridge ändert auch Bildunterschriften (Bridge-Link 1.32, networks.NetEdit). */
+    val netCaptionEdit: StateFlow<Boolean> = combine(conversation, c.db.net().observeBridges()) { conv, bridges ->
+        val chat = conv?.takeIf { it.type == ConversationType.NETWORK } ?: return@combine false
+        bridges.firstOrNull { it.key == chat.bridgeKey }?.let { eu.threedns.meshup.networks.NetCaps.captionEdit(c.networks.networkCaps(it, chat.network)) } == true
+    }.state(false)
+
     /**
      * Was sich in diesem Netz-Chat als „Einmal ansehen“ senden lässt (Bridge-Link 1.24, viewoncesend.v1 und caps.viewOnceSend
      * des Netzes, networks.NetViewOnce.sendKinds); leer = nichts – auch in MeshUp-Chats, dort geht ohnehin alles.

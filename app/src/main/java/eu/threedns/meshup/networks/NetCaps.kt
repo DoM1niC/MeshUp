@@ -252,6 +252,12 @@ data class NetCaps(
          */
         fun pollResults(networkCaps: String?): Boolean = flag(networkCaps, "pollResults") ?: false
 
+        /**
+         * Ändert die Bridge auch Bildunterschriften (NetNetwork.caps „captionEdit“, Bridge-Link 1.32 – WhatsApp, Signal, Telegram,
+         * Discord, Matrix)? Ohne Angabe (ältere Bridge) nur Texte, siehe [NetEdit].
+         */
+        fun captionEdit(networkCaps: String?): Boolean = flag(networkCaps, "captionEdit") ?: false
+
         /** Tauscht das Netz den Online-Status aus (NetNetwork.caps „presence“)? Ohne Angabe gilt presence.v1 der Bridge. */
         fun presence(networkCaps: String?): Boolean = flag(networkCaps, "presence") ?: true
 

@@ -559,7 +559,7 @@ class OwnSync(
     /** Eigene Nachricht anderswo bearbeitet: neuere Fassung übernehmen (logische Uhr: editedAt). */
     private suspend fun mirrorEdit(e: Payload.Edit) {
         val m = ownMessage(e.id) ?: return
-        if (m.kind != MessageKind.TEXT && m.kind != MessageKind.IMAGE) return
+        if (!ChatRepository.hasEditableText(m)) return
         if (!LogicalClock.wins(e.editedAt, m.editedAt.takeIf { it > 0 })) return
         val text = e.text.take(ChatRepository.MAX_TEXT).takeIf { it.isNotBlank() } ?: return
         repo.applyEdit(m, text, e.editedAt, e.mentions)

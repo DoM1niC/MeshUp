@@ -1849,6 +1849,7 @@ internal class DesktopApi(
         }
         // Netz-Chat: Bearbeiten und Löschen für alle nur, soweit und solange das Netz es zulässt (wie in der App).
         val netCaps = conv?.takeIf { it.type == ConversationType.NETWORK }?.let { eu.threedns.meshup.networks.NetCaps.parse(it.capabilities, it.network) }
+        val netCaptions = netCaps != null && conv != null && repo.networks?.captionEdit(conv) == true
         // Bild am Absender in Gruppen und Netz-Gruppen (MeshUp-Kontakt bzw. Kontakt im Netz). Fehlt eins, holt das Handy es;
         // die Liste kommt dann neu (der Verlauf beobachtet ext_contacts mit).
         val senderAvatars = if (group) senderAvatarsOf(rows) else emptyMap()
@@ -1911,7 +1912,7 @@ internal class DesktopApi(
                 }
                 val json = messageJson(
                     session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone,
-                    peerBlocked, cards[m.id], cardTexts[m.id], m.id in heard, if (m.outgoing) null else senderAvatars[m.senderKey], netCaps,
+                    peerBlocked, cards[m.id], cardTexts[m.id], m.id in heard, if (m.outgoing) null else senderAvatars[m.senderKey], netCaps, netCaptions,
                     conv?.let { c -> DesktopMentions.json(m.text, m.mentions, mentionPeople, m.outgoing) { id -> isMe(c, id) } },
                 )
                 // Stufe 36: `thread`, `replyFallback` und `threadInfo` (ältere Computer überlesen sie und zeigen das Zitat).
@@ -1969,6 +1970,8 @@ internal class DesktopApi(
         senderAvatar: String? = null,
         /** Netz-Chat: Fähigkeiten des Netzes (Bearbeiten, Löschen mit Frist); null = MeshUp-Chat. */
         netCaps: eu.threedns.meshup.networks.NetCaps? = null,
+        /** Netz-Chat: Die Bridge ändert auch Bildunterschriften (networks.NetEdit). */
+        netCaptions: Boolean = false,
         /** Erwähnungen im Text (Stufe 21, [DesktopMentions.json]); null = keine. */
         mentions: JsonArray? = null,
     ): JsonObject {
@@ -2112,7 +2115,7 @@ internal class DesktopApi(
             "pinned" to pins.pinned,
             "canPin" to pins.canPin,
             "canEdit" to if (netCaps != null) {
-                m.outgoing && !m.deleted && m.kind == MessageKind.TEXT && m.status != MessageStatus.PENDING && netCaps.canEdit(m.sentAt, now)
+                eu.threedns.meshup.networks.NetEdit.can(m, netCaps, netCaptions, now)
             } else {
                 ChatRepository.canEdit(m, now)
             },
