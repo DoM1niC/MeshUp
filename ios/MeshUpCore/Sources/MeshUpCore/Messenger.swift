@@ -254,11 +254,17 @@ public actor Messenger: MeshEngineDelegate {
     /// Eigene Push-Adresse aus dem APNs-Geräte-Token: https://<APNs-Name des eigenen Nodes>/apns/<Token>. Ohne Node mit APNs
     /// keine. Neue Adresse: ins Postfach (der Node weckt) und ins Profil (Kontakte wecken selbst) – neue Profilversion.
     public func setPushToken(_ token: Data?) async {
-        let nodes = await relay.connectedNodes
-        let host = nodes.values.lazy.compactMap(\.apnsHosts.first).first
-        let endpoint = token.flatMap { t in host.map { "https://\($0)/apns/\(t.hex)" } }
         store.setSetting("apns.token", token?.hex)
-        guard endpoint != store.setting("push.endpoint") else { return }
+        await updatePushEndpoint(await relay.connectedNodes)
+    }
+
+    /// Adresse an Token und verbundene Nodes anpassen (Transport/PushAddress.swift) – nach einem neuen Token und wenn ein Node kommt.
+    private func updatePushEndpoint(_ nodes: [String: NodeInfo]) async {
+        let own = Set(configuration.nodes.compactMap(NodeAddress.normalizeOwn))
+        let endpoint = PushAddress.next(current: pushEndpoint, token: store.setting("apns.token"),
+                                        offered: nodes.sorted { $0.key < $1.key }.flatMap { $0.value.apnsHosts },
+                                        allConnected: nodes.count >= own.count)
+        guard endpoint != pushEndpoint else { return }
         store.setSetting("push.endpoint", endpoint)
         store.setSetting("profile.version", String(max(Store.now(), profileVersion + 1)))
         await mailbox.setPush(endpoint)
@@ -1240,9 +1246,7 @@ public actor Messenger: MeshEngineDelegate {
 
     private func nodesChanged(_ nodes: [String: NodeInfo]) async {
         // Eine Push-Adresse gibt es erst mit einem Node, der APNs anbietet – nachholen, sobald er verbunden ist.
-        if let token = store.setting("apns.token").flatMap({ Data(hex: $0) }), pushEndpoint == nil, nodes.values.contains(where: { !$0.apnsHosts.isEmpty }) {
-            await setPushToken(token)
-        }
+        await updatePushEndpoint(nodes)
         await mailbox.setPush(pushEndpoint)
         await mailbox.nodesChanged(nodes)
         await refreshWanted()

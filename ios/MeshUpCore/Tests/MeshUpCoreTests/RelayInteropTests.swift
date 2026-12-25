@@ -261,6 +261,47 @@ extension RelayInteropTests {
             return (r["requests"] as? [[String: Any]])?.contains { $0["path"] as? String == "/3/device/\(token.hex)" && $0["topic"] as? String == "eu.threedns.meshup.ios" } == true
         }
     }
+
+    /// Neustart: iOS liefert das Token, bevor der Node verbunden ist. Adresse und Profilversion bleiben – sonst ginge bei jedem
+    /// Start zweimal ein neues Profil an alle Kontakte.
+    func testPushAddressSurvivesRestart() async throws {
+        let peer = try JSPeer.start(environment: ["MESHUP_FAKE_APNS": "1"])
+        defer { peer.stop() }
+        let ready = try await peer.waitFor("Node bereit") { $0.event == "ready" }
+        let node = "127.0.0.1:\(ready.int("port"))"
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("push-restart-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let config = MessengerConfiguration(databasePath: dir.appendingPathComponent("meshup.sqlite").path, nodes: [node], allowLocalNodes: true)
+        let keys = KeyPair.generate()
+        let secret = Crypto.randomBytes(32)
+        let token = Data(repeating: 0xab, count: 32)
+        let expected = "https://push.test/apns/\(token.hex)"
+
+        let first = try Messenger(identity: keys, mailboxSecret: secret, configuration: config)
+        await first.setProfileName("iPhone")
+        await first.setPushToken(token)
+        let early = await first.pushEndpoint
+        XCTAssertNil(early, "ohne Node noch keine Adresse")
+        await first.start()
+        try await eventually("Push-Adresse mit dem Node") { await first.pushEndpoint == expected }
+        let version = await first.profileVersion
+        await first.stop()
+
+        let second = try Messenger(identity: keys, mailboxSecret: secret, configuration: config)
+        await second.setPushToken(token)
+        let kept = await second.pushEndpoint
+        XCTAssertEqual(kept, expected, "die bekannte Adresse bleibt, bis der Node da ist")
+        await second.start()
+        // Auf die Verbindung warten (ownMailboxes käme schon aus der Datenbank), dann kurz, bis der Kern sie verarbeitet hat.
+        try await eventually("Node verbunden") { await second.connectionStatus().nodes == [node] }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let after = await second.pushEndpoint
+        XCTAssertEqual(after, expected)
+        let versionAfter = await second.profileVersion
+        XCTAssertEqual(versionAfter, version, "kein neues Profil an die Kontakte")
+        await second.stop()
+    }
 }
 
 actor EventLog {
