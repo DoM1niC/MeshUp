@@ -8,7 +8,8 @@ zur [README](../README.md); wie das Protokoll funktioniert, steht unter [So funk
 in [relay/README.md](../relay/README.md).
 
 **Inhalt:** [Stand](#stand) · [Grenzen von iOS](#grenzen-von-ios) ·
-[Zusammenspiel mit Android](#zusammenspiel-mit-android) · [Aufbau](#aufbau) · [Bauen und starten](#bauen-und-starten) ·
+[Zusammenspiel mit Android](#zusammenspiel-mit-android) · [Aufbau](#aufbau) · [Installieren](#installieren) ·
+[Bauen und starten](#bauen-und-starten) ·
 [Ausprobieren ohne zweites Gerät](#ausprobieren-ohne-zweites-gerät) · [Tests](#tests) · [Annahmen](#annahmen)
 
 ## Stand
@@ -317,6 +318,45 @@ ios/
 Keine Fremdabhängigkeiten: CryptoKit (X25519, ChaCha20-Poly1305, SHA-2, HMAC, Ed25519-Prüfung), Network.framework und SQLite
 bringt das System mit. Nur das Signieren mit XEdDSA rechnet der Kern selbst (CryptoKit kann nicht mit einem gegebenen
 Skalar signieren) – nach TweetNaCl, gemeinfrei, gegen die Vektoren der App geprüft. Im MVP wird damit noch nichts signiert.
+
+## Installieren
+
+Jeder Push auf `main`, der `ios/` betrifft, baut die App neu ([Workflow](../.gitea/workflows/ios.yml), `ziel=alles`): signiertes und
+unsigniertes `.ipa` ans Release [`nightly`](https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly), danach TestFlight. Dort
+bekommen die Tester aller Gruppen der App „MeshUp“ den Build.
+
+### Per Link in Safari (Ad Hoc)
+
+Auf dem iPhone **in Safari** (nicht in Chrome oder einer anderen App) diese Adresse in die Adressleiste einfügen und öffnen:
+
+```
+itms-services://?action=download-manifest&url=https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/MeshUp-iOS-manifest.plist
+```
+
+iOS fragt, ob „git.3dns.eu“ die App „MeshUp“ installieren darf → **Installieren**; sie lädt dann im Hintergrund auf den
+Home-Bildschirm. Der Link bleibt gleich und liefert immer die neueste Nightly. Gitea macht daraus keinen anklickbaren Link, daher
+kopieren und einfügen (er steht auch im Text des Releases).
+
+Das geht nur auf iPhones, die beim Bauen schon im Team registriert waren – das Ad-Hoc-Profil zählt die Geräte einzeln auf (dieselben
+wie bei 3DNS Meet). Ein neues iPhone:
+
+1. **Registrieren:** im Apple-Developer-Portal unter Certificates, Identifiers & Profiles › Devices › „+“ mit seiner UDID (der Finder
+   am Mac zeigt sie beim Klick auf die graue Zeile unter dem Gerätenamen). Oder per USB an den Mac mit dem Runner, „Diesem Computer
+   vertrauen“, Entwicklermodus einschalten und einen Lauf mit `ziel=iphone` starten – Xcode trägt es selbst ein.
+2. **Neu bauen:** Lauf mit `ziel=ipa` starten. Ein älteres `.ipa` lässt sich auf dem neuen Gerät nicht installieren.
+
+Wenn es nicht klappt:
+
+- **„MeshUp“ kann nicht installiert werden** bzw. **„Integrität kann nicht überprüft werden“:** Das iPhone fehlt im Profil dieses
+  Builds – die zwei Schritte oben.
+- **Nichts passiert:** Die Adresse muss in Safari geöffnet werden; aus Notizen oder Chats heraus öffnet iOS sie nicht immer.
+- **Bleibt bei „Warten …“ stehen:** WLAN prüfen und die Adresse erneut öffnen; das `.ipa` hat rund 40 MB.
+
+### Unsigniert
+
+`MeshUp-iOS-unsigned.ipa` aus demselben Release mit [Sideloadly](https://sideloadly.io) oder [AltStore](https://altstore.io) und der
+eigenen Apple-ID signieren. Mit einer kostenlosen Apple-ID läuft die App 7 Tage; Push, Anrufe per VoIP-Push und die App-Gruppe (Teilen
+aus anderen Apps, Widgets) fehlen, weil diese Berechtigungen dem Team der App gehören.
 
 ## Bauen und starten
 

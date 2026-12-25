@@ -64,6 +64,7 @@ Alle Funktionen im Einzelnen: [docs/funktionen.md](docs/funktionen.md).
 
 📦 **Aktuelle Nightly:** [meshup-nightly.apk](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk)
 💻 **Am Computer (Nightly):** [Linux – AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage) · [Linux – AppImage (ARM)](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-arm64.AppImage) · [Windows – Installer](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe) · [macOS – Apple Silicon](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-arm64.dmg) · [macOS – Intel](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-x64.dmg), aktualisieren sich selbst ([mehr](desktop/README.md#download-nightly))
+📱 **iPhone (Nightly):** [per Link in Safari installieren](ios/README.md#installieren) – für im Team registrierte Geräte
 🗂 **Alle Releases:** [git.3dns.eu/dom1nic/meshup/releases](https://git.3dns.eu/dom1nic/meshup/releases)
 
 Nightlies entstehen nach jedem Push auf `main` (Android, iPhone und Computer getrennt, siehe [docs/bauen.md](docs/bauen.md#nightly-gitea-actions)), sind mit dem Release-Keystore signiert und ersetzen eine bestehende
