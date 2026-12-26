@@ -61,15 +61,19 @@ object MailboxKeys {
  * Regeln des Postfachs ohne Android (getestet): wann ein Umschlag abgelegt wird, wohin, was die Antwort des Nodes bedeutet und
  * wie die Postfächer der Gegenüber gespeichert werden.
  *
- * Abgelegt wird erst, wenn der Empfänger eine Weile nicht erreichbar war – nicht bei jedem kurzen Aussetzer: Inhalte nach
- * [CONTENT_DELAY_MS] (ein geweckter Empfänger meldet sich meist binnen Sekunden; die App wartet nach einem Weckruf ohnehin
- * 90 s, push.WakeWait.STAY_MS), Bestätigungen und „zuletzt online“-Hinweise nach [RECEIPT_DELAY_MS]. Bevor die App einschläft,
+ * Inhalte an ein nicht verbundenes Gerät gehen fast sofort ins Postfach ([CONTENT_DELAY_MS]): Ist es am Node, steht der Tunnel
+ * meist vorher; sonst zeigt die Nachricht gleich ✓ statt der Uhr und liegt schon bereit, wenn der geweckte Empfänger abholt.
+ * Vorher warteten sie eine Minute auf eine direkte Verbindung – so lange stand die Uhr an jeder Nachricht an ein schlafendes
+ * Handy. Bestätigungen und „zuletzt online“-Hinweise (ohne Uhr) weiter erst nach [RECEIPT_DELAY_MS]. Bevor die App einschläft,
  * alles, was noch wartet – sonst käme es nicht an, wenn der Absender offline geht, bevor der Empfänger aufwacht. Nie an ein gerade
  * verbundenes Gerät. Hinweise mit Platz ([slot]) nur an Nodes, die Plätze kennen: Dort ersetzt der neue den alten.
  */
 object MailboxRules {
-    const val CONTENT_DELAY_MS = 60_000L
+    const val CONTENT_DELAY_MS = 1_000L
     const val RECEIPT_DELAY_MS = 3 * 60_000L
+
+    /** Was gesammelt gehen kann (mesh.FanOut), bleibt so lange der Sammel-Ablage vorbehalten – erst dann geht es doch einzeln. */
+    const val FAN_GRACE_MS = 2_000L
 
     /** Nach „voll“ oder einem Fehler frühestens so spät wieder. */
     const val RETRY_MS = 30 * 60_000L
@@ -104,9 +108,21 @@ object MailboxRules {
      */
     fun due(c: MailboxCandidate, linked: Set<String>, now: Long, beforeSleep: Boolean, shared: Boolean = false): Boolean {
         if (c.device in linked) return false
-        if (beforeSleep || shared) return true
-        val delay = if (c.messageId == Outbox.RECEIPT_TAG || c.messageId == Outbox.SEEN_TAG) RECEIPT_DELAY_MS else CONTENT_DELAY_MS
-        return now - c.storedAt >= delay
+        return beforeSleep || shared || wait(c, now) <= 0
+    }
+
+    /**
+     * Wie lange (ms) [c] noch auf eine direkte Verbindung wartet, bevor er **einzeln** abgelegt wird; 0 oder weniger = jetzt.
+     * [fan] = er kann gesammelt gehen: sonst ginge, während die übrigen Umschläge desselben Inhalts noch versiegelt werden, der erste
+     * schon einzeln hinaus.
+     */
+    fun wait(c: MailboxCandidate, now: Long, fan: Boolean = false): Long {
+        val delay = when {
+            c.messageId == Outbox.RECEIPT_TAG || c.messageId == Outbox.SEEN_TAG -> RECEIPT_DELAY_MS
+            fan -> FAN_GRACE_MS
+            else -> CONTENT_DELAY_MS
+        }
+        return c.storedAt + delay - now
     }
 
     /** Das erste Postfach des Geräts an einem verbundenen Node, der eins anbietet; null = gerade keins erreichbar. */

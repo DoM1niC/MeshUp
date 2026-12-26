@@ -12,6 +12,8 @@ import eu.threedns.meshup.mesh.protocol.MailboxHint
 import eu.threedns.meshup.mesh.transport.RelayTransport
 import eu.threedns.meshup.networks.NetIds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -55,7 +58,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Kontakte erfahren die eigenen Postfächer samt einem Ablage-Token nur für sie im Profil und im Node-Hinweis ([hintsFor],
  * eu.threedns.meshup.mesh.protocol.Payload.Nodes) – ändern sie sich, gibt es einen neuen Hinweis ([onHintsChanged]).
  *
- * Ablegen ([deposit]): eigene Umschläge an Geräte, die eine Weile nicht verbunden waren ([MailboxRules.due]), in deren Postfach an
+ * Ablegen ([deposit]): eigene Umschläge an Geräte, die gerade nicht verbunden sind ([MailboxRules.due]), in deren Postfach an
  * einem verbundenen Node (eigener oder Gast-Node, mesh.GuestNodes); vor dem Einschlafen alles, was noch wartet ([flush]). Nie
  * Status, nie von Pseudonymen ([MailboxState.NEVER]); „zuletzt online“ nur mit Platz ([MailboxRules.slot]). Jeder Umschlag
  * höchstens einmal; was doch noch direkt ankommt, verwirft der Empfänger über seine ID (Grabstein). Abgelegt = ✓ wie „an ein
@@ -63,7 +66,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Sammel-Ablage ([fans], Node-Fähigkeit `fan`, docs/plan-sender-keys.md Etappe 1): Umschläge mit demselben Inhalt an mehrere
  * Geräte (Gruppe, Stand), deren Postfach-Hinweis es erlaubt, gehen in **einer** Anfrage je Node (mbox-fan): einmal der Blob, je Gerät
- * ein kleiner Umschlag ([Outbox.sealShared]) – und das sofort, nicht erst nach einer Minute: Wer am Node ist, hört „neu“ und holt
+ * ein kleiner Umschlag ([Outbox.sealShared]) – und das sofort: Wer am Node ist, hört „neu“ und holt
  * gleich ab, statt dass ein Tunnel je Gerät den ganzen Inhalt trägt. Alles andere wie bisher einzeln. Abholen: Der Blob kommt mit dem
  * Eintrag und geht samt Umschlag an die Engine ([MeshEngine.receiveFromMailbox]).
  *
@@ -285,7 +288,23 @@ class Mailbox(
 
     // ---------------------------------------------------------------- bei anderen ablegen
 
-    /** Bei jeder Änderung (Umschläge, Verbindungen, Nodes) und alle [COURIER_TICK_MS] nachsehen, was abzulegen ist. */
+    /** Etwas wartet nur noch kurz ([MailboxRules.wait]): dann gleich wieder nachsehen, nicht erst beim nächsten Takt. */
+    private val again = Channel<Unit>(Channel.CONFLATED)
+    private var timer: Job? = null
+
+    /** In [ms] Millisekunden wieder nachsehen (nur aus [deposit], also nie zweimal zugleich). */
+    private fun lookAgain(ms: Long) {
+        timer?.cancel()
+        timer = scope.launch {
+            delay(ms)
+            again.trySend(Unit)
+        }
+    }
+
+    /**
+     * Bei jeder Änderung (Umschläge, Verbindungen, Nodes), sobald die Wartezeit eines Umschlags um ist ([lookAgain]), und alle
+     * [COURIER_TICK_MS] nachsehen, was abzulegen ist.
+     */
     private suspend fun courier() {
         val ticker = flow {
             while (true) {
@@ -293,7 +312,7 @@ class Mailbox(
                 delay(COURIER_TICK_MS)
             }
         }
-        merge(ticker, engine.peers.map { }, relay.mailboxNodes.map { }, envelopes.observePendingDevices().map { })
+        merge(ticker, again.receiveAsFlow(), engine.peers.map { }, relay.mailboxNodes.map { }, envelopes.observePendingDevices().map { })
             .conflate()
             .collect { runCatching { deposit(beforeSleep = false) }.onFailure { Log.w(TAG, "Ablegen im Postfach", it) } }
     }
@@ -320,9 +339,13 @@ class Mailbox(
         // gehen kann (Verweis in [fans]), ist sofort dran.
         // Was gerade auf einen neuen Versuch wartet (etwa ein volles Postfach), zählt nicht in die Grenze.
         val limit = CANDIDATE_LIMIT + retryAt.values.count { it > now }
-        val due = devices.chunked(SQL_CHUNK).flatMap { envelopes.mailboxCandidates(now, it, limit) }
+        val waiting = devices.chunked(SQL_CHUNK).flatMap { envelopes.mailboxCandidates(now, it, limit) }.filter { (retryAt[it.id] ?: 0) <= now }
+        if (!beforeSleep) {
+            waiting.map { MailboxRules.wait(it, now, fan = fans?.ref(it.id) != null) }.filter { it in 1 until COURIER_TICK_MS }.minOrNull()?.let(::lookAgain)
+        }
+        val due = waiting
             .sortedWith(compareBy<eu.threedns.meshup.data.db.MailboxCandidate>({ it.messageId == eu.threedns.meshup.data.Outbox.SEEN_TAG }, { it.storedAt }))
-            .filter { (retryAt[it.id] ?: 0) <= now && MailboxRules.due(it, linked, now, beforeSleep, shared = fans?.ref(it.id) != null) }
+            .filter { MailboxRules.due(it, linked, now, beforeSleep, shared = fans?.ref(it.id) != null) }
             .take(CANDIDATE_LIMIT)
         if (due.isEmpty()) return 0
         val hints = HashMap(peerNodes.mailboxesFor(due.map { it.device }))
@@ -331,7 +354,7 @@ class Mailbox(
         val fanned = fanOut(due, hints, nodes, connected, now)
         var stored = fanned.size
         for (c in due) {
-            if (c.id in fanned || !MailboxRules.due(c, linked, now, beforeSleep)) continue
+            if (c.id in fanned || (!beforeSleep && MailboxRules.wait(c, now, fan = fans?.ref(c.id) != null) > 0)) continue
             // Mit Platz („zuletzt online“) nur an Nodes, die ihn kennen – sonst sammelten sich dort die Hinweise.
             val slot = MailboxRules.slot(c.messageId)
             val usable = if (slot == null) connected else connected.filterTo(HashSet()) { nodes[it]?.slots == true }

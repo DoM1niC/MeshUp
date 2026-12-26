@@ -1221,10 +1221,11 @@ dabei (aktuell Stufe 57); mit älterer App ist es gesperrt und sagt warum.
   kommt an, sobald sich das Handy dort meldet“. Dieselben Gründe stehen je Empfänger in der
   Nachrichteninfo (auch am Computer); die Dienst-Benachrichtigung führt bei „Nachrichten für
   andere“ zur Erklärung
-- **Postfach auf dem Mesh-Node** (Einstellungen > Verbindungen, Standard an): Ist ein Kontakt eine
-  Minute lang nicht erreichbar – oder schläft die eigene App gleich ein –, legt MeshUp seine
-  Nachrichten verschlüsselt im Postfach des Mesh-Nodes ab, an dem sein Handy hängt (sein Node oder
-  als Gast); das zählt als ✓ wie „an ein Gerät übergeben“. Der Node weckt ihn, er holt beim
+- **Postfach auf dem Mesh-Node** (Einstellungen > Verbindungen, Standard an): Ist ein Kontakt gerade
+  nicht verbunden, legt MeshUp seine Nachrichten nach einer Sekunde verschlüsselt im Postfach des
+  Mesh-Nodes ab, an dem sein Handy hängt (sein Node oder als Gast); das zählt als ✓ wie „an ein
+  Gerät übergeben“ – die Uhr steht also nur noch ohne Internet, ohne Mesh-Node oder bei Kontakten
+  ohne Postfach länger. Der Node weckt ihn, er holt beim
   Verbinden ab, und der Node löscht sofort; ✓✓ kommt mit seiner Zustellmeldung. Gilt für Text,
   Fotos, Sprachnachrichten und Steuernachrichten in Einzelchats und Gruppen (je Gerät des Empfängers
   ein Umschlag, nie doppelt zugestellt), nicht für Status und große Dateien. Umgekehrt holt MeshUp

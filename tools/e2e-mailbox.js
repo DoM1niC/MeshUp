@@ -7,7 +7,7 @@
  *   SERIAL=emulator-5664 node tools/e2e-mailbox.js [gateway-Ordner aus meshup_node] [port]
  *
  * A: Ben legt bei der ausgeschalteten App ab, die App holt nach dem Start ab, zeigt die Nachricht und meldet den Zustellweg
- *    „Postfach“ samt Quittung. B: Ben hat ein Postfach und ist weg, die App legt nach einer Minute dort ab (✓), Ben holt ab
+ *    „Postfach“ samt Quittung. B: Ben hat ein Postfach und ist weg, die App legt binnen Sekunden dort ab (✓ statt Uhr), Ben holt ab
  *    und meldet den Weg mit Quittung zurück – ✓✓ nur darüber (direkt Nachgereichtes quittiert Ben nicht).
  */
 const { execFileSync } = require('node:child_process');
@@ -21,6 +21,8 @@ const ADB = process.env.ADB || 'adb';
 const SERIAL = process.env.SERIAL || 'emulator-5664';
 const PKG = 'eu.threedns.meshup.debug';
 const NODE_FOR_APP = `10.0.2.2:${PORT}`;
+/** Höchstens so lange darf eine Nachricht an ein nicht verbundenes Gerät die Uhr zeigen (langsamer Emulator eingerechnet). */
+const MAX_CLOCK_MS = 6000;
 
 const { KeyPair } = require(path.join(GATEWAY, 'src/noise'));
 const { RelayClient } = require(path.join(GATEWAY, 'src/client'));
@@ -234,8 +236,12 @@ function messages(conv) {
     const text2 = `An-Ben-${Date.now() % 100000}`;
     adb('logcat', '-c');
     bc('send', ['--es', 'chat', benKey, '--es', 'text', text2]);
-    await until('Anna legt bei Ben ab', async () => (await status()).mailbox.items >= 1, 150000, 3000);
-    log('Bei Ben abgelegt nach', 'ok', (await status()).mailbox);
+    const sentAt = Date.now();
+    await until('Anna legt bei Ben ab', async () => (await status()).mailbox.items >= 1, 150000, 100);
+    const took = Date.now() - sentAt;
+    log(`Bei Ben abgelegt nach ${took} ms`, (await status()).mailbox);
+    // So lange steht die Uhr an der Nachricht (MailboxRules.CONTENT_DELAY_MS, dazu Versiegeln und der Weg zum Node).
+    if (took > MAX_CLOCK_MS) throw new Error(`Uhr stand ${took} ms, höchstens ${MAX_CLOCK_MS}`);
     const sentLine = await until('✓ in der App', () => messages(benKey).find((l) => l.includes(text2) && /status=1\b/.test(l)), 30000, 2000);
     log('App zeigt:', sentLine.trim());
 

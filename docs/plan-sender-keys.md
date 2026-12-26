@@ -58,7 +58,7 @@ Tarnung nötig). In der Nähe unverändert.
   „shared;“ – einmal nach dem Update gehen die Hinweise neu an alle Kontakte.
 - **Admins bekommen die Hinweise:** Ein Mitglied schickt jedem Admin seiner Gruppen einmal `Payload.Nodes` mit seinen
   Postfächern (ohne Weckruf; nicht an Admins, die schon sein Profil haben); Änderungen gehen ihnen danach mit `announceNodes` zu.
-- **Sofort statt nach einer Minute:** Was per Sammel-Ablage gehen kann, legt die Mailbox gleich ab (wer am Node ist, hört „neu“
+- **Sofort** (einzelne Umschläge damals erst nach einer Minute, seit 2026-12-26 nach einer Sekunde)**:** Was per Sammel-Ablage gehen kann, legt die Mailbox gleich ab (wer am Node ist, hört „neu“
   und holt ab); danach gehen die gewöhnlichen Umschläge 10 min nicht über Tunnel am Mesh-Node. Tunnel zu Empfängern, die gerade
   am Node sind, entstehen weiter (wartende Umschläge, Bestätigungen zurück), tragen den Inhalt aber nicht mehr.
 - **Geltungsbereich:** jeder Inhalt, den `sealToChat` an mindestens zwei Empfänger versiegelt (Gruppen- und

@@ -15,16 +15,31 @@ class MailboxRulesTest {
     private fun candidate(storedAt: Long, messageId: String? = "msg-1") = MailboxCandidate("00".repeat(16), device, device, messageId, storedAt)
 
     @Test
-    fun contentWaitsAMinuteReceiptsLonger() {
+    fun contentGoesAlmostAtOnceReceiptsLater() {
         val now = 1_000_000L
-        // Kurzer Aussetzer: noch nicht.
-        assertFalse(MailboxRules.due(candidate(now - 59_000), emptySet(), now, beforeSleep = false))
+        // Einen Augenblick für den Tunnel, dann ins Postfach – nicht erst nach einer Minute mit Uhr.
+        assertFalse(MailboxRules.due(candidate(now - 500), emptySet(), now, beforeSleep = false))
+        assertTrue(MailboxRules.CONTENT_DELAY_MS <= 1_000)
         assertTrue(MailboxRules.due(candidate(now - MailboxRules.CONTENT_DELAY_MS), emptySet(), now, beforeSleep = false))
         // Bestätigungen (Lesebestätigung, Zustellweg, Node-Hinweis) erst nach drei Minuten.
         assertFalse(MailboxRules.due(candidate(now - 2 * 60_000, Outbox.RECEIPT_TAG), emptySet(), now, beforeSleep = false))
         assertTrue(MailboxRules.due(candidate(now - MailboxRules.RECEIPT_DELAY_MS, Outbox.RECEIPT_TAG), emptySet(), now, beforeSleep = false))
         // Ohne Nachricht dahinter (Profil, Reaktion …): wie Inhalt.
-        assertTrue(MailboxRules.due(candidate(now - 60_000, null), emptySet(), now, beforeSleep = false))
+        assertTrue(MailboxRules.due(candidate(now - MailboxRules.CONTENT_DELAY_MS, null), emptySet(), now, beforeSleep = false))
+    }
+
+    @Test
+    fun waitTellsWhenToLookAgain() {
+        val now = 1_000_000L
+        assertEquals(MailboxRules.CONTENT_DELAY_MS, MailboxRules.wait(candidate(now), now))
+        assertEquals(300L, MailboxRules.wait(candidate(now - 700), now))
+        assertTrue(MailboxRules.wait(candidate(now - 5_000), now) <= 0)
+        // Was gesammelt gehen kann, bleibt der Sammel-Ablage etwas länger vorbehalten, bevor es einzeln geht.
+        assertEquals(MailboxRules.FAN_GRACE_MS, MailboxRules.wait(candidate(now), now, fan = true))
+        assertTrue(MailboxRules.FAN_GRACE_MS > MailboxRules.CONTENT_DELAY_MS)
+        // Bestätigungen: ihre Frist gilt, mit oder ohne Sammel-Ablage.
+        assertEquals(MailboxRules.RECEIPT_DELAY_MS, MailboxRules.wait(candidate(now, Outbox.RECEIPT_TAG), now, fan = true))
+        assertEquals(MailboxRules.RECEIPT_DELAY_MS, MailboxRules.wait(candidate(now, Outbox.SEEN_TAG), now))
     }
 
     @Test

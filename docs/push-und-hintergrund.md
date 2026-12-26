@@ -42,8 +42,8 @@ zu tun hat – dazu, wie man FCM mit einem eigenen Firebase-Projekt einrichtet. 
   einen Kontakt 90 s, bis er abgeholt hat. Nur für Inhalte: Wartet bloß eine Lese- oder
   Zustellbestätigung (auch „Abgespielt“), weckt MeshUp niemanden und bleibt nicht wach – sie geht
   beim nächsten Kontakt mit
-- **Postfach auf dem Mesh-Node:** Kommt der Kontakt nicht binnen einer Minute (oder schläft MeshUp
-  gleich ein), legt MeshUp die Nachricht verschlüsselt im Postfach seines Mesh-Nodes ab. Ab dann
+- **Postfach auf dem Mesh-Node:** Ist der Kontakt gerade nicht verbunden, legt MeshUp die Nachricht
+  nach einer Sekunde verschlüsselt im Postfach seines Mesh-Nodes ab. Ab dann
   weckt **der Node** ihn – sofort, dann nach 2, 10 und 30 Minuten, 2, 6 und alle 12 Stunden, bis er
   abgeholt hat –, und die eigene App weckt nicht mehr und bleibt nicht wach. Dafür bekommt der
   eigene Node die eigene Push-Adresse (nur, wenn er dorthin wecken darf, etwa ntfy auf

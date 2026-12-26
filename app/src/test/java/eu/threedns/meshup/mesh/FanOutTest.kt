@@ -114,7 +114,7 @@ class FanOutTest {
     }
 
     @Test
-    fun sharedContentIsDueAtOnceOthersAfterAMinute() {
+    fun sharedContentIsDueAtOnceOthersAMomentLater() {
         val c = MailboxCandidate("00".repeat(16), "dev", "dev", "msg", now)
         assertFalse(MailboxRules.due(c, emptySet(), now, beforeSleep = false))
         assertTrue(MailboxRules.due(c, emptySet(), now, beforeSleep = false, shared = true))
