@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -202,6 +204,51 @@ fun storyText(text: String, linkColor: Color, onLink: (String) -> Unit, mentions
     val code = MeshTheme.chat.onBubble.copy(alpha = 0.08f)
     val open by rememberUpdatedState(onLink)
     return remember(text, linkColor, code, mentions) { formatted(text, linkColor, code, compact = true, onLink = { open(it) }, mentions = mentions) }
+}
+
+/** Annotation für gekürzte Links im Textstatus – der Grund dahinter kommt aus [drawLinkPills]. */
+private const val PILL_TAG = "fmt:pill"
+
+/** Webadressen in [text] gekürzt ([short]) und ohne Unterstrich, für [drawLinkPills]; antippbar bleiben sie mit der ganzen Adresse. */
+fun linkPills(text: AnnotatedString, short: (String) -> String): AnnotatedString {
+    val links = text.getLinkAnnotations(0, text.length)
+        .filter { (it.item as? LinkAnnotation.Url)?.url?.startsWith("http", ignoreCase = true) == true }
+        .sortedBy { it.start }
+    if (links.isEmpty()) return text
+    return buildAnnotatedString {
+        var at = 0
+        for (l in links) {
+            if (l.start < at) continue
+            append(text.subSequence(at, l.start))
+            val link = l.item as LinkAnnotation.Url
+            val style = link.styles?.style?.copy(textDecoration = TextDecoration.None)
+            val start = length
+            withLink(LinkAnnotation.Url(link.url, TextLinkStyles(style = style), link.linkInteractionListener)) { append(short(text.text.substring(l.start, l.end))) }
+            addStringAnnotation(PILL_TAG, "", start, length)
+            at = l.end
+        }
+        append(text.subSequence(at, text.length))
+    }
+}
+
+/** Abgerundeter Grund in [color] hinter jedem Link aus [linkPills], je Zeile. */
+fun DrawScope.drawLinkPills(text: AnnotatedString, layout: TextLayoutResult?, color: Color) {
+    if (layout == null || layout.layoutInput.text.text != text.text) return
+    val side = 4.dp.toPx()
+    for (p in text.getStringAnnotations(PILL_TAG, 0, text.length)) {
+        if (p.end <= p.start) continue
+        for (line in layout.getLineForOffset(p.start)..layout.getLineForOffset(p.end - 1)) {
+            val from = maxOf(p.start, layout.getLineStart(line))
+            val to = minOf(p.end, layout.getLineEnd(line, visibleEnd = true))
+            if (to <= from) continue
+            val a = layout.getBoundingBox(from)
+            val b = layout.getBoundingBox(to - 1)
+            val left = minOf(a.left, b.left) - side
+            val top = layout.getLineTop(line)
+            val height = layout.getLineBottom(line) - top
+            drawRoundRect(color, Offset(left, top), Size(maxOf(a.right, b.right) + side - left, height), CornerRadius(height / 2))
+        }
+    }
 }
 
 /** Mehrzeiliger Text außerhalb der Blase (gemerkt, geplant, Status): formatiert samt Zeilen, ohne anklickbare Links. */

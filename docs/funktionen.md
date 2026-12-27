@@ -636,9 +636,11 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   eingeschalteten Linkvorschauen lädt der Editor wie das Eingabefeld des Chats die Vorschau zum
   ersten Link und zeigt sie als Entwurf (× verwirft sie); sie geht mit dem Status mit – lädt sie
   noch bzw. kommt der Status vom Computer, holt das Handy sie vor dem Verteilen (höchstens 8 s),
-  denn ein Status lässt sich danach nicht mehr ändern. Im Betrachter steht sie als Karte (Bild,
-  Titel, Beschreibung, Domain) unter dem Text bzw. über der Bildunterschrift, auf jedem
-  Hintergrund lesbar – in App, am Computer und im Browser; ältere Versionen zeigen nur den Text
+  denn ein Status lässt sich danach nicht mehr ändern. Im Betrachter der Apps steht sie als Karte
+  (Bild, Titel, Beschreibung, Domain) mittig über dem Text; der Text ist dann kleiner, Links darin
+  stehen gekürzt auf farbigem Grund (ohne „https://“, der Name des Servers immer ganz). Über Fotos und
+  Videos, bei langem Text und wenig Höhe ist die Karte klein mit dem Bild daneben. Am Computer und im
+  Browser steht sie unter dem Text bzw. über der Bildunterschrift; ältere Versionen zeigen nur den Text
 - **Musik im Status (3DNS Music, freiwillig):** Ist unter Einstellungen > Erweitert > 3DNS Music ein
   Server eingetragen, steht im Editor von Text-, Foto- und Video-Status ein Noten-Knopf. Die Auswahl
   zeigt „Läuft gerade“ und die Lieblingssongs, mit Suche nach Titel, Künstler und Album. Danach wählt

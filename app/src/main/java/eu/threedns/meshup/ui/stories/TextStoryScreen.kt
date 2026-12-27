@@ -106,24 +106,29 @@ fun TextStoryScreen(initialText: String = "") {
     // Gewünschte Größe (Pinch); gezeigt und gesendet wird sie nur so groß, wie der Text auf die Fläche passt.
     var textScale by rememberSaveable { mutableFloatStateOf(1f) }
     var area by remember { mutableStateOf(IntSize.Zero) }
-    // Höhe der Linkvorschau unten (Pixel, 0 = keine): So viel weniger Fläche hat der Text, er rückt darüber.
-    var previewHeight by remember { mutableIntStateOf(0) }
+    // Höhe von Linkvorschau und Knöpfen unten (Pixel): Was über den freien Rand hinausgeht, fehlt dem Text, er rückt darüber.
+    var controlsHeight by remember { mutableIntStateOf(0) }
+    val draft by vm.linkDraft.state.collectAsStateWithLifecycle()
+    val music by vm.music.collectAsStateWithLifecycle()
+    // Mit Musik geht keine Linkvorschau mit (siehe send).
+    val linkCard = draft.takeIf { music == null }
+    // Mit Vorschau ist der Text kleiner, wie später im Status.
+    val card = linkCard?.preview != null
     val color = Stories.BACKGROUNDS[background % Stories.BACKGROUNDS.size]
     val hint = stringResource(R.string.story_type_hint)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val shown = remember(text, hint, font, textScale, area, previewHeight) {
+    val taken = with(density) { (controlsHeight + (CONTROLS_PADDING * 2 - TextStoryLayout.RESERVED_V).roundToPx()).coerceAtLeast(0) }
+    val shown = remember(text, hint, font, textScale, area, taken, card) {
         val width = area.width - with(density) { (TextStoryLayout.PADDING_H * 2).roundToPx() }
-        val height = area.height - with(density) { (TextStoryLayout.RESERVED_V * 2).roundToPx() } - previewHeight
-        TextStoryLayout.fit(measurer, text.ifEmpty { hint }, font, textScale, width, height)
+        val height = area.height - with(density) { (TextStoryLayout.RESERVED_V * 2).roundToPx() } - taken
+        TextStoryLayout.fit(measurer, text.ifEmpty { hint }, font, textScale, width, height, card)
     }
     val currentShown by rememberUpdatedState(shown)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val draft by vm.linkDraft.state.collectAsStateWithLifecycle()
     LaunchedEffect(text) { vm.linkDraft.update(text) }
     val musicPrefs by container.integrations.music.collectAsStateWithLifecycle()
-    val music by vm.music.collectAsStateWithLifecycle()
     var pickMusic by remember { mutableStateOf(false) }
     var trimMusic by remember { mutableStateOf(false) }
     val formatted = eu.threedns.meshup.ui.chat.previewText(text)
@@ -145,10 +150,6 @@ fun TextStoryScreen(initialText: String = "") {
         }
         nav.back()
     }
-    // Mit Musik geht keine Linkvorschau mit (siehe send).
-    val linkCard = draft.takeIf { music == null }
-    // Vorschau weg: Der Text hat wieder die ganze Fläche.
-    LaunchedEffect(linkCard == null) { if (linkCard == null) previewHeight = 0 }
 
     Box(
         Modifier
@@ -159,22 +160,22 @@ fun TextStoryScreen(initialText: String = "") {
             // Vom gezeigten Maßstab aus: Wer über den Rand hinaus aufgezogen hat, wird beim Zusammenziehen sofort kleiner.
             .pointerInput(Unit) { detectPinch { zoom -> textScale = Stories.textScale(currentShown * zoom) } },
     ) {
-        val previewSpace = with(density) { previewHeight.toDp() }
+        val takenSpace = with(density) { taken.toDp() }
         Box(
             Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeSides)
-                .padding(start = TextStoryLayout.PADDING_H, end = TextStoryLayout.PADDING_H, bottom = previewSpace),
+                .padding(start = TextStoryLayout.PADDING_H, end = TextStoryLayout.PADDING_H, bottom = takenSpace),
         ) {
             if (text.isEmpty()) {
-                BasicText(hint, style = TextStoryLayout.style(hint, font, shown, Color.White.copy(alpha = 0.6f)), modifier = Modifier.fillMaxWidth())
+                BasicText(hint, style = TextStoryLayout.style(hint, font, shown, Color.White.copy(alpha = 0.6f), card), modifier = Modifier.fillMaxWidth())
             }
             BasicTextField(
                 state = typing.state,
                 inputTransformation = typing.inputTransformation,
                 outputTransformation = mentionOutput,
-                textStyle = TextStoryLayout.style(text, font, shown),
+                textStyle = TextStoryLayout.style(text, font, shown, card = card),
                 cursorBrush = SolidColor(Color.White),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier
@@ -207,31 +208,31 @@ fun TextStoryScreen(initialText: String = "") {
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeBottom)
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = CONTROLS_PADDING),
         ) {
             StoryMentionSuggestions(typing, mentionPeople, Modifier.fillMaxWidth().padding(bottom = 10.dp))
-            music?.let { m ->
-                MusicChip(m, onEdit = { trimMusic = true }, onRemove = { vm.music.value = null }, modifier = Modifier.padding(bottom = 10.dp))
-            }
-            linkCard?.let { p ->
-                Box(Modifier.onSizeChanged { previewHeight = it.height }.padding(bottom = 10.dp)) {
-                    // Wie später im Status (StoryLinkCard), passend zum gewählten Hintergrund.
-                    StoryLinkDraftCard(p, StoryChrome.of(StoryKind.TEXT, color, dimmed = false), onClose = { vm.linkDraft.dismiss() })
+            Column(Modifier.onSizeChanged { controlsHeight = it.height }) {
+                music?.let { m ->
+                    MusicChip(m, onEdit = { trimMusic = true }, onRemove = { vm.music.value = null }, modifier = Modifier.padding(bottom = 10.dp))
                 }
-            }
-            netTarget?.let { target ->
-                NetStatusToggle(target.displayName, alsoNet, { alsoNet = it }, Modifier.padding(bottom = 10.dp))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PrivacyChip(settings.storyPrivacy) { nav.open(StoryPrivacySettings) }
-                Spacer(Modifier.weight(1f))
-                if (text.isNotBlank() || music != null) {
-                    FloatingActionButton(
-                        onClick = { send() },
-                        containerColor = Color.White,
-                        contentColor = Color(color),
-                        modifier = Modifier.clip(CircleShape),
-                    ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send)) }
+                linkCard?.let { p ->
+                    // In den Farben des gewählten Hintergrunds, wie später im Status (StoryLinkCard).
+                    StoryLinkDraftCard(p, StoryChrome.of(StoryKind.TEXT, color, dimmed = false), onClose = { vm.linkDraft.dismiss() }, modifier = Modifier.padding(bottom = 10.dp))
+                }
+                netTarget?.let { target ->
+                    NetStatusToggle(target.displayName, alsoNet, { alsoNet = it }, Modifier.padding(bottom = 10.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PrivacyChip(settings.storyPrivacy) { nav.open(StoryPrivacySettings) }
+                    Spacer(Modifier.weight(1f))
+                    if (text.isNotBlank() || music != null) {
+                        FloatingActionButton(
+                            onClick = { send() },
+                            containerColor = Color.White,
+                            contentColor = Color(color),
+                            modifier = Modifier.clip(CircleShape),
+                        ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send)) }
+                    }
                 }
             }
         }
@@ -285,6 +286,9 @@ private fun renderMusicStory(
     }
     return renderTextStory(if (text.isBlank()) AnnotatedString("") else text, background, font, scale, resolver, widthDp, fontScale, footer)
 }
+
+/** Rand der Bedienelemente unten. */
+private val CONTROLS_PADDING = 12.dp
 
 /**
  * Zwei Finger irgendwo auf der Fläche: Schrift größer bzw. kleiner ([onZoom] je Schritt). Ein einzelner Finger bleibt

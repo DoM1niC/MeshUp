@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.stories
 
+import eu.threedns.meshup.ui.chat.drawLinkPills
 import eu.threedns.meshup.ui.components.rememberSheetState
 import eu.threedns.meshup.ui.components.navigationBottom
 import eu.threedns.meshup.ui.components.rememberWindowShape
@@ -97,6 +98,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -120,6 +122,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -194,8 +197,8 @@ import kotlinx.coroutines.withContext
  * Bedienelemente oben und unten bleiben auf jedem Hintergrund lesbar ([StoryChrome]): über Fotos und Videos weiß mit
  * weichem Verlauf und Schatten, auf hellen Textstatus dunkel.
  *
- * Links im Text und in Bildunterschriften sind wie im Chat anklickbar, eine Linkvorschau steht als Karte unter dem Text
- * bzw. über der Bildunterschrift ([StoryLinkCard]). Ein Tipp darauf öffnet den Link statt zu blättern; solange der Browser
+ * Links im Text und in Bildunterschriften sind wie im Chat anklickbar, eine Linkvorschau steht als Karte über dem Text
+ * bzw. klein über der Bildunterschrift ([StoryLinkCard]). Ein Tipp darauf öffnet den Link statt zu blättern; solange der Browser
  * vorn ist (die App nicht im Vordergrund), hält der Status an und läuft danach weiter.
  */
 @Composable
@@ -497,16 +500,17 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                 current.textScale,
                 onLink = { openLink(it) },
                 mentions = mentioned?.marks.orEmpty(),
-                // Die Linkvorschau unter dem Text, in den Farben des Hintergrunds (nicht abgedunkelt – das macht die Fläche darüber).
-                below = if (current.linkUrl == null) {
+                // Die Linkvorschau über dem Text, in den Farben des Hintergrunds (nicht abgedunkelt – das macht die Fläche darüber).
+                above = if (current.linkUrl == null) {
                     null
                 } else {
-                    {
+                    { compact ->
                         StoryLinkCard(
                             current,
                             StoryChrome.of(current.kind, current.background, dimmed = false),
                             onOpen = { openLink(it) },
-                            modifier = Modifier.padding(horizontal = TextStoryLayout.PADDING_H),
+                            modifier = Modifier.padding(horizontal = if (compact) TextStoryLayout.PADDING_H else 44.dp),
+                            compact = compact,
                         )
                     }
                 },
@@ -702,7 +706,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
             // Status das nächste Mal gezeigt wird (der Link bleibt in der Bildunterschrift antippbar).
             var linkHidden by remember(current.id) { mutableStateOf(false) }
             if (current.kind != StoryKind.TEXT && current.linkUrl != null && !linkHidden) {
-                StoryLinkCard(current, chrome, onOpen = { openLink(it) }, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp), onHide = { linkHidden = true })
+                StoryLinkCard(current, chrome, onOpen = { openLink(it) }, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp), compact = true, onHide = { linkHidden = true })
             }
             if (current.kind != StoryKind.TEXT && !current.text.isNullOrBlank()) {
                 Text(
@@ -1051,8 +1055,9 @@ private fun LikeCount(count: Int, color: Color, shadow: Shadow? = null) {
  * Textstatus: großer Text mittig auf der gewählten Farbe, in der Größe aus dem Editor ([scale], 1 = automatisch) –
  * mit derselben Schrift und demselben Rand wie dort. Hat ein Gerät weniger Platz, wird er kleiner statt abgeschnitten.
  * Auf hellem Grund (etwa Weiß oder Gelb aus WhatsApp) dunkel statt weiß ([StoryContrast.textColor]). Mit [onLink] sind
- * Links im Text anklickbar (unterstrichen in der Schriftfarbe); [below] steht darunter (die Linkvorschau) – der Text
- * bekommt dann nur die Fläche, die übrig bleibt, und beides zusammen steht mittig.
+ * Links im Text anklickbar (unterstrichen in der Schriftfarbe). [above] steht darüber (die Linkvorschau, klein bei langem Text
+ * oder wenig Höhe) – wie bei WhatsApp ist der Text dann kleiner, seine Links stehen gekürzt auf abgerundetem Grund. Er bekommt
+ * nur die Fläche, die übrig bleibt, und beides zusammen steht mittig.
  */
 @Composable
 fun TextStoryContent(
@@ -1062,40 +1067,51 @@ fun TextStoryContent(
     scale: Float = 1f,
     modifier: Modifier = Modifier,
     onLink: ((String) -> Unit)? = null,
-    below: (@Composable () -> Unit)? = null,
+    above: (@Composable (compact: Boolean) -> Unit)? = null,
     /** Erwähnungen im [text] (StoryMentions.kt) – nur mit [onLink] (im Betrachter). */
     mentions: List<eu.threedns.meshup.ui.chat.MentionMark> = emptyList(),
 ) {
     val color = Color(StoryContrast.textColor(background))
-    Column(
+    val card = above != null
+    BoxWithConstraints(
         modifier
             .fillMaxSize()
             .background(Color(background))
             .padding(vertical = TextStoryLayout.RESERVED_V),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        BoxWithConstraints(Modifier.weight(1f, fill = false), contentAlignment = Alignment.Center) {
-            val measurer = rememberTextMeasurer()
-            val density = LocalDensity.current
-            val width = constraints.maxWidth - with(density) { (TextStoryLayout.PADDING_H * 2).roundToPx() }
-            val height = constraints.maxHeight
-            // Formatiert wie bei WhatsApp (mittig: ohne Einzüge und Zitatstriche), gemessen ohne die Markierungen.
-            val formatted = if (onLink != null) eu.threedns.meshup.ui.chat.storyText(text, color, onLink, mentions) else eu.threedns.meshup.ui.chat.previewText(text)
-            val plain = formatted.text
-            val shown = remember(plain, font, scale, width, height) { TextStoryLayout.fit(measurer, plain, font, scale, width, height) }
-            BasicText(
-                formatted,
-                style = TextStoryLayout.style(plain, font, shown, color),
-                modifier = Modifier.padding(horizontal = TextStoryLayout.PADDING_H),
-            )
-        }
-        if (below != null) {
-            Spacer(Modifier.height(20.dp))
-            below()
+        val compact = text.length > CARD_MAX_TEXT || maxHeight < CARD_MIN_HEIGHT
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            if (above != null) {
+                above(compact)
+                Spacer(Modifier.height(24.dp))
+            }
+            BoxWithConstraints(Modifier.weight(1f, fill = false), contentAlignment = Alignment.Center) {
+                val measurer = rememberTextMeasurer()
+                val density = LocalDensity.current
+                val width = constraints.maxWidth - with(density) { (TextStoryLayout.PADDING_H * 2).roundToPx() }
+                val height = constraints.maxHeight
+                // Formatiert wie bei WhatsApp (mittig: ohne Einzüge und Zitatstriche), gemessen ohne die Markierungen.
+                val full = if (onLink != null) eu.threedns.meshup.ui.chat.storyText(text, color, onLink, mentions) else eu.threedns.meshup.ui.chat.previewText(text)
+                val formatted = remember(full, card) { if (card) eu.threedns.meshup.ui.chat.linkPills(full, StoryLinkText::short) else full }
+                val plain = formatted.text
+                val shown = remember(plain, font, scale, width, height, card) { TextStoryLayout.fit(measurer, plain, font, scale, width, height, card) }
+                val layout = remember { arrayOfNulls<TextLayoutResult>(1) }
+                BasicText(
+                    formatted,
+                    style = TextStoryLayout.style(plain, font, shown, color, card),
+                    onTextLayout = { layout[0] = it },
+                    modifier = Modifier
+                        .padding(horizontal = TextStoryLayout.PADDING_H)
+                        .drawBehind { drawLinkPills(formatted, layout[0], color.copy(alpha = 0.2f)) },
+                )
+            }
         }
     }
 }
+
+/** Ab so viel Text bzw. unter so viel Höhe steht die Linkvorschau klein über dem Text ([TextStoryContent]). */
+private const val CARD_MAX_TEXT = 300
+private val CARD_MIN_HEIGHT = 480.dp
 
 fun textStorySize(text: String) = when {
     text.length <= 40 -> 38.sp
