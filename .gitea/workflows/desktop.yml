@@ -57,6 +57,16 @@ jobs:
       - name: Abhängigkeiten + Tests
         run: |
           npm ci --no-audit --no-fund
+          # Electrons eigener Entpacker braucht AVX2, sonst stürzt node ab („Illegal instruction“, Runner fr1). Liegt Electron schon
+          # da, überspringt install-electron (vor npm test) das Entpacken.
+          if ! grep -qw avx2 /proc/cpuinfo; then
+            ZIP=$(node -e "
+              const { version } = require('electron/package.json'), checksums = require('./node_modules/electron/checksums.json');
+              import('@electron/get').then((g) => g.downloadArtifact({ version, artifactName: 'electron', platform: 'linux', arch: 'x64', checksums })).then(console.log);")
+            unzip -q -o "$ZIP" -d node_modules/electron/dist
+            rm -f node_modules/electron/dist/electron.d.ts
+            printf electron > node_modules/electron/path.txt
+          fi
           ../tools/mesh-node.sh # Mesh-Node (Nightly aus meshup_node) für die Tests
           npm test
 
