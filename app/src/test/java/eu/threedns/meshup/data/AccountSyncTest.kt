@@ -36,6 +36,7 @@ class AccountSyncTest {
             storyOnly = setOf(ben),
             storyAllowSave = false,
             storyMuted = setOf(anna),
+            away = OwnAway(Away(1_000, 2_000, "Weg, bis bald"), 5),
         )
         var target = AppSettings()
         for (key in AccountSync.KEYS + AccountSync.storyMutedKey(anna)) {
@@ -51,7 +52,7 @@ class AccountSyncTest {
         val pairing = setOf(
             "readReceipts", "typingIndicators", "profilePhotoVisibility", "aboutVisibility", "lastSeenVisibility", "onlineVisibility",
             "groupsAddPolicy", "silenceUnknownCallers", "defaultDisappearingMs", "linkPreviews", "mapPreviews", "storyPrivacy",
-            "storyExcept", "storyOnly", "storyAllowSave",
+            "storyExcept", "storyOnly", "storyAllowSave", "away",
         )
         assertEquals(pairing, AccountSync.KEYS.toSet())
         assertTrue(AccountSync.isSynced(AccountSync.storyMutedKey(anna)))

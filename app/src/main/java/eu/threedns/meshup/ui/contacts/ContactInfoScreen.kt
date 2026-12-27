@@ -340,6 +340,8 @@ fun ContactInfoScreen(key: String) {
                 // Hintergrund nur dieses Chats und „Chat sperren“ (wie bei WhatsApp).
                 eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(key, name)
                 eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(key) { repo.ensureDirectConversation(key) }
+                // KI-Assistent in diesem Chat – nur, wenn er unter „Erweitert“ eingerichtet ist.
+                eu.threedns.meshup.ui.settings.AssistantChatRow(conversation)
                 }
 
                 SettingsGroup(

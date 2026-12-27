@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
@@ -136,6 +137,7 @@ class StorySaver(private val transfers: FileTransfers, private val export: Media
  * Textstatus als Bild zum Speichern ([StorySaveNames.TEXT_WIDTH] × [StorySaveNames.TEXT_HEIGHT]): Hintergrund, Schrift,
  * Größe und Umbruch wie im Betrachter ([TextStoryContent]) – gemessen wie auf einem Handy mit [widthDp] Breite und der
  * Schriftgröße [fontScale] aus den Einstellungen, nur in höherer Auflösung. [text]: formatiert (ui.chat.previewText).
+ * [footer]: Bild unter dem Text (Musikkarte), mit ihm zusammen mittig; ohne Text steht es allein in der Mitte.
  */
 fun renderTextStory(
     text: AnnotatedString,
@@ -145,6 +147,7 @@ fun renderTextStory(
     resolver: FontFamily.Resolver,
     widthDp: Float,
     fontScale: Float,
+    footer: Bitmap? = null,
 ): Bitmap {
     val width = StorySaveNames.TEXT_WIDTH
     val height = StorySaveNames.TEXT_HEIGHT
@@ -154,7 +157,8 @@ fun renderTextStory(
     val padV = with(density) { TextStoryLayout.RESERVED_V.roundToPx() }
     val maxWidth = width - 2 * padH
     val plain = text.text
-    val shown = TextStoryLayout.fit(measurer, plain, font, scale, maxWidth, height - 2 * padV)
+    val gap = if (footer != null && plain.isNotEmpty()) FOOTER_GAP else 0
+    val shown = TextStoryLayout.fit(measurer, plain, font, scale, maxWidth, height - 2 * padV - gap - (footer?.height ?: 0))
     // Schrift wie im Betrachter: auf hellem Grund dunkel.
     val style = TextStoryLayout.style(plain, font, shown, Color(StoryContrast.textColor(background)))
     val layout = measurer.measure(text, style, constraints = Constraints(maxWidth = maxWidth))
@@ -163,7 +167,13 @@ fun renderTextStory(
         // Wie im Betrachter: die Farbe auf Schwarz (ältere Status ohne Farbe bleiben schwarz statt durchsichtig).
         drawRect(Color.Black)
         drawRect(Color(background))
-        drawText(layout, topLeft = Offset((width - layout.size.width) / 2f, (height - layout.size.height) / 2f))
+        val textHeight = if (plain.isEmpty()) 0 else layout.size.height
+        val top = (height - textHeight - gap - (footer?.height ?: 0)) / 2f
+        if (plain.isNotEmpty()) drawText(layout, topLeft = Offset((width - layout.size.width) / 2f, top))
+        footer?.let { drawImage(it.asImageBitmap(), Offset((width - it.width) / 2f, top + textHeight + gap)) }
     }
     return image.asAndroidBitmap()
 }
+
+/** Abstand zwischen Text und [renderTextStory]-Fußbild (Pixel). */
+private const val FOOTER_GAP = 72

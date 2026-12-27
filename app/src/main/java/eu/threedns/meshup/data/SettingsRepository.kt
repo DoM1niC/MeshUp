@@ -235,6 +235,8 @@ data class AppSettings(
      */
     val chatFilterPositions: Map<String, Long> = emptyMap(),
     val chatFiltersHidden: Set<String> = emptySet(),
+    /** Eigene Abwesenheit (data.Away), Konto-Einstellung wie die Filter-Chips; setzen mit ChatRepository.setAway. */
+    val away: OwnAway = OwnAway(),
 ) {
     /**
      * Push-Adresse, die Kontakte (und verknüpfte Computer) bekommen: wenn Push an ist – auch ohne „Im Hintergrund
@@ -366,6 +368,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val ownDevices = stringPreferencesKey("own_devices")
         val chatFilterPositions = stringSetPreferencesKey("chat_filter_positions")
         val chatFiltersHidden = stringSetPreferencesKey("chat_filters_hidden")
+        val away = stringPreferencesKey("away")
     }
 
     private fun Preferences.toProfile() = MyProfile(
@@ -454,6 +457,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         primaryPushEndpoint = this[Keys.primaryPush],
         chatFilterPositions = eu.threedns.meshup.devices.ChatFilterOrder.decodePositions(this[Keys.chatFilterPositions]),
         chatFiltersHidden = eu.threedns.meshup.devices.ChatFilterOrder.cleanHidden(this[Keys.chatFiltersHidden]),
+        away = this[Keys.away]?.let { OwnAway.decode(it) } ?: OwnAway(),
     )
 
     // Einmal synchron laden, damit Start-Entscheidungen (Onboarding, Theme) nicht flackern.
@@ -513,6 +517,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             pushEndpoint = s.advertisedPushEndpoint,
             chatFilterPositions = s.chatFilterPositions,
             chatFiltersHidden = s.chatFiltersHidden,
+            away = if (s.away.at > 0) s.away.encode() else "",
         )
     }
 
@@ -548,6 +553,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         it[Keys.storyMuted] = a.storyMuted
         it[Keys.chatFilterPositions] = eu.threedns.meshup.devices.ChatFilterOrder.encodePositions(a.chatFilterPositions)
         it[Keys.chatFiltersHidden] = eu.threedns.meshup.devices.ChatFilterOrder.cleanHidden(a.chatFiltersHidden)
+        setOrRemove(it, Keys.away, a.away.ifEmpty { null })
         setOrRemove(it, Keys.primaryPush, a.pushEndpoint)
         it[Keys.discoveryAsked] = true
         it[Keys.onboarded] = true
@@ -781,6 +787,19 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         changed(AccountSync.MAP_PREVIEWS)
     }
 
+    /** Eigene Abwesenheit eintragen bzw. beenden (null); liefert den neuen Stand – verteilen: ChatRepository.setAway. */
+    suspend fun setAway(away: Away?): OwnAway {
+        var own = OwnAway()
+        edit {
+            val last = it[Keys.away]?.let { text -> OwnAway.decode(text) }?.at ?: 0
+            // Immer nach der letzten Änderung, auch wenn die Uhr zurückspringt.
+            own = OwnAway(away, maxOf(System.currentTimeMillis(), last + 1))
+            it[Keys.away] = own.encode()
+        }
+        changed(AccountSync.AWAY)
+        return own
+    }
+
     /** Gespeicherte Reihenfolge der eingebauten Filter- und Netz-Chips, frisch aus der Datei (nicht erst über [settings]). */
     suspend fun chatFilterPositions(): Map<String, Long> =
         eu.threedns.meshup.devices.ChatFilterOrder.decodePositions(store.data.first()[Keys.chatFilterPositions])
@@ -842,6 +861,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
                     AccountSync.STORY_EXCEPT -> prefs[Keys.storyExcept] = a.storyExcept
                     AccountSync.STORY_ONLY -> prefs[Keys.storyOnly] = a.storyOnly
                     AccountSync.STORY_ALLOW_SAVE -> prefs[Keys.storyAllowSave] = a.storyAllowSave
+                    AccountSync.AWAY -> prefs[Keys.away] = a.away.encode()
                     else -> when {
                         key.startsWith(AccountSync.FILTER_POS_PREFIX) ->
                             prefs[Keys.chatFilterPositions] = eu.threedns.meshup.devices.ChatFilterOrder.encodePositions(a.chatFilterPositions)

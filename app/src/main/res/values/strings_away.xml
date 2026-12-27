@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Away period (data.Away, Settings → Advanced → Away): English (default). German in values-de. -->
+<resources>
+    <string name="away_title">Away</string>
+    <string name="away_off">No away period set</string>
+    <string name="away_active">You are shown as away until %1$s</string>
+    <string name="away_planned">Planned: %1$s to %2$s</string>
+    <string name="away_explain">During this period your contacts see a small banner in their chat with you. Messages still arrive, and nothing is answered automatically. Contacts on connected networks (WhatsApp, Signal …) don\'t see the banner.</string>
+    <string name="away_period">Period and message</string>
+    <string name="away_from">From</string>
+    <string name="away_from_now">Right now</string>
+    <string name="away_until">Until</string>
+    <string name="away_until_missing">Choose an end</string>
+    <string name="away_until_before">The end must be after the start</string>
+    <string name="away_text">Message (optional)</string>
+    <string name="away_text_hint">For example: On holiday, I\'ll get back to you afterwards</string>
+    <string name="away_preview">What your contacts see</string>
+    <string name="away_preview_name">You</string>
+    <string name="away_save">Set</string>
+    <string name="away_update">Apply change</string>
+    <string name="away_end">End away period</string>
+    <string name="away_pick_from">Away from</string>
+    <string name="away_pick_until">Away until</string>
+    <!-- date, time -->
+    <string name="away_moment">%1$s, %2$s</string>
+    <!-- name, start, end -->
+    <string name="away_banner">%1$s is away: %2$s – %3$s</string>
+</resources>

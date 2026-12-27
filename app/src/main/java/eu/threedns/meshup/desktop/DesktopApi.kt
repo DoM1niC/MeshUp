@@ -20,6 +20,7 @@ import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.CustomEmojis
 import eu.threedns.meshup.data.ContactRequests
 import eu.threedns.meshup.data.SharedStories
+import eu.threedns.meshup.data.away
 import eu.threedns.meshup.data.Stickers
 import eu.threedns.meshup.data.FileDetails
 import eu.threedns.meshup.data.FilePreview
@@ -1081,6 +1082,8 @@ internal class DesktopApi(
             .combine(spaces) { _, _ -> Unit }
             .combine(meshCommunities) { _, _ -> Unit }
             .combine(lockPrefs) { _, _ -> Unit }
+            // Abwesenheit steht nicht in der Chatliste des Handys – eine neue muss trotzdem gleich hinüber.
+            .combine(db.contacts().observeAwayMarks().distinctUntilChanged()) { _, _ -> Unit }
             .paced()
             .collect {
                 val (chats, hint) = chatsJson(session)
@@ -1500,6 +1503,9 @@ internal class DesktopApi(
             "anonymous" to (c.selfKey != null),
             "saved" to (contact?.saved == true),
             "blocked" to (contact?.blocked == true),
+            // Stufe 67: Abwesenheit des Gegenübers (data.Away), auch eine künftige.
+            "away" to contact?.takeIf { c.type == ConversationType.DIRECT && !it.blocked }?.away()?.takeUnless { it.overAt(System.currentTimeMillis()) }
+                ?.let { obj("from" to it.from, "until" to it.until, "text" to it.text) },
         ).let { json ->
             // Stufe 36: Die letzte Nachricht steht in einem Thread (Wurzel) – die Benachrichtigung am Computer öffnet ihn
             // (data.Threads). Sonst fehlt das Feld.

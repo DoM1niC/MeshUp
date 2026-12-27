@@ -288,6 +288,8 @@
  *      editScheduled, scheduled, text, at, mentions, poll, media: keep|none, uploads} (geplanten Beitrag ändern; ein
  *      geplanter Beitrag nennt pollMulti, mentions, trimStartMs/trimEndMs); das Ereignis „feed“ kommt auch, wenn eine Datei
  *      des Feeds am Handy fertig geladen ist. Ältere Handys: nichts davon – jede Umfrage ist dort eine Einfachauswahl
+ *  67  Abwesenheit des Gegenübers: MeshUp-Einzelchats tragen in „chats“ away {from, until, text} (away.js); ältere Handys
+ *      nennen keine – dann kein Banner
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -297,7 +299,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 66;
+  const API_LEVEL = 67;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */

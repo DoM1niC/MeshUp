@@ -446,13 +446,15 @@ import kotlinx.serialization.json.JsonPrimitive
  *     `mentions`, `trimStartMs`/`trimEndMs`). Das Ereignis „feed“ kommt auch, wenn eine Datei des Feeds am Handy fertig geladen
  *     ist. Ältere Handys: nichts davon (phonecompat.js, `feedPollMulti`, `feedPollEnd`, `feedPollVoters`, `feedScheduleEdit`,
  *     `feedFileReady`); ältere Computer überlesen die Felder (Mehrfachauswahl sieht dort wie eine Einfachauswahl aus).
+ * 67. Abwesenheit des Gegenübers (data.Away): MeshUp-Einzelchats tragen in „chats“ `away` `{from, until, text}`, auch eine
+ *     künftige; null = keine. Beginn und Ende der Anzeige bestimmt der Computer. Ältere überlesen das Feld (kein Banner).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 66
+    const val API_LEVEL = 67
     const val VERSION = 1
     const val CALLS = 1
 

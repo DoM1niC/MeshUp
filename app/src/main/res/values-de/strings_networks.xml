@@ -2,7 +2,8 @@
 <resources>
     <!-- Netze über eine eigene Bridge (Plan „MeshUp-Bridges“): bewusst unauffällig, netzneutral; den Namen des Netzes liefert die Bridge (%1$s). -->
     <string name="settings_advanced">Erweitert</string>
-    <string name="settings_advanced_summary">Verbundene Netze</string>
+    <string name="settings_advanced_summary">Netze, Abwesenheit, Musik, KI-Assistent</string>
+    <string name="settings_own_servers">Eigene Server</string>
     <string name="net_title">Verbundene Netze</string>
     <string name="net_settings_summary_none">Keine Bridge gekoppelt</string>
     <plurals name="net_settings_summary">

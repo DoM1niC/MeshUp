@@ -490,6 +490,8 @@ fun NetInfoScreen(id: String) {
                         // Hintergrund und Sperre gelten nur in MeshUp (nicht im Netz).
                         eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(chat.id, title)
                         eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(chat.id)
+                        // KI-Assistent in diesem Chat – nur, wenn er unter „Erweitert“ eingerichtet ist.
+                        eu.threedns.meshup.ui.settings.AssistantChatRow(chat)
                     }
                 }
             }

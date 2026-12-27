@@ -5,6 +5,7 @@ import eu.threedns.meshup.crypto.SafetyNumber
 import eu.threedns.meshup.ios.IosVectors.entry
 import eu.threedns.meshup.ios.IosVectors.fill
 import eu.threedns.meshup.mesh.protocol.AboutSignal
+import eu.threedns.meshup.mesh.protocol.AwayInfo
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.Hello
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
@@ -60,6 +61,9 @@ class IosExtraVectorsTest {
             "route-mailbox" to Payload.Route(listOf(RouteInfo(envelope = fill(16, 7), via = 5, hops = 2, ack = fill(32, 9)))),
             "route-plain" to Payload.Route(listOf(RouteInfo(envelope = fill(16, 7), via = 3, hops = 4))),
             "seen" to Payload.LastSeen(at = t0),
+            "away" to Payload.Away(AwayInfo(from = t0, until = t0 + 86_400_000, text = "Im Urlaub 🏖", version = t0 + 1)),
+            "away-ended" to Payload.Away(AwayInfo(version = t0 + 2)),
+            "profile-away" to Payload.Profile(name = "Anna", version = 6, away = AwayInfo(from = t0, until = t0 + 86_400_000, text = "Im Urlaub 🏖", version = t0 + 1)),
             "msg-reply" to msg("0d6c1b2a-7f5e-4c3b-9a81-2f4e6d8c0b1a", t0, "Antwort", replyTo = "m-1"),
             "msg-expiring" to msg("a1", t0 + 1, "Weg in einem Tag", expiresInMs = 86_400_000),
             "delete" to Payload.Delete(ids = listOf("m-1", "m-2")),

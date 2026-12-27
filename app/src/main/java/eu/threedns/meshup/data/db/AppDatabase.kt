@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 59
+const val DB_VERSION = 60
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -708,6 +708,14 @@ val MIGRATION_FEED_POLLS = Migration(58, 59) { connection ->
     connection.execSQL("UPDATE `feed_votes` SET `choice` = CASE WHEN `choice` BETWEEN 0 AND 5 THEN 1 << `choice` ELSE 0 END")
 }
 
+/** 59 → 60: Abwesenheit eines Kontakts (data.Away) – Zeitraum, Text und wann er sie zuletzt geändert hat. */
+val MIGRATION_AWAY = Migration(59, 60) { connection ->
+    connection.execSQL("ALTER TABLE `contacts` ADD COLUMN `awayFrom` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `contacts` ADD COLUMN `awayUntil` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `contacts` ADD COLUMN `awayText` TEXT")
+    connection.execSQL("ALTER TABLE `contacts` ADD COLUMN `awayAt` INTEGER NOT NULL DEFAULT 0")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -836,6 +844,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_GROUP_CALLS_OFF,
                     MIGRATION_FEEDS,
                     MIGRATION_FEED_EXTRAS, MIGRATION_FEED_POLLS,
+                    MIGRATION_AWAY,
                 )
                 .build()
     }

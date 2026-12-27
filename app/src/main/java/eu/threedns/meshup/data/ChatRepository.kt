@@ -441,6 +441,23 @@ class ChatRepository(
         outbox.announce(ids)
     }
 
+    /**
+     * Eigene Abwesenheit eintragen, ändern oder beenden (null) und den Kontakten sagen ([Payload.Away]): an alle, die unser Profil
+     * haben oder gespeichert sind – klein und ohne Weckruf wie [announceNodes]. Nicht an Bridges (Netze kennen das nicht) und
+     * nicht an Blockierte. Die anderen eigenen Geräte übernehmen sie als Einstellung und schicken selbst nichts.
+     */
+    suspend fun setAway(away: Away?) {
+        val info = settings.setAway(away).info() ?: return
+        val bridges = db.net().bridges().mapTo(HashSet()) { it.key }
+        val ids = mutableListOf<String>()
+        for (c in contacts.observeAll().first()) {
+            if (c.blocked || identities.isMine(c.key) || !NetIds.isKey(c.key) || c.key in bridges) continue
+            if (!c.saved && c.profileSentVersion <= 0) continue
+            ids += outbox.seal(c.key, Payload.Away(info), messageId = Outbox.RECEIPT_TAG)
+        }
+        outbox.announce(ids)
+    }
+
     /** Admins, denen wir unser Postfach genannt haben (mesh.Mailbox.hintedAdmins) – setzt der AppContainer. */
     var hintedAdmins: () -> Set<String> = { emptySet() }
     var markHinted: (Collection<String>) -> Unit = {}

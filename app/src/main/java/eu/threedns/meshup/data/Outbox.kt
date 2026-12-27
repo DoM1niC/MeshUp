@@ -15,6 +15,7 @@ import eu.threedns.meshup.devices.DeviceLists
 import eu.threedns.meshup.devices.DeviceRouting
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.NodeHints
+import eu.threedns.meshup.mesh.protocol.AwayInfo
 import eu.threedns.meshup.mesh.protocol.BroadcastRef
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.EnvelopeCrypto
@@ -481,6 +482,8 @@ class Outbox(
             viaGroup = viaGroup?.takeIf { intro && GroupInvite.isValidGroupId(it) },
             // Eigene Postfächer mit Ablage-Token nur für ihn (mesh.Mailbox).
             mailboxes = mailboxHintsFor(recipientKey),
+            // Abwesenheit (data.Away) – Blockierte erfahren nichts davon und verlieren eine frühere.
+            away = privacy.away.info()?.let { if (blocked) AwayInfo(version = it.version) else it },
         )
     }
 

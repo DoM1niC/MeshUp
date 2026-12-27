@@ -158,7 +158,18 @@ sealed class Payload {
          * (mesh.Mailbox). Leer = keins (mehr); null = ältere Version, die nichts dazu sagt. Ältere Versionen überlesen es.
          */
         val mailboxes: List<MailboxHint>? = null,
+        /** Abwesenheit des Absenders (data.Away); null = nie eine eingetragen bzw. ältere Version. Ältere Versionen überlesen es. */
+        val away: AwayInfo? = null,
     ) : Payload()
+
+    /**
+     * Abwesenheit eingetragen, geändert oder beendet (data.Away): kleiner Hinweis an Kontakte wie [Nodes] – ohne Weckruf, er geht
+     * mit der nächsten Verbindung bzw. über das Postfach mit. Neue Kontakte erfahren sie aus dem Profil ([Profile.away]).
+     * Ältere Versionen verwerfen den unbekannten Inhalt still.
+     */
+    @Serializable
+    @SerialName("away")
+    data class Away(val info: AwayInfo) : Payload()
 
     /**
      * Eigene Mesh-Nodes haben sich geändert (oder die Kontakte kennen sie noch nicht): kleiner Hinweis an Kontakte, ohne Profilbild
@@ -2268,6 +2279,13 @@ data class LinkProfile(
     /** Nur an bekannte Kontakte: UnifiedPush-Adresse zum Wecken. */
     val pushEndpoint: String? = null,
 )
+
+/**
+ * Abwesenheit eines Kontos: [from] bis [until] (ms) mit optionalem [text] (höchstens data.Away.MAX_TEXT); beide 0 = nicht (mehr)
+ * abwesend. [version] = wann zuletzt geändert – neuere ersetzen ältere.
+ */
+@Serializable
+data class AwayInfo(val from: Long = 0, val until: Long = 0, val text: String = "", val version: Long = 0)
 
 /** „tippt …“; [recording] = nimmt gerade eine Sprachnachricht auf (ältere Versionen zeigen dann „tippt …“). */
 @Serializable

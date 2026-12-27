@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Abwesenheit (data.Away, Einstellungen → Erweitert → Abwesenheit): Deutsch. Englisch (Standard) in values. -->
+<resources>
+    <string name="away_title">Abwesenheit</string>
+    <string name="away_off">Keine Abwesenheit eingetragen</string>
+    <string name="away_active">Du bist als abwesend eingetragen bis %1$s</string>
+    <string name="away_planned">Geplant: %1$s bis %2$s</string>
+    <string name="away_explain">Deine Kontakte sehen in diesem Zeitraum ein kleines Banner im Chat mit dir. Nachrichten kommen weiter an, automatisch geantwortet wird nicht. Kontakte in verbundenen Netzen (WhatsApp, Signal …) sehen das Banner nicht.</string>
+    <string name="away_period">Zeitraum und Nachricht</string>
+    <string name="away_from">Von</string>
+    <string name="away_from_now">Ab sofort</string>
+    <string name="away_until">Bis</string>
+    <string name="away_until_missing">Ende wählen</string>
+    <string name="away_until_before">Das Ende muss nach dem Beginn liegen</string>
+    <string name="away_text">Nachricht (optional)</string>
+    <string name="away_text_hint">Zum Beispiel: Im Urlaub, ich melde mich danach</string>
+    <string name="away_preview">So sehen es deine Kontakte</string>
+    <string name="away_preview_name">Du</string>
+    <string name="away_save">Eintragen</string>
+    <string name="away_update">Änderung übernehmen</string>
+    <string name="away_end">Abwesenheit beenden</string>
+    <string name="away_pick_from">Abwesend ab</string>
+    <string name="away_pick_until">Abwesend bis</string>
+    <!-- Datum, Uhrzeit -->
+    <string name="away_moment">%1$s, %2$s</string>
+    <!-- Name, Beginn, Ende -->
+    <string name="away_banner">%1$s ist abwesend: %2$s – %3$s</string>
+</resources>

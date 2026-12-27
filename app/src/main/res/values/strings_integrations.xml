@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Services on your own servers (integrations, Settings → Advanced): English (default). German in values-de. -->
+<resources>
+    <!-- Shared: access to your own server -->
+    <string name="server_group">Server</string>
+    <string name="server_access">Address and API token</string>
+    <string name="server_none">Not set</string>
+    <string name="server_missing">Enter address and token first</string>
+    <string name="server_url">Address</string>
+    <string name="server_url_hint">For example https://service.example.org</string>
+    <string name="server_url_bad">Not a valid https address</string>
+    <string name="server_token">API token</string>
+    <string name="server_token_show">Show token</string>
+    <string name="server_token_hide">Hide token</string>
+    <string name="server_save">Save</string>
+    <string name="server_test">Test connection</string>
+    <string name="server_test_summary">Checks address and token</string>
+    <string name="server_testing">Checking…</string>
+    <string name="server_ok">Connected, the token is valid</string>
+    <string name="server_remove">Remove access</string>
+    <string name="server_remove_summary">Deletes address and token from this device</string>
+    <string name="server_local_note">Address and token stay on this device, the token encrypted. They are not in your backup and not on your other devices.</string>
+    <string name="server_unreachable">Server can\'t be reached. Check the address and your internet connection.</string>
+    <string name="server_denied">The server rejects the token</string>
+    <string name="server_busy">The server is busy or your quota is used up</string>
+    <string name="server_moved">The address redirects to %1$s. Enter the correct address.</string>
+    <string name="server_unexpected">Unexpected answer (%1$s). Is this the right server?</string>
+
+    <!-- 3DNS Music -->
+    <string name="dnsmusic_title">3DNS Music</string>
+    <string name="dnsmusic_row_off">Share music in your status</string>
+    <string name="dnsmusic_row_on">On · %1$s</string>
+    <string name="dnsmusic_use">Use 3DNS Music</string>
+    <string name="dnsmusic_use_summary">Music button when you create a status</string>
+    <string name="dnsmusic_token_hint">Create it in 3DNS Music under Settings → API tokens</string>
+    <string name="dnsmusic_explain">You pick a track and the part you want. Your text, photo or video becomes a video with music that everyone can play, including in WhatsApp and the other networks. Cover, title and artist appear as a card in the picture.</string>
+    <string name="dnsmusic_share_note">Only the part you pick is sent, 90 seconds at most. Nobody sees the address of your server.</string>
+    <string name="dnsmusic_pick">Add music</string>
+    <string name="dnsmusic_pick_title">Music for your status</string>
+    <string name="dnsmusic_search">Title, artist or album</string>
+    <string name="dnsmusic_search_clear">Clear search</string>
+    <string name="dnsmusic_now">Now playing</string>
+    <string name="dnsmusic_liked">Liked songs</string>
+    <string name="dnsmusic_no_hits">No tracks found</string>
+    <string name="dnsmusic_no_likes">No liked songs yet. Search for a track above.</string>
+    <string name="dnsmusic_trim_title">Choose a part</string>
+    <string name="dnsmusic_trim_video">Like your video: %1$s at most</string>
+    <string name="dnsmusic_earlier">One second earlier</string>
+    <string name="dnsmusic_later">One second later</string>
+    <string name="dnsmusic_remove">Remove music</string>
+    <string name="dnsmusic_no_file">Your server doesn’t have this track as a file. Pick another one.</string>
+    <string name="dnsmusic_unplayable">Can’t play this track (%1$s)</string>
+    <string name="dnsmusic_retry">Try again</string>
+
+    <!-- AI assistant -->
+    <string name="assistant_title">AI assistant</string>
+    <string name="assistant_row_off">Answers in chats you choose</string>
+    <string name="assistant_row_none">On, not enabled in any chat yet</string>
+    <plurals name="assistant_row_on">
+        <item quantity="one">On in %1$d chat</item>
+        <item quantity="other">On in %1$d chats</item>
+    </plurals>
+    <string name="assistant_use">Use AI assistant</string>
+    <string name="assistant_use_summary">Only answers in chats where you turn it on</string>
+    <string name="assistant_primary_only">The assistant only answers on your main device. Set it up there.</string>
+    <string name="assistant_problem">Last answer failed</string>
+    <string name="assistant_limited">Limit reached: at most %1$d answers per chat and hour</string>
+    <string name="assistant_token_hint">3DNS LLM or another server with an OpenAI-compatible API</string>
+    <string name="assistant_model">Model</string>
+    <string name="assistant_model_default">Automatic (first model of the server)</string>
+    <string name="assistant_test_ok">Connected. Models: %1$s</string>
+    <string name="assistant_answers_group">Answers</string>
+    <string name="assistant_instructions">Your instructions</string>
+    <string name="assistant_instructions_none">None</string>
+    <string name="assistant_instructions_hint">For example: Be informal and point to my calendar for appointments.</string>
+    <string name="assistant_instructions_note">Don\'t enter anything confidential here, it may show up in answers.</string>
+    <string name="assistant_web">Allow web search</string>
+    <string name="assistant_web_summary">Looks up current information. Only a 3DNS LLM server can do this.</string>
+    <string name="assistant_chats_group">Chats with assistant</string>
+    <string name="assistant_chats_none">None yet. Turn it on in a chat\'s info, also for WhatsApp, Signal and other connected networks.</string>
+    <string name="assistant_chat_gone">Deleted chat (tap to remove)</string>
+    <string name="assistant_mode_off">Off</string>
+    <string name="assistant_mode_called">Only when called with @ai</string>
+    <string name="assistant_mode_every">To every message</string>
+    <string name="assistant_mode_note">Everyone in the chat can address it with @ai or reply to its messages. The latest text messages of this chat are sent to your AI server for that.</string>
+    <string name="assistant_explain_mark">Answers come from your account and always start with %1$s, so everyone can tell an AI is writing.</string>
+    <string name="assistant_explain_privacy">For an answer, the latest text messages of the chat including names go to the server you entered. Tell the people involved and only use a server you trust.</string>
+    <string name="assistant_banner">The AI assistant answers every message here</string>
+</resources>

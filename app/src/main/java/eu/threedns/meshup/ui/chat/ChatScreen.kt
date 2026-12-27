@@ -134,6 +134,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import eu.threedns.meshup.data.away
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.call.CallActivity
 import eu.threedns.meshup.call.CallManager
@@ -141,6 +142,7 @@ import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.AwayBanner
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.keepScreenOnWhile
 import eu.threedns.meshup.ui.components.rememberWindowShape
@@ -182,6 +184,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.material.icons.outlined.Timer
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import eu.threedns.meshup.ui.components.MeshToolbarMenu
+import eu.threedns.meshup.ui.components.rememberAwayClock
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
@@ -1568,6 +1571,12 @@ fun ChatScreen(
                     UnknownBanner(onAdd = { vm.addContact() }, onBlock = { confirmBlock = true })
                 }
                 anonymousName?.let { AnonymousBanner(it) }
+                // Abwesenheit des Gegenübers (data.Away): kleines Banner, nur solange sie läuft.
+                if (!isGroup && !inThread) {
+                    val away = remember(peer?.awayAt, peer?.awayUntil) { peer?.away() }
+                    if (away != null && away.activeAt(rememberAwayClock(away))) AwayBanner(header.title, away)
+                }
+                if (!inThread) eu.threedns.meshup.ui.settings.AssistantBanner(conversation)
                 if (!inThread) RadioSpeakingBanner(conversationId)
                 if (isGroup && !inThread) {
                     ongoingCall?.let { call ->

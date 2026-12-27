@@ -1,0 +1,205 @@
+package eu.threedns.meshup.integrations
+
+import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.MessageEntity
+import eu.threedns.meshup.data.db.MessageKind
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Wo und worauf der KI-Assistent antwortet – vor allem: worauf nicht. */
+class AssistantRulesTest {
+    private val now = 1_800_000_000_000L
+
+    private fun m(text: String?, id: String = "m", outgoing: Boolean = false, at: Long = now, sender: String = "anna") =
+        MessageEntity(id = id, conversationId = "c", senderKey = sender, outgoing = outgoing, kind = MessageKind.TEXT, text = text, timestamp = at, sentAt = at)
+
+    private fun conv(type: Int, kind: String? = null, selfKey: String? = null) =
+        ConversationEntity(id = "c", type = type, createdAt = 0, lastActivity = 0, netKind = kind, selfKey = selfKey)
+
+    @Test
+    fun `Zuruf steht als eigenes Wort`() {
+        for (yes in listOf("@ki wie spät?", "Hey @KI, hilf mal", "frag @ai", "@llm: hallo", "(@ki)")) assertTrue(yes, AssistantRules.called(yes))
+        for (no in listOf("kira", "@kira kommst du?", "mail an info@ai.example", "ki", "@kino", "a@ki", null)) assertFalse("$no", AssistantRules.called(no))
+    }
+
+    @Test
+    fun `auf sich selbst und andere Assistenten antwortet er nie`() {
+        for (mode in AssistantMode.entries) {
+            assertFalse(AssistantRules.triggers(m("🤖 Gern! Frag @ki noch einmal"), mode, toAssistant = true))
+            assertFalse(AssistantRules.triggers(m("  🤖 Hallo"), mode, toAssistant = false))
+        }
+    }
+
+    @Test
+    fun `der Modus entscheidet`() {
+        val plain = m("Hallo")
+        val called = m("@ki Hallo")
+        assertFalse(AssistantRules.triggers(called, AssistantMode.OFF, toAssistant = true))
+        assertFalse(AssistantRules.triggers(plain, AssistantMode.CALLED, toAssistant = false))
+        assertTrue(AssistantRules.triggers(plain, AssistantMode.CALLED, toAssistant = true))
+        assertTrue(AssistantRules.triggers(called, AssistantMode.CALLED, toAssistant = false))
+        assertTrue(AssistantRules.triggers(plain, AssistantMode.EVERY, toAssistant = false))
+        // Eigene Nachrichten nur auf Zuruf.
+        assertFalse(AssistantRules.triggers(m("Hallo", outgoing = true), AssistantMode.EVERY, toAssistant = false))
+        assertTrue(AssistantRules.triggers(m("@ki übersetze das", outgoing = true), AssistantMode.CALLED, toAssistant = false))
+    }
+
+    @Test
+    fun `nur auf echte Textnachrichten`() {
+        val mode = AssistantMode.EVERY
+        assertFalse(AssistantRules.triggers(m("Hallo").copy(kind = MessageKind.SYSTEM), mode, false))
+        assertFalse(AssistantRules.triggers(m("Hallo").copy(kind = MessageKind.IMAGE), mode, false))
+        assertFalse(AssistantRules.triggers(m("Hallo").copy(deleted = true), mode, false))
+        assertFalse(AssistantRules.triggers(m("  "), mode, false))
+        assertFalse(AssistantRules.triggers(m("Hallo").copy(forwarded = true), mode, false))
+        assertFalse(AssistantRules.triggers(m("Schön!").copy(storyId = "s"), mode, false))
+        assertFalse(AssistantRules.triggers(m("Einladung").copy(netInvite = "{}"), mode, false))
+    }
+
+    @Test
+    fun `jede Nachricht gibt es nur in Einzelchats, auch in Netzen`() {
+        val every = AssistantMode.EVERY
+        assertEquals(every, AssistantRules.mode(conv(ConversationType.DIRECT), every))
+        assertEquals(every, AssistantRules.mode(conv(ConversationType.NETWORK, "dm"), every))
+        assertEquals(AssistantMode.CALLED, AssistantRules.mode(conv(ConversationType.GROUP), every))
+        assertEquals(AssistantMode.CALLED, AssistantRules.mode(conv(ConversationType.NETWORK, "group"), every))
+        assertEquals(AssistantMode.CALLED, AssistantRules.mode(conv(ConversationType.NETWORK, null), every))
+        // Anonyme Gruppe, Kanal, Status-Chat, Space, Broadcast, Community: gar nicht.
+        assertEquals(AssistantMode.OFF, AssistantRules.mode(conv(ConversationType.GROUP, selfKey = "p"), every))
+        for (kind in listOf("status", "channel", "space")) assertFalse(kind, AssistantRules.available(conv(ConversationType.NETWORK, kind)))
+        assertFalse(AssistantRules.available(conv(ConversationType.BROADCAST)))
+        assertFalse(AssistantRules.available(conv(ConversationType.COMMUNITY)))
+    }
+
+    @Test
+    fun `ohne Schreibrecht schweigt er`() {
+        assertTrue(AssistantRules.mayWrite(conv(ConversationType.DIRECT), admin = false))
+        assertFalse(AssistantRules.mayWrite(conv(ConversationType.GROUP).copy(active = false), admin = true))
+        assertFalse(AssistantRules.mayWrite(conv(ConversationType.GROUP).copy(announce = true), admin = false))
+        assertTrue(AssistantRules.mayWrite(conv(ConversationType.GROUP).copy(announce = true), admin = true))
+        assertFalse(AssistantRules.mayWrite(conv(ConversationType.NETWORK, "dm").copy(netBlocked = true), admin = false))
+        assertFalse(AssistantRules.mayWrite(conv(ConversationType.NETWORK, "group").copy(netReadOnly = true), admin = false))
+    }
+
+    @Test
+    fun `Älteres und die Zeit vor dem Einschalten bleiben ohne Antwort`() {
+        assertTrue(AssistantRules.fresh(m("a", at = now - 60_000), since = 0, now = now))
+        assertFalse(AssistantRules.fresh(m("a", at = now - AssistantRules.WINDOW_MS - 1), since = 0, now = now))
+        assertFalse(AssistantRules.fresh(m("a", at = now - 60_000), since = now - 30_000, now = now))
+    }
+
+    @Test
+    fun `erledigt ist, was beantwortet wurde`() {
+        val q = m("Wann kommst du?", "q")
+        val own = m("Um acht", "o", outgoing = true, at = now + 1)
+        val answer = m("🤖 Das sagt dir Dominic", "a", outgoing = true, at = now + 2).copy(replyToId = "q")
+        assertFalse(AssistantRules.settled(q, emptyList(), summoned = false))
+        assertTrue(AssistantRules.settled(q, listOf(answer), summoned = false))
+        assertTrue(AssistantRules.settled(q, listOf(answer), summoned = true))
+        // Der Nutzer war schneller – auf Zuruf antwortet der Assistent trotzdem.
+        assertTrue(AssistantRules.settled(q, listOf(own), summoned = false))
+        assertFalse(AssistantRules.settled(q, listOf(own), summoned = true))
+        // Die Gegenseite schreibt weiter: eine Antwort auf die letzte genügt.
+        assertTrue(AssistantRules.settled(q, listOf(m("Hallo??", "q2", at = now + 1)), summoned = false))
+        // Hinweise und Anrufe zählen nicht als Antwort.
+        assertFalse(AssistantRules.settled(q, listOf(own.copy(kind = MessageKind.SYSTEM), own.copy(kind = MessageKind.CALL)), summoned = false))
+    }
+
+    @Test
+    fun `eigene Nachricht im Netz bleibt nach der Bestätigung dieselbe`() {
+        val sent = m("@ki hallo", "txn", outgoing = true).copy(netTxn = "txn")
+        val confirmed = sent.copy(id = "\$event")
+        assertEquals(AssistantRules.stableId(sent), AssistantRules.stableId(confirmed))
+        val answer = m("🤖 Hallo", "a", outgoing = true, at = now + 1).copy(replyToId = "txn")
+        assertTrue(AssistantRules.settled(confirmed, listOf(answer), summoned = true))
+    }
+
+    @Test
+    fun `der Verlauf nennt Namen und fasst zusammen`() {
+        val names = mapOf("anna" to "Anna", "ich" to "Dominic")
+        val history = AssistantRules.history(
+            listOf(
+                m("🤖 Ganz alt", "0", outgoing = true, sender = "ich"),
+                m("Hallo", "1"),
+                m("Bist du da?", "2"),
+                m("geheim", "3").copy(viewOnce = true),
+                m("weg", "4").copy(deleted = true),
+                m("🤖 Er ist gleich da", "5", outgoing = true, sender = "ich"),
+                m("Bin da", "6", outgoing = true, sender = "ich"),
+                m("🤖 von Annas Assistent", "7"),
+            ),
+        ) { names.getValue(it.senderKey) }
+        assertEquals(
+            listOf(
+                LlmMessage("user", "Anna: Hallo\nAnna: Bist du da?"),
+                LlmMessage("assistant", "Er ist gleich da"),
+                LlmMessage("user", "Dominic: Bin da\nAnna: 🤖 von Annas Assistent"),
+            ),
+            history,
+        )
+    }
+
+    @Test
+    fun `ein langer Verlauf wird vorn gekürzt, die letzte Nachricht bleibt`() {
+        val long = (1..40).map { m("$it " + "x".repeat(3_000), "$it") }
+        val text = AssistantRules.history(long) { "Anna" }.joinToString("") { it.text }
+        assertTrue(text.length < 13_000)
+        assertTrue("40 xxx" in text)
+        assertFalse("Anna: 1 x" in text)
+    }
+
+    @Test
+    fun `die Antwort ist gekennzeichnet und ohne Nachdenken`() {
+        assertEquals("🤖 Hallo!", AssistantRules.message("<think>Was sage ich?\n\nHm.</think>\n\nHallo!"))
+        assertEquals("🤖 Hallo!", AssistantRules.message("🤖 Hallo!"))
+        assertEquals("🤖 a\n\nb", AssistantRules.message("a\n\n\n\nb"))
+        // Aus dem Verlauf abgeschaute Namen vor der Antwort.
+        for (raw in listOf("KI: Hallo!", "🤖 KI: Hallo!", "**KI-Assistent:** Hallo!", "Dominic: Hallo!", "KI: 🤖 Hallo!")) {
+            assertEquals(raw, "🤖 Hallo!", AssistantRules.message(raw, "Dominic"))
+        }
+        assertEquals("🤖 Kim: das ist ein Name", AssistantRules.message("Kim: das ist ein Name", "Dominic"))
+        // Markdown zeigen Chats nicht an.
+        assertEquals("🤖 Laut Tagesschau (https://www.tagesschau.de/a-1.html) ja.", AssistantRules.message("Laut [Tagesschau](https://www.tagesschau.de/a-1.html) ja."))
+        assertEquals("🤖 https://a.example", AssistantRules.message("[https://a.example](https://a.example)"))
+        assertEquals("🤖 Kurz\n*Wichtig:* 2 ** 3 [x] (y)", AssistantRules.message("## Kurz\n**Wichtig:** 2 ** 3 [x] (y)"))
+        assertNull(AssistantRules.message(""))
+        assertNull(AssistantRules.message("<think>abgeschnitten, nie fertig geworden"))
+        val long = AssistantRules.message("😀".repeat(5_000))!!
+        assertTrue(long.length <= AssistantRules.MAX_ANSWER + 6)
+        assertTrue(long.endsWith(" …"))
+        assertTrue(AssistantRules.isAnswer(long))
+    }
+
+    @Test
+    fun `Obergrenze je Chat und Stunde`() {
+        val limit = AssistantRules.Limit(max = 2, windowMs = 1_000)
+        assertTrue(limit.take("a", 0))
+        assertTrue(limit.take("a", 10))
+        assertFalse(limit.take("a", 20))
+        assertTrue("anderer Chat", limit.take("b", 20))
+        assertTrue("die erste ist abgelaufen", limit.take("a", 1_000))
+        assertFalse(limit.take("a", 1_005))
+    }
+
+    @Test
+    fun `Chats mit Assistent als Text`() {
+        val chats = mapOf("x:ab:!raum:bridge.meshup.invalid" to AssistantChat(AssistantMode.EVERY, 5), "k2" to AssistantChat(AssistantMode.CALLED, 9))
+        assertEquals(chats, AssistantChats.decode(AssistantChats.encode(chats)))
+        assertEquals(emptyMap<String, AssistantChat>(), AssistantChats.decode(null))
+        assertEquals(setOf("ok"), AssistantChats.decode("aus 1 a\nquatsch 1 b\nalle x c\nalle 1 \nalle 1 ok").keys)
+    }
+
+    @Test
+    fun `eingeschaltet gilt erst mit Server, und nie rückwirkend`() {
+        val chats = mapOf("c" to AssistantChat(AssistantMode.EVERY, 100))
+        assertEquals(AssistantMode.OFF, AssistantPrefs(enabled = true, chats = chats).mode("c"))
+        assertEquals(AssistantMode.OFF, AssistantPrefs(enabled = false, url = "https://a.de", chats = chats).mode("c"))
+        val on = AssistantPrefs(enabled = true, url = "https://a.de", since = 500, chats = chats)
+        assertEquals(AssistantChat(AssistantMode.EVERY, 500), on.chat("c"))
+        assertNull(on.chat("andere"))
+    }
+}

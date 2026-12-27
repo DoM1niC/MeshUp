@@ -10882,6 +10882,28 @@ body.has-call-bar #root {
   height: 44px;
 }
 
+/* ------------------------------------------------------------ Abwesenheit des Gegenübers (away.js) */
+
+.away-bar {
+  flex: none;
+  padding: 7px 16px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.away-bar[hidden] {
+  display: none;
+}
+
+.away-text {
+  color: var(--text-2);
+}
+
 /* ------------------------------------------------------------ Chat-Extras: angepinnte Nachrichten */
 
 .pin-bar {

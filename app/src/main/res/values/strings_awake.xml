@@ -18,6 +18,7 @@
     <string name="awake_sos">Your emergency alert is active</string>
     <string name="awake_live_location">Your live location is being shared</string>
     <string name="awake_transfer">A file is being transferred</string>
+    <string name="awake_assistant">The AI assistant is writing an answer</string>
     <!-- %1$s = name of the computer, %2$s = remaining time -->
     <string name="awake_desktop_waiting">Waiting for your computer “%1$s” (%2$s left)</string>
     <string name="awake_desktop_connected">Connected to your computer “%1$s”</string>
@@ -59,6 +60,7 @@
     <string name="awake_held_sos">emergency alert</string>
     <string name="awake_held_live_location">live location</string>
     <string name="awake_held_transfer">transfer</string>
+    <string name="awake_held_assistant">AI assistant</string>
     <string name="awake_held_woken">woken contacts</string>
     <string name="awake_held_desktop">computer</string>
     <string name="awake_held_offline">no internet</string>

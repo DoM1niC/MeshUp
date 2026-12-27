@@ -129,6 +129,22 @@ object VideoTrim {
         return Drag(ClipRange(range.startMs, end), maxMs != null && toMs > highest && highest < d)
     }
 
+    /**
+     * Linken Griff in einem Lied an [toMs] gezogen: wie [dragStart], aber an der Höchstlänge [maxMs] kommt das Ende mit – die
+     * Auswahl ist dort meist nur ein schmales Stück, jeder Zug soll sie an die gewünschte Stelle bringen.
+     */
+    fun pushStart(range: ClipRange, toMs: Long, durationMs: Long, maxMs: Long): ClipRange {
+        val start = toMs.coerceIn(0L, max(0L, range.endMs - minLength(durationMs)))
+        return ClipRange(start, min(range.endMs, start + maxMs))
+    }
+
+    /** Rechten Griff in einem Lied gezogen – wie [pushStart], der Anfang kommt mit. */
+    fun pushEnd(range: ClipRange, toMs: Long, durationMs: Long, maxMs: Long): ClipRange {
+        val d = max(0L, durationMs)
+        val end = toMs.coerceIn(min(d, range.startMs + minLength(d)), d)
+        return ClipRange(max(range.startMs, end - maxMs), end)
+    }
+
     /** Ganze Auswahl verschoben, sodass sie bei [startMs] beginnt – gleich lang, nie über die Ränder. */
     fun moved(range: ClipRange, startMs: Long, durationMs: Long): ClipRange {
         val length = range.lengthMs

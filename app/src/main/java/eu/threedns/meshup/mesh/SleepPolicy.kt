@@ -38,6 +38,9 @@ object SleepPolicy {
         SOS,
         LIVE_LOCATION,
         TRANSFER,
+
+        /** Der KI-Assistent schreibt gerade eine Antwort (integrations.Assistant). */
+        ASSISTANT,
         WOKEN_CONTACTS,
         DESKTOP,
         OFFLINE,
@@ -59,6 +62,7 @@ object SleepPolicy {
         val sos: Boolean = false,
         val liveLocation: Boolean = false,
         val transfers: Boolean = false,
+        val assistant: Boolean = false,
         val wokenContacts: Boolean = false,
         val desktop: Boolean = false,
         /** Standardnetz mit Internet, von Android geprüft (NET_CAPABILITY_VALIDATED). */
@@ -80,6 +84,7 @@ object SleepPolicy {
         s.sos -> Reason.SOS
         s.liveLocation -> Reason.LIVE_LOCATION
         s.transfers -> Reason.TRANSFER
+        s.assistant -> Reason.ASSISTANT
         s.wokenContacts -> Reason.WOKEN_CONTACTS
         s.desktop -> Reason.DESKTOP
         // Ohne Push (und ohne Hintergrund) zählt das Netz nicht – mit Push ohne Hintergrund auch nicht (kein Dauer-Dienst).

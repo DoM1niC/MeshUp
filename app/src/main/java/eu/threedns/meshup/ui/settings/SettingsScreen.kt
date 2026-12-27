@@ -179,6 +179,11 @@ object SettingsPages {
     const val PROXY = "proxy"
     const val STORAGE = "speicher"
     const val ADVANCED = "erweitert"
+
+    /** Unterseiten von [ADVANCED]. */
+    const val AWAY = "abwesenheit"
+    const val MUSIC = "musik"
+    const val ASSISTANT = "assistent"
     const val HELP = "hilfe"
 }
 
@@ -280,6 +285,9 @@ fun SettingsPageScreen(page: String) {
             SettingsPages.PROXY -> R.string.proxy_title
             SettingsPages.STORAGE -> R.string.settings_storage
             SettingsPages.ADVANCED -> R.string.settings_advanced
+            SettingsPages.AWAY -> R.string.away_title
+            SettingsPages.MUSIC -> R.string.dnsmusic_title
+            SettingsPages.ASSISTANT -> R.string.assistant_title
             else -> R.string.settings_help
         },
     )
@@ -307,6 +315,9 @@ fun SettingsPageScreen(page: String) {
                 SettingsPages.PROXY -> ProxyPage()
                 SettingsPages.STORAGE -> StoragePage()
                 SettingsPages.ADVANCED -> AdvancedPage()
+                SettingsPages.AWAY -> AwayPage()
+                SettingsPages.MUSIC -> MusicPage()
+                SettingsPages.ASSISTANT -> AssistantPage()
                 else -> HelpPage()
             }
             Spacer(Modifier.height(24.dp))
@@ -1161,7 +1172,8 @@ private fun UpdateSection() {
 
 /**
  * Erweitert: Dinge, die die meisten nie brauchen – „Verbundene Netze“ (andere Messenger über eine eigene Bridge,
- * Plan „MeshUp-Bridges“). Bewusst unauffällig: eine Zeile, Einzelheiten erst auf der eigenen Seite.
+ * Plan „MeshUp-Bridges“), die Abwesenheit und zwei Dienste auf eigenen Servern: 3DNS Music und der KI-Assistent. Bewusst
+ * unauffällig: je eine Zeile, Einzelheiten erst auf der eigenen Seite.
  */
 @Composable
 private fun AdvancedPage() {
@@ -1175,6 +1187,11 @@ private fun AdvancedPage() {
             stringResource(R.string.net_title),
             if (paired == 0) stringResource(R.string.net_settings_summary_none) else pluralStringResource(R.plurals.net_settings_summary, paired, paired),
         ) { nav.open(eu.threedns.meshup.ui.nav.Networks()) }
+        AwayRow { nav.open(SettingsPage(SettingsPages.AWAY)) }
+    }
+    SettingsGroup(stringResource(R.string.settings_own_servers)) {
+        MusicRow { nav.open(SettingsPage(SettingsPages.MUSIC)) }
+        AssistantRow { nav.open(SettingsPage(SettingsPages.ASSISTANT)) }
     }
 }
 

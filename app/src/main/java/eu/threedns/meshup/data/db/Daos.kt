@@ -199,6 +199,10 @@ data class PinnedRow(
 
 @Dao
 interface ContactDao {
+    /** Wann Kontakte ihre Abwesenheit geändert haben (data.Away) – nur als Anstoß, dass sich etwas getan hat. */
+    @Query("SELECT awayAt FROM contacts WHERE awayAt > 0 ORDER BY `key`")
+    fun observeAwayMarks(): Flow<List<Long>>
+
     @Query("SELECT * FROM contacts WHERE `key` = :key")
     suspend fun get(key: String): ContactEntity?
 
@@ -830,6 +834,24 @@ interface MessageDao {
     /** Letzte Nachrichten beider Seiten (Demo-Daten). */
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind NOT IN (2, 4) AND deleted = 0 ORDER BY timestamp DESC LIMIT :limit")
     suspend fun latestForNotification(conversationId: String, limit: Int): List<MessageEntity>
+
+    /** Neue Textnachrichten (auch eigene) dieser Chats ab [since], neueste zuerst – darauf achtet der KI-Assistent (integrations.Assistant). */
+    @Query("SELECT * FROM messages WHERE conversationId IN (:conversationIds) AND kind = 0 AND deleted = 0 AND timestamp >= :since ORDER BY timestamp DESC LIMIT :limit")
+    fun observeNewTexts(conversationIds: List<String>, since: Long, limit: Int): Flow<List<MessageEntity>>
+
+    /** Textnachrichten eines Chats bzw. Threads [root] (null = Haupt-Timeline) bis [until], neueste zuerst – Verlauf für den KI-Assistenten. */
+    @Query(
+        "SELECT * FROM messages WHERE conversationId = :conversationId AND kind = 0 AND deleted = 0 AND viewOnce = 0 AND timestamp <= :until " +
+            "AND (threadRootId IS :root OR id = :root) ORDER BY timestamp DESC LIMIT :limit",
+    )
+    suspend fun textsUpTo(conversationId: String, until: Long, root: String?, limit: Int): List<MessageEntity>
+
+    /** Alles nach [at] im selben Chat bzw. Thread [root], ohne [exceptId]. */
+    @Query(
+        "SELECT * FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND timestamp >= :at AND id != :exceptId " +
+            "AND threadRootId IS :root ORDER BY timestamp LIMIT 200",
+    )
+    suspend fun since(conversationId: String, at: Long, root: String?, exceptId: String): List<MessageEntity>
 
     /** Eigene Nachrichten eines Chats ab [since] (lokale Zeit), älteste zuerst – zum Nachreichen an neue Gruppenmitglieder. */
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 1 AND deleted = 0 AND kind NOT IN (2, 4) AND timestamp >= :since ORDER BY timestamp LIMIT :limit")

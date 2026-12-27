@@ -178,6 +178,10 @@ object Format {
     fun date(time: Long, withYear: Boolean): String =
         if (withYear) format(pattern("dMMMMyyyy", "d. MMMM yyyy"), time) else format(pattern("dMMMM", "d. MMMM"), time)
 
+    /** „27. Dez.“ bzw. „27. Dez. 2027“ – für schmale Zeilen. */
+    fun shortMonthDate(time: Long, withYear: Boolean): String =
+        format(if (withYear) pattern("dMMMyyyy", "d. MMM yyyy") else pattern("dMMM", "d. MMM"), time)
+
     /** Wie weit liegt [day] vor [today]? Für „Heute“, „Gestern“, Wochentag (bis sechs Tage zurück) bzw. Datum. */
     internal enum class DayKind { TODAY, YESTERDAY, WEEKDAY, DATE }
 

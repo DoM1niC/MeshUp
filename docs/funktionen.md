@@ -43,6 +43,7 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - [Speicher verwalten](#speicher-verwalten)
 - [Am Computer (MeshUp Desktop)](#am-computer-meshup-desktop)
 - [Netz](#netz)
+- [Musik und KI-Assistent](#musik-und-ki-assistent)
 - [Sprache](#sprache)
 - [Updates](#updates)
 
@@ -638,6 +639,18 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   denn ein Status lässt sich danach nicht mehr ändern. Im Betrachter steht sie als Karte (Bild,
   Titel, Beschreibung, Domain) unter dem Text bzw. über der Bildunterschrift, auf jedem
   Hintergrund lesbar – in App, am Computer und im Browser; ältere Versionen zeigen nur den Text
+- **Musik im Status (3DNS Music, freiwillig):** Ist unter Einstellungen > Erweitert > 3DNS Music ein
+  Server eingetragen, steht im Editor von Text-, Foto- und Video-Status ein Noten-Knopf. Die Auswahl
+  zeigt „Läuft gerade“ und die Lieblingssongs, mit Suche nach Titel, Künstler und Album. Danach wählt
+  man den **Ausschnitt** wie beim Zuschneiden eines Videos: Wellenform des Liedes mit zwei Griffen,
+  Verschieben im Ganzen oder sekundenweise, die Auswahl läuft in Schleife (Vorschlag 30 Sekunden,
+  höchstens 90, unter einem Video höchstens dessen Länge). Aus Text bzw. Foto wird damit ein **Video mit
+  Ton** (H.264/AAC, MP4), bei einem Video ersetzt die Musik den Ton – so hören sie alle, auch mit
+  älteren Versionen, am Computer, unter iOS und in WhatsApp. Cover, Titel und Künstler sind als Karte ins
+  Bild eingebrannt: auf Fotos und Videos eine Ebene wie ein Sticker (verschieben, vergrößern, drehen; im
+  Papierkorb ist auch die Musik weg), im Textstatus unter dem Text, ohne Text das Cover groß. Links
+  und Erwähnungen im Text stehen zusätzlich antippbar darunter, ohne Linkvorschau. Verschickt wird nur
+  der Ausschnitt, nie die Adresse des Servers. Auswählen geht nur in der Android-App
 - Wer den Status sieht: Meine Kontakte, außer …, nur teilen mit …; Videos kommen P2P in Blöcken
 - Neue Kontakte sehen auch laufende Status von vor dem Hinzufügen (mit ihrer Restlaufzeit);
   gelöschte oder blockierte Kontakte verschwinden aus „Aktuelles"
@@ -827,6 +840,15 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   ältere Versionen überlesen es; Regeln in `data/ContactRequests.kt`). Am Computer und im Browser ab Funktionsstufe 31 eine
   Karte an der Erwähnung bzw. am Absender mit denselben Aktionen, „Kontaktanfrage senden“ auch in der Info zum Mitglied;
   ältere Handys öffnen wie bisher gleich die Info
+- **Abwesenheit** (Einstellungen > Erweitert > Abwesenheit): Zeitraum von – bis und auf Wunsch ein kurzer
+  Text (höchstens 200 Zeichen). So lange steht bei den Kontakten im Einzelchat ein kleines Banner „Anna
+  ist abwesend: 2. Jan., 14:00 – 5. Jan., 09:30“ mit dem Text darunter; es kommt und geht von selbst,
+  auch am Computer und im Browser. Nur ein Hinweis: Nachrichten kommen an wie immer, automatisch
+  geantwortet wird nicht. Sie geht an gespeicherte Kontakte und an alle, die das eigene Profil haben,
+  nicht an Blockierte; neue Kontakte erfahren sie mit dem Profil (`Payload.Away`,
+  `Payload.Profile.away`, `data/Away.kt`). Ohne Weckruf: Schlafende Geräte bekommen sie mit der nächsten
+  Verbindung. Sie gilt auf allen eigenen Geräten. Kontakte in verbundenen Netzen sehen sie nicht, ältere
+  Versionen überlesen sie
 - **Kontakte aus dem Adressbuch finden (freiwillig):** Mit SIM-Karte fragt MeshUp einmal (bei
   der Einrichtung bzw. als Karte in der Chatliste), ob die eigene Nummer verknüpft werden soll –
   vorausgefüllt von der SIM, sonst von Hand, dazu optional eine E-Mail-Adresse. Unter
@@ -1264,6 +1286,32 @@ dabei (aktuell Stufe 57); mit älterer App ist es gesperrt und sagt warum.
   Schalter, die Dienst-Benachrichtigung und die Akku-Optimierung stehen unter
   [Push und Hintergrund](push-und-hintergrund.md)
 - Feste Adressen (host:port) für Netze ohne Gerätesuche, z. B. VPN/Tailscale/WireGuard
+
+## Musik und KI-Assistent
+
+Beides ist freiwillig, aus und unter Einstellungen > Erweitert zu finden. Man trägt die Adresse des eigenen
+Servers und ein API-Token ein; „Verbindung testen“ sagt, ob beides stimmt. Adresse und Token bleiben auf
+diesem Gerät (das Token mit dem Schlüssel des Android Keystore verschlüsselt), nicht im Backup und nicht
+auf den anderen eigenen Geräten. Nur https; Weiterleitungen folgt die App nicht, damit das Token nie an
+einen anderen Server geht. Ist ein Proxy eingeschaltet, gehen die Anfragen darüber.
+
+- **3DNS Music:** Musik im Status, siehe [Status](#status-stories)
+- **KI-Assistent:** antwortet in Chats, in denen man ihn einschaltet (Zeile „KI-Assistent“ in der Info von
+  Kontakt, Gruppe oder Netz-Chat) – auch in WhatsApp, Signal, Matrix und den anderen verbundenen Netzen.
+  Server ist 3DNS LLM oder jeder mit OpenAI-Schnittstelle (`/v1/chat/completions`)
+  - **Nur auf Zuruf:** Jemand im Chat schreibt „@ki“ (auch „@ai“, „@llm“) oder antwortet auf eine
+    Nachricht des Assistenten. Das gilt auch für eigene Nachrichten, auch vom Computer
+  - **Auf jede Nachricht:** nur in Einzelchats. Kommen mehrere kurz nacheinander, gibt es eine Antwort;
+    schreibt man selbst, bevor er fertig ist, schweigt er. Über dem Chat steht dann ein Hinweis
+  - Antworten kommen vom eigenen Konto und beginnen immer mit 🤖. Auf so gekennzeichnete Nachrichten
+    antwortet er nie, damit sich zwei Assistenten nicht endlos schreiben; höchstens 20 Antworten je Chat
+    und Stunde. Auf Nachrichten, die älter als 15 Minuten sind oder vor dem Einschalten kamen, antwortet
+    er nicht
+  - Ans Modell gehen die letzten 24 Textnachrichten des Chats bzw. Threads mit Namen, keine Bilder und nichts zum
+    einmaligen Ansehen, dazu feste Regeln (keine Zusagen, nicht als Mensch ausgeben) und eigene
+    Anweisungen. „Websuche erlauben“ nutzt die öffentlichen Werkzeuge eines 3DNS-LLM-Servers
+  - Nicht in anonymen Gruppen, Broadcast-Listen, Communitys, Kanälen und ohne Schreibrecht. Er läuft nur auf
+    dem Hauptgerät; im Hintergrund hält eine laufende Antwort die App wach (`integrations/`)
 
 ## Sprache
 

@@ -7,7 +7,7 @@ import eu.threedns.meshup.mesh.protocol.OwnSettingInfo
  * Mehrgeräte Phase 4: welche Einstellungen sich zwischen den eigenen Geräten abgleichen und wie sie als Text gehen
  * (Payload.OwnSettings). Genau die Konto-Einstellungen, die auch beim Koppeln mitkommen ([AccountSettings]): Lesebestätigungen,
  * „tippt …“, Sichtbarkeiten von Profilbild, Info, „zuletzt online“ und „online“, wer in Gruppen aufnehmen darf, Unbekannte
- * stummschalten, Standard-Nachrichtendauer, Link- und Kartenvorschauen, wer den Status sieht, ob andere ihn speichern dürfen
+ * stummschalten, Standard-Nachrichtendauer, Link- und Kartenvorschauen, Abwesenheit, wer den Status sieht, ob andere ihn speichern dürfen
  * und welche Status stummgeschaltet sind (je Kontakt ein Eintrag, damit gleichzeitige Änderungen an verschiedenen Kontakten beide gelten).
  * Dazu die Filter-Chips über der Chatliste (devices.ChatFilterOrder): Reihenfolge und „ausgeblendet“ je eingebautem Filter
  * und je Netz-Chip (`chatFilterPos:@unread`, `chatFilterHidden:@groups`, `chatFilterPos:@net:whatsapp` …) – je Chip ein
@@ -35,6 +35,9 @@ object AccountSync {
     const val STORY_ONLY = "storyOnly"
     const val STORY_ALLOW_SAVE = "storyAllowSave"
 
+    /** Eigene Abwesenheit (data.OwnAway) – ein Eintrag für Zeitraum und Text, damit nie die Hälfte gilt. */
+    const val AWAY = "away"
+
     /** Status eines Kontakts stummgeschaltet: „storyMuted:<Schlüssel>“ = "1" bzw. "0". */
     const val STORY_MUTED_PREFIX = "storyMuted:"
 
@@ -61,6 +64,7 @@ object AccountSync {
     val KEYS: List<String> = listOf(
         READ_RECEIPTS, TYPING, PHOTO_VISIBILITY, ABOUT_VISIBILITY, LAST_SEEN_VISIBILITY, ONLINE_VISIBILITY, GROUPS_ADD,
         SILENCE_UNKNOWN, DEFAULT_TIMER, LINK_PREVIEWS, MAP_PREVIEWS, STORY_PRIVACY, STORY_EXCEPT, STORY_ONLY, STORY_ALLOW_SAVE,
+        AWAY,
     )
 
     /** Höchstens so viele Einträge je Abgleich bzw. Schlüssel in einer Auswahl. */
@@ -96,6 +100,7 @@ object AccountSync {
         STORY_EXCEPT -> keys(s.storyExcept)
         STORY_ONLY -> keys(s.storyOnly)
         STORY_ALLOW_SAVE -> bool(s.storyAllowSave)
+        AWAY -> s.away.encode()
         else -> {
             val pos = filterOf(key, FILTER_POS_PREFIX)
             val hidden = filterOf(key, FILTER_HIDDEN_PREFIX)
@@ -129,6 +134,7 @@ object AccountSync {
         STORY_EXCEPT -> keys(value)?.let { s.copy(storyExcept = it) }
         STORY_ONLY -> keys(value)?.let { s.copy(storyOnly = it) }
         STORY_ALLOW_SAVE -> bool(value)?.let { s.copy(storyAllowSave = it) }
+        AWAY -> OwnAway.decode(value)?.let { s.copy(away = it) }
         else -> {
             val pos = filterOf(key, FILTER_POS_PREFIX)
             val hidden = filterOf(key, FILTER_HIDDEN_PREFIX)

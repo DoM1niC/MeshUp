@@ -1005,7 +1005,7 @@ test('Oberfläche, Stufe 65: Umfrage, „Später posten“, Liste „Geplant“,
 // ---------------------------------------------------------------- Stufe 66
 
 test('Stufe 66: Funktionen des Feeds, keine neue Anfrage', () => {
-  assert.equal(C.API_LEVEL, 66);
+  assert.ok(C.API_LEVEL >= 66);
   for (const f of ['feedPollMulti', 'feedPollEnd', 'feedPollVoters', 'feedScheduleEdit', 'feedFileReady']) {
     assert.equal(C.FEATURE_LEVEL[f], 66, f);
     assert.ok(!C.supports(65, f), f);

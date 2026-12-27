@@ -299,13 +299,29 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
     /** Linkvorschau im Editor (Text-Status bzw. Bildunterschrift) – nur mit eingeschalteten Linkvorschauen. */
     val linkDraft = StoryLinkDraft(viewModelScope, enabled = { c.settings.settings.value.linkPreviews })
 
+    /**
+     * Gewählte Musik (3DNS Music): Aus dem Status wird damit ein Video mit Ton. Die Karte mit Cover und Titel zeichnen die Editoren
+     * vor dem Posten ins Bild ([MusicCard]).
+     */
+    val music = MutableStateFlow<StoryMusic?>(null)
+
     // Senden läuft im App-Bereich weiter, auch wenn man den Editor schon verlassen hat.
     // [alsoNet] (P6): auch als Status im Netz einer Bridge (Schalter „Auch als WhatsApp-Status“). Die Linkvorschau aus dem
     // Editor geht mit; lädt sie noch, holt das Repository sie vor dem Verteilen (kurz).
     // [mentions]: Erwähnungen im Text, wie getippt (Bereiche im ungekürzten Text) – das Repository kürzt und prüft sie.
-    fun postImage(bitmap: Bitmap, caption: String?, alsoNet: Boolean = false, mentions: List<Mention> = emptyList()) {
-        val link = linkDraft.take(caption.orEmpty())
-        c.appScope.launch { post { repo.postImage(bitmap, caption, alsoNet, link.link, link.fetch, mentions) } }
+    /** [linkCard]: false = ohne Linkvorschau, der Link steht dann nur in der Bildunterschrift. */
+    fun postImage(bitmap: Bitmap, caption: String?, alsoNet: Boolean = false, mentions: List<Mention> = emptyList(), linkCard: Boolean = true) {
+        val link = if (linkCard) linkDraft.take(caption.orEmpty()) else StoryLinkDraft.Pick(null, fetch = false)
+        val sound = music.value?.sound
+        c.appScope.launch {
+            post {
+                if (sound != null) {
+                    repo.postStill(bitmap, sound, caption, alsoNet, link.link, link.fetch, mentions)
+                } else {
+                    repo.postImage(bitmap, caption, alsoNet, link.link, link.fetch, mentions)
+                }
+            }
+        }
     }
 
     /** [clip]: im Editor gewählter Ausschnitt (höchstens [eu.threedns.meshup.data.Stories.MAX_VIDEO_MS]); null = wie bisher. */
@@ -318,7 +334,8 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
         mentions: List<Mention> = emptyList(),
     ) {
         val link = linkDraft.take(caption.orEmpty())
-        c.appScope.launch { post { repo.postVideo(uri, overlay, caption, alsoNet, link.link, link.fetch, clip, mentions) } }
+        val sound = music.value?.sound
+        c.appScope.launch { post { repo.postVideo(uri, overlay, caption, alsoNet, link.link, link.fetch, clip, mentions, sound) } }
     }
 
     fun postText(text: String, background: Int, font: Int, textScale: Float, alsoNet: Boolean = false, mentions: List<Mention> = emptyList()) {

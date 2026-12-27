@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dienste auf eigenen Servern (integrations, Einstellungen → Erweitert): Deutsch. Englisch (Standard) in values. -->
+<resources>
+    <!-- Gemeinsam: Zugang zu einem eigenen Server -->
+    <string name="server_group">Server</string>
+    <string name="server_access">Adresse und API-Token</string>
+    <string name="server_none">Nicht eingetragen</string>
+    <string name="server_missing">Erst Adresse und Token eintragen</string>
+    <string name="server_url">Adresse</string>
+    <string name="server_url_hint">Zum Beispiel https://dienst.example.org</string>
+    <string name="server_url_bad">Keine gültige https-Adresse</string>
+    <string name="server_token">API-Token</string>
+    <string name="server_token_show">Token anzeigen</string>
+    <string name="server_token_hide">Token verbergen</string>
+    <string name="server_save">Speichern</string>
+    <string name="server_test">Verbindung testen</string>
+    <string name="server_test_summary">Prüft Adresse und Token</string>
+    <string name="server_testing">Wird geprüft …</string>
+    <string name="server_ok">Verbunden, das Token ist gültig</string>
+    <string name="server_remove">Zugang entfernen</string>
+    <string name="server_remove_summary">Löscht Adresse und Token von diesem Gerät</string>
+    <string name="server_local_note">Adresse und Token bleiben auf diesem Gerät, das Token verschlüsselt. Sie sind weder im Backup noch auf deinen anderen Geräten.</string>
+    <string name="server_unreachable">Server nicht erreichbar. Prüfe Adresse und Internetverbindung.</string>
+    <string name="server_denied">Der Server lehnt das Token ab</string>
+    <string name="server_busy">Der Server ist gerade ausgelastet oder das Kontingent ist verbraucht</string>
+    <string name="server_moved">Die Adresse leitet weiter auf %1$s. Trage die richtige Adresse ein.</string>
+    <string name="server_unexpected">Unerwartete Antwort (%1$s). Ist das der richtige Server?</string>
+
+    <!-- 3DNS Music -->
+    <string name="dnsmusic_title">3DNS Music</string>
+    <string name="dnsmusic_row_off">Musik im Status teilen</string>
+    <string name="dnsmusic_row_on">An · %1$s</string>
+    <string name="dnsmusic_use">3DNS Music verwenden</string>
+    <string name="dnsmusic_use_summary">Musik-Knopf beim Erstellen eines Status</string>
+    <string name="dnsmusic_token_hint">In 3DNS Music unter Einstellungen → API-Tokens erstellen</string>
+    <string name="dnsmusic_explain">Du suchst einen Titel und den Ausschnitt aus. Aus deinem Text, Foto oder Video wird damit ein Video mit Musik, das alle abspielen können, auch in WhatsApp und den anderen Netzen. Cover, Titel und Künstler stehen als Karte im Bild.</string>
+    <string name="dnsmusic_share_note">Verschickt wird nur der gewählte Ausschnitt, höchstens 90 Sekunden. Die Adresse deines Servers sieht niemand.</string>
+    <string name="dnsmusic_pick">Musik hinzufügen</string>
+    <string name="dnsmusic_pick_title">Musik für deinen Status</string>
+    <string name="dnsmusic_search">Titel, Künstler oder Album</string>
+    <string name="dnsmusic_search_clear">Suche leeren</string>
+    <string name="dnsmusic_now">Läuft gerade</string>
+    <string name="dnsmusic_liked">Lieblingssongs</string>
+    <string name="dnsmusic_no_hits">Keine Titel gefunden</string>
+    <string name="dnsmusic_no_likes">Noch keine Lieblingssongs. Suche oben nach einem Titel.</string>
+    <string name="dnsmusic_trim_title">Ausschnitt wählen</string>
+    <string name="dnsmusic_trim_video">Wie dein Video: höchstens %1$s</string>
+    <string name="dnsmusic_earlier">Eine Sekunde früher</string>
+    <string name="dnsmusic_later">Eine Sekunde später</string>
+    <string name="dnsmusic_remove">Musik entfernen</string>
+    <string name="dnsmusic_no_file">Diesen Titel hat dein Server nicht als Datei. Wähle einen anderen.</string>
+    <string name="dnsmusic_unplayable">Titel lässt sich nicht abspielen (%1$s)</string>
+    <string name="dnsmusic_retry">Erneut versuchen</string>
+
+    <!-- KI-Assistent -->
+    <string name="assistant_title">KI-Assistent</string>
+    <string name="assistant_row_off">Antwortet in Chats, die du auswählst</string>
+    <string name="assistant_row_none">An, noch in keinem Chat eingeschaltet</string>
+    <plurals name="assistant_row_on">
+        <item quantity="one">An in %1$d Chat</item>
+        <item quantity="other">An in %1$d Chats</item>
+    </plurals>
+    <string name="assistant_use">KI-Assistent verwenden</string>
+    <string name="assistant_use_summary">Antwortet nur in Chats, in denen du ihn einschaltest</string>
+    <string name="assistant_primary_only">Der Assistent antwortet nur auf deinem Hauptgerät. Richte ihn dort ein.</string>
+    <string name="assistant_problem">Letzte Antwort fehlgeschlagen</string>
+    <string name="assistant_limited">Obergrenze erreicht: höchstens %1$d Antworten je Chat und Stunde</string>
+    <string name="assistant_token_hint">3DNS LLM oder ein anderer Server mit OpenAI-Schnittstelle</string>
+    <string name="assistant_model">Modell</string>
+    <string name="assistant_model_default">Automatisch (erstes Modell des Servers)</string>
+    <string name="assistant_test_ok">Verbunden. Modelle: %1$s</string>
+    <string name="assistant_answers_group">Antworten</string>
+    <string name="assistant_instructions">Eigene Anweisungen</string>
+    <string name="assistant_instructions_none">Keine</string>
+    <string name="assistant_instructions_hint">Zum Beispiel: Duze alle und verweise bei Terminen auf meinen Kalender.</string>
+    <string name="assistant_instructions_note">Trage hier nichts Vertrauliches ein, es kann in Antworten auftauchen.</string>
+    <string name="assistant_web">Websuche erlauben</string>
+    <string name="assistant_web_summary">Schlägt Aktuelles nach. Das kann nur ein 3DNS-LLM-Server.</string>
+    <string name="assistant_chats_group">Chats mit Assistent</string>
+    <string name="assistant_chats_none">Noch keine. Schalte ihn in der Info eines Chats ein, auch bei WhatsApp, Signal und anderen verbundenen Netzen.</string>
+    <string name="assistant_chat_gone">Gelöschter Chat (antippen zum Entfernen)</string>
+    <string name="assistant_mode_off">Aus</string>
+    <string name="assistant_mode_called">Nur auf Zuruf mit @ki</string>
+    <string name="assistant_mode_every">Auf jede Nachricht</string>
+    <string name="assistant_mode_note">Alle im Chat können ihn mit @ki ansprechen oder auf seine Nachrichten antworten. Dafür gehen die letzten Textnachrichten dieses Chats an deinen KI-Server.</string>
+    <string name="assistant_explain_mark">Antworten kommen von deinem Konto und beginnen immer mit %1$s. So erkennen alle, dass eine KI schreibt.</string>
+    <string name="assistant_explain_privacy">Für eine Antwort gehen die letzten Textnachrichten des Chats samt Namen an den eingetragenen Server. Sag den Beteiligten Bescheid und nutze nur einen Server, dem du vertraust.</string>
+    <string name="assistant_banner">Der KI-Assistent antwortet hier auf jede Nachricht</string>
+</resources>

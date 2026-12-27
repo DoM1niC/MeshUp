@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -268,6 +269,11 @@ fun StoryEditorScreen(
     // wird nur im Effekt gelesen – sonst setzte jeder Tastendruck den ganzen Editor neu zusammen.
     val draft by vm.linkDraft.state.collectAsStateWithLifecycle()
     LaunchedEffect(caption) { snapshotFlow { caption.state.text.toString() }.collect { vm.linkDraft.update(it) } }
+    // Musik aus 3DNS Music (Einstellungen → Erweitert): Karte als Ebene auf dem Bild, der Ausschnitt läuft im Editor mit.
+    val musicPrefs by container.integrations.music.collectAsStateWithLifecycle()
+    val music by vm.music.collectAsStateWithLifecycle()
+    var pickMusic by remember { mutableStateOf(false) }
+    var trimMusic by remember { mutableStateOf(false) }
     var emojiPicker by remember { mutableStateOf(false) }
     var mediaSize by remember { mutableStateOf(IntSize.Zero) }
     // Wo das Bild auf der Editorfläche liegt – die Ebenen-Geste rechnet von dort in Bildkoordinaten um.
@@ -292,6 +298,18 @@ fun StoryEditorScreen(
         overlays.removeAll { it.id == id }
         layerSizes.remove(id)
         if (selectedId == id) selectedId = null
+        // Karte im Papierkorb: Die Musik ist damit auch weg.
+        if (overlays.none { it.sticker == MusicCard.ID }) vm.music.value = null
+    }
+
+    /** Musik gewählt bzw. geändert: neue Karte an der bisherigen Stelle, sonst unten auf dem Bild. */
+    fun setMusic(chosen: StoryMusic) {
+        vm.music.value = chosen
+        work.stickers[MusicCard.ID] = MusicCard.render(chosen.loaded.track, chosen.loaded.cover)
+        if (overlays.none { it.sticker == MusicCard.ID }) {
+            overlays.add(StoryOverlay(nextId, "", android.graphics.Color.WHITE, emoji = false, y = MusicCard.LAYER_Y, scale = MusicCard.LAYER_SCALE, sticker = MusicCard.ID))
+            selectedId = nextId++
+        }
     }
 
     /** Sticker [id] aus der eigenen Sammlung als neue Ebene – wie ein Emoji, nur größer. */
@@ -330,7 +348,7 @@ fun StoryEditorScreen(
         val stickers = list.mapNotNull { it.sticker }.distinct()
         val images = stickers.mapNotNull { id -> work.stickers[id]?.let { id to it } }.toMap()
         // Wie gesendete Sticker: nach vorn in „Zuletzt benutzt“ (auch wenn der Editor gleich zu ist).
-        container.appScope.launch { container.stickers.markUsed(stickers) }
+        container.appScope.launch { container.stickers.markUsed(stickers - MusicCard.ID) }
         // Ungekürzt samt Erwähnungen – das Repository kürzt den Text und rückt die Bereiche mit (Stories.outgoingMentions).
         val text = caption.finish().takeIf { it.isNotBlank() }
         val mentions = caption.mentions
@@ -427,7 +445,7 @@ fun StoryEditorScreen(
                     },
             ) {
                 if (video) {
-                    LocalVideoPreview(uri, clip, paused = trimming)
+                    LocalVideoPreview(uri, clip, paused = trimming || pickMusic || trimMusic, muted = music != null)
                 } else {
                     bitmap?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize()) }
                 }
@@ -516,6 +534,7 @@ fun StoryEditorScreen(
                     if (video && videoMs > 0) {
                         ToolButton(Icons.Filled.ContentCut, stringResource(R.string.video_trim_open)) { trimming = true }
                     }
+                    if (musicPrefs.active) ToolButton(Icons.Filled.MusicNote, stringResource(R.string.dnsmusic_pick)) { pickMusic = true }
                     ToolButton(Icons.Filled.EmojiEmotions, stringResource(R.string.story_emoji_tool)) { emojiPicker = true }
                     ToolButton(Icons.Filled.TextFields, stringResource(R.string.story_text_tool)) {
                         editingId = null
@@ -562,6 +581,14 @@ fun StoryEditorScreen(
                             .padding(bottom = 8.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(onClickLabel = stringResource(R.string.video_trim_open)) { trimming = true },
+                    )
+                }
+                music?.let { m ->
+                    MusicChip(
+                        m,
+                        onEdit = { trimMusic = true },
+                        onRemove = { overlays.firstOrNull { it.sticker == MusicCard.ID }?.let { removeLayer(it.id) } ?: run { vm.music.value = null } },
+                        modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }
                 val captionField: @Composable (Modifier) -> Unit = { fieldModifier ->
@@ -648,9 +675,41 @@ fun StoryEditorScreen(
             onDismiss = { trimming = false },
             onDone = { result ->
                 clip = result
+                // Kürzer geschnitten: Die Musik endet mit dem Video.
+                vm.music.value = vm.music.value?.let { StoryMusic(it.loaded, it.sound.limited(result?.lengthMs ?: videoMs).clip) }
                 trimming = false
             },
         )
+    }
+
+    // Unter ein Video passt höchstens so viel Musik, wie es (zugeschnitten) lang ist.
+    val videoLength = if (video) clip?.lengthMs ?: videoMs else 0L
+    if (pickMusic) {
+        MusicPickerSheet(
+            musicPrefs,
+            videoMs = videoLength,
+            onPick = {
+                setMusic(it)
+                pickMusic = false
+            },
+            onDismiss = { pickMusic = false },
+        )
+    }
+    music?.let { m ->
+        MusicLoop(m, paused = trimming || pickMusic || trimMusic)
+        if (trimMusic) {
+            MusicTrimDialog(
+                m.loaded,
+                initial = m.range,
+                videoMs = videoLength,
+                maxStatusMs = Stories.MAX_VIDEO_MS,
+                onDismiss = { trimMusic = false },
+                onDone = {
+                    vm.music.value = StoryMusic(m.loaded, it)
+                    trimMusic = false
+                },
+            )
+        }
     }
 
     if (emojiPicker) {
@@ -782,7 +841,7 @@ private fun StickerLayer(overlay: StoryOverlay, sticker: Bitmap, mediaSize: IntS
     val image = remember(sticker) { sticker.asImageBitmap() }
     Image(
         image,
-        stringResource(R.string.sticker_label),
+        stringResource(if (overlay.sticker == MusicCard.ID) R.string.dnsmusic_title else R.string.sticker_label),
         contentScale = ContentScale.Fit,
         modifier = Modifier
             .layout { measurable, constraints ->
@@ -1186,10 +1245,10 @@ fun PrivacyChip(privacy: Int, onClick: () -> Unit) {
 
 /**
  * Vorschau des gewählten Videos in Schleife (mit Software-Decoder als Rückfall) – zugeschnitten nur der Ausschnitt [clip].
- * [paused]: solange der Zuschnitt offen ist (der spielt selbst).
+ * [paused]: solange der Zuschnitt offen ist (der spielt selbst); [muted]: Musik ersetzt den Ton des Videos.
  */
 @Composable
-private fun LocalVideoPreview(uri: Uri, clip: ClipRange?, paused: Boolean) {
+private fun LocalVideoPreview(uri: Uri, clip: ClipRange?, paused: Boolean, muted: Boolean) {
     val context = LocalContext.current
     var softwareDecoder by remember(uri) { mutableStateOf(false) }
     val player = remember(uri, softwareDecoder) {
@@ -1215,7 +1274,8 @@ private fun LocalVideoPreview(uri: Uri, clip: ClipRange?, paused: Boolean) {
         player.playWhenReady = !paused
         onPauseOrDispose { player.playWhenReady = false }
     }
-    eu.threedns.meshup.ui.components.SingleSoundSource(player)
+    LaunchedEffect(player, muted) { player.volume = if (muted) 0f else 1f }
+    eu.threedns.meshup.ui.components.SingleSoundSource(player, muted)
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {

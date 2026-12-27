@@ -16,6 +16,8 @@ import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaPreparation
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.PreparationProgress
+import eu.threedns.meshup.files.Soundtrack
+import eu.threedns.meshup.files.StillVideo
 import eu.threedns.meshup.files.VideoPresets
 import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.files.withWhiteBackground
@@ -40,6 +42,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.util.UUID
 
 /**
@@ -268,15 +271,58 @@ class StoryRepository(
         fetchLink: Boolean = false,
         clip: ClipRange? = null,
         mentions: List<Mention> = emptyList(),
+        /** Musik (3DNS Music) statt des Tons aus dem Video. */
+        sound: Soundtrack? = null,
     ): String? {
         _uploading.value = 0f
         try {
             return prep.item(PreparationProgress.Kind.STATUS, null) { report ->
-                prepareVideo(uri, overlay, caption, report, alsoNet, link, fetchLink, clip, mentions) { _uploading.value = it }
+                prepareVideo(uri, overlay, caption, report, alsoNet, link, fetchLink, clip, mentions, sound) { _uploading.value = it }
             }
         } finally {
             _uploading.value = null
         }
+    }
+
+    /**
+     * Foto- oder Textstatus mit Musik: Aus dem fertigen Bild [image] (Text, Ebenen und Musikkarte schon darauf) und dem Ausschnitt
+     * [sound] wird ein Video-Status – den spielen auch ältere Versionen, Computer, iOS und andere Netze (WhatsApp) mit Ton.
+     */
+    suspend fun postStill(
+        image: Bitmap,
+        sound: Soundtrack,
+        caption: String?,
+        alsoNet: Boolean = false,
+        link: LinkPreviewInfo? = null,
+        fetchLink: Boolean = false,
+        mentions: List<Mention> = emptyList(),
+    ): String? {
+        _uploading.value = 0f
+        try {
+            return prep.item(PreparationProgress.Kind.STATUS, null) { report ->
+                val music = sound.limited(Stories.MAX_VIDEO_MS)
+                val video = transcoding { software ->
+                    compressor.stillVideo(image, music, software) {
+                        _uploading.value = it
+                        report(it * 0.95f)
+                    }
+                }
+                val (width, height) = StillVideo.size(image.width, image.height)
+                publishVideo(video, width, height, music.clip.lengthMs, caption, report, alsoNet, link, fetchLink, mentions)
+            }
+        } finally {
+            _uploading.value = null
+        }
+    }
+
+    /** Umwandeln mit dem Hardware-Decoder; scheitert es, noch einmal mit dem Software-Decoder ([block] mit true). */
+    private suspend fun transcoding(block: suspend (Boolean) -> File): File = try {
+        block(false)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Hardware-Decoder gescheitert, versuche Software-Decoder: ${e.message}")
+        block(true)
     }
 
     /** [report]: Fortschritt für die Benachrichtigung – Umwandeln fast alles, Verschlüsseln den Rest. */
@@ -290,6 +336,7 @@ class StoryRepository(
         fetchLink: Boolean,
         requested: ClipRange?,
         mentions: List<Mention>,
+        sound: Soundtrack?,
         uploading: (Float) -> Unit,
     ): String? {
         val onProgress = { p: Float ->
@@ -301,14 +348,28 @@ class StoryRepository(
         val plan = VideoPresets.plan(info, MediaQuality.MEDIUM)
             .copy(transcode = true, audioBitrate = VideoPresets.audioBitrateKeeping(info, MediaQuality.MEDIUM))
         val clip = VideoTrim.forStatus(requested, info.durationMs, Stories.MAX_VIDEO_MS)
-        val video = try {
-            compressor.transcode(uri, info, plan, overlay = overlay, clip = clip, onProgress = onProgress)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Hardware-Decoder gescheitert, versuche Software-Decoder: ${e.message}")
-            compressor.transcode(uri, info, plan, softwareDecoder = true, overlay = overlay, clip = clip, onProgress = onProgress)
+        val video = transcoding { software ->
+            compressor.transcode(uri, info, plan, softwareDecoder = software, overlay = overlay, clip = clip, sound = sound, onProgress = onProgress)
         }
+        return publishVideo(video, plan.width, plan.height, clip?.lengthMs ?: info.durationMs, caption, report, alsoNet, link, fetchLink, mentions)
+    }
+
+    /**
+     * Fertiges Video [video] als Status anbieten und verteilen; die Datei ist danach weg. [width], [height] und [durationMs] gelten,
+     * falls sich das Ergebnis nicht ausmessen lässt.
+     */
+    private suspend fun publishVideo(
+        video: File,
+        width: Int,
+        height: Int,
+        durationMs: Long,
+        caption: String?,
+        report: (Float) -> Unit,
+        alsoNet: Boolean,
+        link: LinkPreviewInfo?,
+        fetchLink: Boolean,
+        mentions: List<Mention>,
+    ): String? {
         try {
             val id = UUID.randomUUID().toString()
             val fileUri = Uri.fromFile(video)
@@ -319,9 +380,9 @@ class StoryRepository(
                 report(0.95f + it * 0.05f)
             }.copy(
                 thumbnail = thumb?.first,
-                width = probed?.width ?: plan.width,
-                height = probed?.height ?: plan.height,
-                durationMs = (probed?.durationMs ?: clip?.lengthMs ?: info.durationMs).toInt(),
+                width = probed?.width ?: width,
+                height = probed?.height ?: height,
+                durationMs = (probed?.durationMs ?: durationMs).toInt(),
             )
             val (text, mentioned) = Stories.outgoingMentions(caption, mentions, recipients().toSet())
             val preview = linkFor(text, link, fetchLink)

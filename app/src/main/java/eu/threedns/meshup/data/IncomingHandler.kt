@@ -242,6 +242,11 @@ class IncomingHandler(
         else contacts.raiseLastSeen(senderKey, note.at.coerceAtMost(System.currentTimeMillis()), LAST_SEEN_STEP_MS)
     }
 
+    /** Abwesenheit eines Kontakts (data.Away) – aus dem Hinweis oder dem Profil, es gilt die neueste. */
+    private suspend fun onAway(senderKey: String, info: eu.threedns.meshup.mesh.protocol.AwayInfo) {
+        db.changeContact(senderKey) { if (it.blocked) it else it.withAway(info) }
+    }
+
     override fun relayEnabled() = settings.settings.value.relayEnabled
     override suspend fun hiddenRecipients(): Set<String> = groups.anonymousMemberKeys().toHashSet()
     override fun relayLimitBytes() = settings.settings.value.relayLimitMb * 1024L * 1024L
@@ -581,6 +586,8 @@ class IncomingHandler(
                 repo.peerNodes.learn(senderDevice, content.nodes, NodeHints.SOURCE_SELF, content.version)
                 content.mailboxes?.let { repo.peerNodes.learnMailboxes(senderDevice, it, content.version) }
             }
+            // Abwesenheit (data.Away): das Banner im Einzelchat – nur von bekannten Kontakten.
+            is Payload.Away -> if (!pseudonym) onAway(senderKey, content.info)
             is Payload.LastSeen -> if (!pseudonym) onLastSeenNote(senderKey, content)
             is Payload.GroupUpdate -> onGroupUpdate(senderKey, content, recipientKey)
             // Moderatoren (Format 4, docs/gruppen-moderatoren.md): signierte Aktion statt eines Gruppenstands.
@@ -1443,6 +1450,7 @@ class IncomingHandler(
             applyProfile(c, p.name, p.about, p.avatar, p.banner, p.version)
             if (fromPrimary) storePushEndpoint(senderKey, p.pushEndpoint)
         }
+        p.away?.let { onAway(senderKey, it) }
         if (!p.intro) return
         if (c.saved) {
             // Hat uns gerade hinzugefügt und steht schon bei uns: jetzt darf er unsere laufenden Status sehen.

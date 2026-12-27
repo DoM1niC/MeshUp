@@ -14,6 +14,8 @@ import androidx.annotation.StringRes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.Clock
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.transformer.DefaultAssetLoaderFactory
 import androidx.media3.transformer.DefaultDecoderFactory
@@ -22,12 +24,15 @@ import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
 import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.AudioTags
 import eu.threedns.meshup.audio.WavInfo
@@ -362,6 +367,8 @@ class MediaCompressor(private val context: Context) {
         overlay: Bitmap? = null,
         /** Nur dieser Ausschnitt (Anfang und Ende in ms der Quelle); null = das ganze Video. */
         clip: ClipRange? = null,
+        /** Musik statt des Tons aus dem Video (Status); endet spätestens mit dem Bild. */
+        sound: Soundtrack? = null,
         onProgress: (Float) -> Unit,
     ): File {
         val limit = VideoPresets.shortSideLimit(plan.quality)
@@ -379,15 +386,48 @@ class MediaCompressor(private val context: Context) {
         }
         return export(
             uri,
-            encoders(plan.videoBitrate, max(plan.audioBitrate, 32_000)),
+            encoders(plan.videoBitrate, if (sound != null) StillVideo.AUDIO_BITRATE else max(plan.audioBitrate, 32_000)),
             effects,
             reencode = true,
             trimOptimization = false,
             softwareDecoder = softwareDecoder,
             clip = clip,
+            sound = sound?.limited(clip?.lengthMs ?: info.durationMs),
             summary = "${plan.width}×${plan.height}, ${plan.videoBitrate / 1000} kbit/s",
             onProgress = onProgress,
         )
+    }
+
+    /**
+     * Status mit Musik: aus dem fertigen Bild [image] und dem Ausschnitt [sound] ein Video (H.264 + AAC, MP4) – so hört die Musik
+     * auch, wer eine ältere Version oder ein anderes Netz (WhatsApp) benutzt. So lang wie der Ausschnitt.
+     */
+    suspend fun stillVideo(image: Bitmap, sound: Soundtrack, softwareDecoder: Boolean = false, onProgress: (Float) -> Unit): File {
+        val (width, height) = StillVideo.size(image.width, image.height)
+        val picture = withContext(Dispatchers.IO) {
+            val dir = File(context.cacheDir, "compress").apply { mkdirs() }
+            File.createTempFile("bild", ".png", dir).also { file ->
+                file.outputStream().use { Bitmap.createScaledBitmap(image, width, height, true).withWhiteBackground().compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+        try {
+            val video = VideoEncoderSettings.Builder().setBitrate(StillVideo.VIDEO_BITRATE).setiFrameIntervalSeconds(StillVideo.KEYFRAME_SECONDS).build()
+            return export(
+                Uri.fromFile(picture),
+                encoders(video, StillVideo.AUDIO_BITRATE),
+                Effects.EMPTY,
+                reencode = true,
+                trimOptimization = false,
+                softwareDecoder = softwareDecoder,
+                clip = null,
+                sound = sound,
+                still = true,
+                summary = "Bild mit Musik ${width}×$height, ${sound.clip.lengthMs} ms",
+                onProgress = onProgress,
+            )
+        } finally {
+            picture.delete()
+        }
     }
 
     /**
@@ -432,19 +472,21 @@ class MediaCompressor(private val context: Context) {
     }
 
     /** Encoder mit Bitrate [videoBitrate] (null = Vorgabe des Encoders) und [audioBitrate]; Rückfall auf andere Encoder. */
-    private fun encoders(videoBitrate: Int?, audioBitrate: Int): DefaultEncoderFactory {
-        val video = videoBitrate?.let { VideoEncoderSettings.Builder().setBitrate(it).build() } ?: VideoEncoderSettings.DEFAULT
-        return DefaultEncoderFactory.Builder(context)
+    private fun encoders(videoBitrate: Int?, audioBitrate: Int): DefaultEncoderFactory =
+        encoders(videoBitrate?.let { VideoEncoderSettings.Builder().setBitrate(it).build() } ?: VideoEncoderSettings.DEFAULT, audioBitrate)
+
+    private fun encoders(video: VideoEncoderSettings, audioBitrate: Int): DefaultEncoderFactory =
+        DefaultEncoderFactory.Builder(context)
             .setRequestedVideoEncoderSettings(video)
             .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(audioBitrate).build())
             .setEnableFallback(true)
             .build()
-    }
 
     /**
      * Ein Durchlauf des Transformers nach `cache/compress/VID_….mp4`. [reencode]: H.264 + AAC erzwingen (sonst bleiben
      * Codecs, wo es geht); [trimOptimization]: beim Schneiden am Anfang nur das erste Stück umwandeln; [clip]: Anfang und
-     * Ende (ClippingConfiguration – ab dem Anfang wird umgewandelt, sonst nur umgepackt).
+     * Ende (ClippingConfiguration – ab dem Anfang wird umgewandelt, sonst nur umgepackt); [sound]: Musik statt des Tons aus
+     * [uri]; [still]: [uri] ist ein Bild und steht so lange, wie [sound] dauert.
      */
     // experimentalSetTrimOptimizationEnabled trägt einen eigenen Marker (nicht UnstableApi, den lint.xml schon freigibt).
     @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.ExperimentalApi::class])
@@ -457,6 +499,8 @@ class MediaCompressor(private val context: Context) {
         softwareDecoder: Boolean,
         clip: ClipRange?,
         summary: String,
+        sound: Soundtrack? = null,
+        still: Boolean = false,
         onProgress: (Float) -> Unit,
     ): File =
         withContext(Dispatchers.Main) {
@@ -466,17 +510,28 @@ class MediaCompressor(private val context: Context) {
                 suspendCancellableCoroutine { cont ->
                     var progressJob: kotlinx.coroutines.Job? = null
                     val builder = Transformer.Builder(context)
-                    if (softwareDecoder) {
-                        // Zweiter Versuch: Software-Decoder zuerst — manche Hardware-Decoder
-                        // scheitern an der Ausgabe auf eine GL-Oberfläche.
-                        val selector = MediaCodecSelector { mime, secure, tunneling ->
-                            MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling).sortedBy { if (it.softwareOnly) 0 else 1 }
+                    if (softwareDecoder || sound != null) {
+                        val decoders = DefaultDecoderFactory.Builder(context).setEnableDecoderFallback(true)
+                        if (softwareDecoder) {
+                            // Zweiter Versuch: Software-Decoder zuerst — manche Hardware-Decoder
+                            // scheitern an der Ausgabe auf eine GL-Oberfläche.
+                            decoders.setMediaCodecSelector { mime, secure, tunneling ->
+                                MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling).sortedBy { if (it.softwareOnly) 0 else 1 }
+                            }
                         }
-                        val decoders = DefaultDecoderFactory.Builder(context)
-                            .setMediaCodecSelector(selector)
-                            .setEnableDecoderFallback(true)
-                            .build()
-                        builder.setAssetLoaderFactory(DefaultAssetLoaderFactory(context, decoders, Clock.DEFAULT, null))
+                        builder.setAssetLoaderFactory(
+                            if (sound == null) {
+                                DefaultAssetLoaderFactory(context, decoders.build(), Clock.DEFAULT, null)
+                            } else {
+                                DefaultAssetLoaderFactory(
+                                    context,
+                                    decoders.build(),
+                                    Clock.DEFAULT,
+                                    exactAudio(context),
+                                    DataSourceBitmapLoader.Builder(context).build(),
+                                )
+                            },
+                        )
                     }
                     if (reencode) builder.setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
                     if (trimOptimization) builder.experimentalSetTrimOptimizationEnabled(true)
@@ -497,9 +552,22 @@ class MediaCompressor(private val context: Context) {
                             }
                         })
                         .build()
-                    val media = MediaItem.Builder().setUri(uri).apply { clip?.let { setClippingConfiguration(clipping(it)) } }.build()
-                    val item = EditedMediaItem.Builder(media).setEffects(effects).build()
-                    transformer.start(item, out.absolutePath)
+                    val media = MediaItem.Builder().setUri(uri).apply {
+                        clip?.let { setClippingConfiguration(clipping(it)) }
+                        if (still && sound != null) setImageDurationMs(sound.clip.lengthMs)
+                    }.build()
+                    val item = EditedMediaItem.Builder(media).setEffects(effects)
+                    if (sound == null) {
+                        transformer.start(item.build(), out.absolutePath)
+                    } else {
+                        if (still) item.setFrameRate(StillVideo.FPS) else item.setRemoveAudio(true)
+                        val music = MediaItem.Builder().setUri(Uri.fromFile(sound.file)).setClippingConfiguration(clipping(sound.clip)).build()
+                        val sequences = listOf(
+                            EditedMediaItemSequence.withVideoFrom(listOf(item.build())),
+                            EditedMediaItemSequence.withAudioFrom(listOf(EditedMediaItem.Builder(music).setRemoveVideo(true).build())),
+                        )
+                        transformer.start(Composition.Builder(sequences).build(), out.absolutePath)
+                    }
                     progressJob = launch {
                         val holder = ProgressHolder()
                         while (isActive) {
@@ -529,6 +597,13 @@ class MediaCompressor(private val context: Context) {
 
     companion object {
         private const val TAG = "MediaCompressor"
+
+        /**
+         * Quelle für Musik, die an einer bestimmten Stelle beginnt: MP3 springt sonst nur ungefähr (bei variabler Bitrate Sekunden
+         * daneben). Editor und Umwandlung nehmen beide diese – so klingt der Status genau wie beim Aussuchen.
+         */
+        fun exactAudio(context: Context): DefaultMediaSourceFactory =
+            DefaultMediaSourceFactory(context, DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING))
 
         /** Original zugeschnitten: Videobitrate nie darunter, falls die Angabe der Datei Unsinn ist. */
         private const val MIN_KEEP_BITRATE = 500_000

@@ -563,6 +563,8 @@ fun GroupInfoScreen(groupId: String) {
                     // Hintergrund nur dieses Chats und „Chat sperren“ (wie bei WhatsApp).
                     eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(groupId, title)
                     eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(groupId)
+                    // KI-Assistent (nur auf Zuruf) – nur, wenn er unter „Erweitert“ eingerichtet ist.
+                    eu.threedns.meshup.ui.settings.AssistantChatRow(conversation)
                     }
                 }
                 // Format 2: Beschreibung und „Nur Admins können senden“ (Admins; in Ankündigungsgruppen immer an), Format 3: Gruppenanrufe.

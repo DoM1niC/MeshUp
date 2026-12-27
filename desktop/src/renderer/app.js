@@ -1926,6 +1926,28 @@ function convWhoNodes(chat) {
   return [h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null];
 }
 
+/** „Anna ist abwesend: 2. Jan., 14:00 – 5. Jan., 09:30“ über dem Verlauf, solange es gilt; kommt und geht von selbst. */
+function renderAwayBar() {
+  clearTimeout(renderAwayBar.timer);
+  const bar = document.getElementById('away-bar');
+  if (!bar) return;
+  const chat = currentChat();
+  const now = Date.now();
+  const away = MeshAway.current(chat, now);
+  // Die Chatliste kommt bei jedem Ereignis neu – das Banner nur anfassen, wenn sich daran etwas ändert (Auswahl, Bildschirmleser).
+  const sig = JSON.stringify([away, away && chat.title]);
+  if (bar._sig !== sig) {
+    bar._sig = sig;
+    bar.hidden = !away;
+    setChildren(bar, away ? [
+      h('div', {}, t('away_banner', { name: chat.title || '', from: MeshAway.moment(away.from, now, LOCALE), until: MeshAway.moment(away.until, now, LOCALE) })),
+      away.text ? h('div', { class: 'away-text' }, away.text) : null,
+    ].filter(Boolean) : []);
+  }
+  const wait = MeshAway.wait(chat, now);
+  if (wait != null) renderAwayBar.timer = setTimeout(renderAwayBar, wait);
+}
+
 function renderConversation() {
   const conv = document.getElementById('conversation');
   if (!conv) return;
@@ -1961,6 +1983,8 @@ function renderConversation() {
   );
   // Laufender Gruppenanruf: Hinweis mit „Beitreten“ (call.js).
   const join = h('div', { id: 'call-join' }, ...[joinBanner(chat)].filter(Boolean));
+  // Abwesenheit des Gegenübers (away.js) – nicht im Thread.
+  const awayBar = S.thread ? null : h('div', { class: 'away-bar', id: 'away-bar', role: 'status', hidden: true });
   // Angepinnte Nachrichten (extras.js) – nicht im Thread.
   const pinBar = S.thread ? null : h('div', { class: 'pin-bar', id: 'pin-bar', hidden: true });
   const messages = h('div', {
@@ -1988,9 +2012,10 @@ function renderConversation() {
   const list = h('div', { class: 'messages-wrap' }, messages, dayFloat, toBottom);
   // Geplante Nachrichten (extras.js): Hinweis über dem Eingabefeld.
   const schedBar = h('div', { class: 'sched-bar', id: 'sched-bar', hidden: true });
-  conv.replaceChildren(...[head, join, pinBar, list, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), schedBar, composer()].filter(Boolean));
+  conv.replaceChildren(...[head, join, awayBar, pinBar, list, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), schedBar, composer()].filter(Boolean));
   conv.classList.toggle('in-thread', !!S.thread);
   refreshThreadBadge();
+  renderAwayBar();
   renderPinBar();
   renderScheduledBar();
   if (!conv.dataset.drop) {
@@ -2113,6 +2138,7 @@ function updateConversationHead() {
     who._sig = sig;
     setChildren(who, convWhoNodes(chat));
   }
+  renderAwayBar();
   refreshCallHead();
 }
 

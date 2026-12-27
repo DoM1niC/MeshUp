@@ -1,6 +1,7 @@
 package eu.threedns.meshup.ui.chat
 
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -30,6 +31,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -113,6 +116,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import eu.threedns.meshup.R
 import eu.threedns.meshup.files.ClipRange
+import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.VideoInfo
 import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.ui.components.keepScreenOnWhile
@@ -154,6 +158,45 @@ fun VideoTrimDialog(source: Uri, initial: ClipRange?, maxMs: Long? = null, onDis
     val probed by produceState<Result<VideoInfo?>?>(null, source) {
         value = withContext(Dispatchers.IO) { runCatching { container.compressor.probe(source) } }
     }
+    TrimWindow(onDismiss) {
+        val scheme = MaterialTheme.colorScheme
+        val info = probed?.getOrNull()?.takeIf { it.durationMs > 0 }
+        if (info != null) {
+            TrimEditor(
+                source = source,
+                duration = info.durationMs,
+                opening = VideoTrim.opening(initial, info.durationMs, maxMs),
+                fresh = VideoTrim.initial(info.durationMs, maxMs),
+                maxMs = maxMs,
+                texts = TrimTexts(R.string.video_trim_open, R.string.video_trim_limit, R.string.video_trim_limit_reached),
+                onDismiss = onDismiss,
+                onDone = { onDone(VideoTrim.effective(it, info.durationMs)) },
+                stage = { playback, playLabel, modifier -> TrimVideo(playback, playLabel, modifier) },
+                strip = { modifier -> Filmstrip(source, info, modifier) },
+            )
+        } else {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .windowInsetsPadding(WindowInsets.safeBars),
+            ) {
+                IconButton(onClick = onDismiss, modifier = Modifier.padding(8.dp)) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.crop_cancel), tint = scheme.onSurface)
+                }
+                if (probed == null) {
+                    LoadingIndicator(Modifier.align(Alignment.Center).size(56.dp), color = scheme.primary)
+                } else {
+                    Text(stringResource(R.string.video_trim_failed), color = scheme.onSurface, fontSize = 15.sp, modifier = Modifier.align(Alignment.Center))
+                }
+            }
+        }
+    }
+}
+
+/** Fenster der Zuschnitt-Editoren (Video, Musik): bildschirmfüllend auf Schwarz, dunkles Farbschema, helle Systemsymbole. */
+@Composable
+internal fun TrimWindow(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val scheme = editorScheme()
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // Eigenes Fenster auf Schwarz: helle Symbole in den Systemleisten, auch im hellen Design.
@@ -166,30 +209,12 @@ fun VideoTrimDialog(source: Uri, initial: ClipRange?, maxMs: Long? = null, onDis
                 }
             }
         }
-        MaterialTheme(colorScheme = scheme) {
-            val info = probed?.getOrNull()?.takeIf { it.durationMs > 0 }
-            if (info != null) {
-                TrimEditor(source, info, initial, maxMs, onDismiss, onDone)
-            } else {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(Color.Black)
-                        .windowInsetsPadding(WindowInsets.safeBars),
-                ) {
-                    IconButton(onClick = onDismiss, modifier = Modifier.padding(8.dp)) {
-                        Icon(Icons.Filled.Close, stringResource(R.string.crop_cancel), tint = scheme.onSurface)
-                    }
-                    if (probed == null) {
-                        LoadingIndicator(Modifier.align(Alignment.Center).size(56.dp), color = scheme.primary)
-                    } else {
-                        Text(stringResource(R.string.video_trim_failed), color = scheme.onSurface, fontSize = 15.sp, modifier = Modifier.align(Alignment.Center))
-                    }
-                }
-            }
-        }
+        MaterialTheme(colorScheme = scheme, content = content)
     }
 }
+
+/** Texte des Editors: Überschrift, Höchstlänge und der Hinweis, wenn die Auswahl an sie stößt (beide mit der Zeit). */
+internal class TrimTexts(@param:StringRes val title: Int, @param:StringRes val limit: Int, @param:StringRes val limitReached: Int)
 
 /** Dunkles Farbschema für den Editor: im dunklen Design das der App, im hellen das dunkle mit derselben Akzentfarbe. */
 @Composable
@@ -199,14 +224,30 @@ private fun editorScheme(): ColorScheme {
     return remember(current, accent) { if (current.surface.luminance() < 0.5f) current else darkScheme(accent) }
 }
 
+/**
+ * Der Editor selbst, für Video und Musik: [stage] oben (Bild bzw. Cover), [strip] der Streifen hinter den Griffen (Filmstreifen
+ * bzw. Wellenform). [opening]: Auswahl beim Öffnen, [fresh]: nach „Zurücksetzen“. [song]: Die Auswahl ist ein kleines Stück aus
+ * etwas Langem – Tippen oder Ziehen neben ihr bringt sie dorthin, an der Höchstlänge schiebt ein Griff sie ganz mit, und Pfeile
+ * verschieben sie um eine Sekunde (ein Pixel auf dem Streifen ist bei einem Lied schon mehr als ein Drittel davon).
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun TrimEditor(source: Uri, info: VideoInfo, initial: ClipRange?, maxMs: Long?, onDismiss: () -> Unit, onDone: (ClipRange?) -> Unit) {
-    val duration = info.durationMs
+internal fun TrimEditor(
+    source: Uri,
+    duration: Long,
+    opening: ClipRange,
+    fresh: ClipRange,
+    maxMs: Long?,
+    texts: TrimTexts,
+    onDismiss: () -> Unit,
+    onDone: (ClipRange) -> Unit,
+    song: Boolean = false,
+    stage: @Composable (TrimPlayback, String, Modifier) -> Unit,
+    strip: @Composable (Modifier) -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
-    val fresh = remember(duration, maxMs) { VideoTrim.initial(duration, maxMs) }
-    var range by remember { mutableStateOf(VideoTrim.opening(initial, duration, maxMs)) }
+    var range by remember { mutableStateOf(opening) }
     val playback = rememberTrimPlayback(source, range)
     // Die Grenze aufgehalten: kurz hervorheben (Zähler, damit jedes neue Anstoßen wieder aufleuchtet).
     var limitHits by remember { mutableIntStateOf(0) }
@@ -228,7 +269,9 @@ private fun TrimEditor(source: Uri, info: VideoInfo, initial: ClipRange?, maxMs:
     }
 
     fun change(handle: TrimHandle, ms: Long) {
-        range = when (handle) {
+        range = if (song && maxMs != null && handle != TrimHandle.MOVE) {
+            if (handle == TrimHandle.START) VideoTrim.pushStart(range, ms, duration, maxMs) else VideoTrim.pushEnd(range, ms, duration, maxMs)
+        } else when (handle) {
             TrimHandle.START -> VideoTrim.dragStart(range, ms, duration, maxMs).also { limit(it.atMax) }.range
             TrimHandle.END -> VideoTrim.dragEnd(range, ms, duration, maxMs).also { limit(it.atMax) }.range
             TrimHandle.MOVE -> VideoTrim.moved(range, ms, duration)
@@ -270,7 +313,7 @@ private fun TrimEditor(source: Uri, info: VideoInfo, initial: ClipRange?, maxMs:
         ) { Icon(if (playback.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, playLabel) }
     }
     val done: @Composable () -> Unit = {
-        Button(onClick = { onDone(VideoTrim.effective(range, duration)) }, shapes = ButtonDefaults.shapes()) {
+        Button(onClick = { onDone(range) }, shapes = ButtonDefaults.shapes()) {
             Text(stringResource(R.string.crop_done), fontSize = 16.sp)
         }
     }
@@ -289,7 +332,7 @@ private fun TrimEditor(source: Uri, info: VideoInfo, initial: ClipRange?, maxMs:
             if (limitText != null) {
                 val color by animateColorAsState(if (warn) scheme.error else scheme.onSurfaceVariant, label = "limit")
                 Text(
-                    stringResource(if (warn) R.string.video_trim_limit_reached else R.string.video_trim_limit, limitText),
+                    stringResource(if (warn) texts.limitReached else texts.limit, limitText),
                     color = color,
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center,
@@ -297,10 +340,26 @@ private fun TrimEditor(source: Uri, info: VideoInfo, initial: ClipRange?, maxMs:
             }
         }
     }
+    val step: @Composable (Long) -> Unit = { ms ->
+        val possible = if (ms < 0) range.startMs > 0 else range.endMs < duration
+        IconButton(
+            onClick = {
+                range = VideoTrim.moved(range, range.startMs + ms, duration)
+                playback.endScrub(range)
+            },
+            enabled = possible,
+        ) {
+            Icon(
+                if (ms < 0) Icons.Filled.ChevronLeft else Icons.Filled.ChevronRight,
+                stringResource(if (ms < 0) R.string.dnsmusic_earlier else R.string.dnsmusic_later),
+                tint = if (possible) scheme.onSurface else scheme.onSurface.copy(alpha = 0.38f),
+            )
+        }
+    }
     val bar: @Composable (Modifier) -> Unit = { modifier ->
         TrimBar(
-            source = source,
-            info = info,
+            strip = strip,
+            duration = duration,
             range = range,
             position = playback.position,
             showPlayhead = playback.scrubbing == null,
@@ -308,7 +367,15 @@ private fun TrimEditor(source: Uri, info: VideoInfo, initial: ClipRange?, maxMs:
             onBegin = ::begin,
             onChange = ::change,
             onEnd = ::end,
-            onSeek = { playback.seek(it, range) },
+            onSeek = { ms ->
+                if (song && ms !in range.startMs until range.endMs) {
+                    range = VideoTrim.moved(range, ms, duration)
+                    playback.endScrub(range)
+                } else {
+                    playback.seek(ms, range)
+                }
+            },
+            jump = song,
             modifier = modifier,
         )
     }
@@ -323,7 +390,7 @@ private fun TrimEditor(source: Uri, info: VideoInfo, initial: ClipRange?, maxMs:
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 close()
                 Text(
-                    stringResource(R.string.video_trim_open),
+                    stringResource(texts.title),
                     color = scheme.onSurface,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Medium,
@@ -332,7 +399,7 @@ private fun TrimEditor(source: Uri, info: VideoInfo, initial: ClipRange?, maxMs:
                 reset()
             }
         }
-        TrimVideo(playback, playLabel, Modifier.weight(1f).fillMaxWidth())
+        stage(playback, playLabel, Modifier.weight(1f).fillMaxWidth())
         if (compact) {
             bar(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -340,7 +407,9 @@ private fun TrimEditor(source: Uri, info: VideoInfo, initial: ClipRange?, maxMs:
                 summary(Modifier.weight(1f))
                 reset()
                 Spacer(Modifier.width(4.dp))
+                if (song) step(-NUDGE_MS)
                 play()
+                if (song) step(NUDGE_MS)
                 Spacer(Modifier.width(8.dp))
                 done()
             }
@@ -352,7 +421,15 @@ private fun TrimEditor(source: Uri, info: VideoInfo, initial: ClipRange?, maxMs:
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                play()
+                if (song) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        step(-NUDGE_MS)
+                        play()
+                        step(NUDGE_MS)
+                    }
+                } else {
+                    play()
+                }
                 done()
             }
         }
@@ -407,13 +484,13 @@ private fun TrimVideo(playback: TrimPlayback, playLabel: String, modifier: Modif
 }
 
 /**
- * Filmstreifen mit Auswahl: außerhalb abgedunkelt, ein Rahmen in der Akzentfarbe mit Griffen links und rechts, der weiße
+ * Streifen ([strip]: Filmstreifen bzw. Wellenform) mit Auswahl: außerhalb abgedunkelt, ein Rahmen in der Akzentfarbe mit Griffen links und rechts, der weiße
  * Abspielkopf. Zeitleiste immer von links nach rechts, auch bei Sprachen, die von rechts nach links laufen.
  */
 @Composable
 private fun TrimBar(
-    source: Uri,
-    info: VideoInfo,
+    strip: @Composable (Modifier) -> Unit,
+    duration: Long,
     range: ClipRange,
     position: Long,
     showPlayhead: Boolean,
@@ -422,10 +499,11 @@ private fun TrimBar(
     onChange: (TrimHandle, Long) -> Unit,
     onEnd: () -> Unit,
     onSeek: (Long) -> Unit,
+    /** Ziehen neben der Auswahl holt sie an den Finger. */
+    jump: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val duration = info.durationMs
     val frame by animateColorAsState(if (limitFlash) scheme.error else scheme.primary, label = "frame")
     val grip = if (limitFlash) scheme.onError else scheme.onPrimary
     val currentRange by rememberUpdatedState(range)
@@ -444,12 +522,10 @@ private fun TrimBar(
         ) {
             val density = LocalDensity.current
             val handleW = with(density) { HANDLE_WIDTH.toPx() }
-            val strip = (constraints.maxWidth - 2 * handleW).coerceAtLeast(1f)
-            fun xOf(ms: Long) = handleW + strip * (ms.toFloat() / duration)
+            val stripWidth = (constraints.maxWidth - 2 * handleW).coerceAtLeast(1f)
+            fun xOf(ms: Long) = handleW + stripWidth * (ms.toFloat() / duration)
 
-            Filmstrip(
-                source,
-                info,
+            strip(
                 Modifier
                     .padding(horizontal = HANDLE_WIDTH, vertical = FRAME_STROKE)
                     .fillMaxSize()
@@ -460,7 +536,7 @@ private fun TrimBar(
                 Modifier
                     .fillMaxSize()
                     .semantics { contentDescription = stripLabel }
-                    .pointerInput(duration) {
+                    .pointerInput(duration, jump) {
                         val hw = HANDLE_WIDTH.toPx()
                         val reach = HANDLE_TOUCH.toPx() / 2
                         awaitEachGesture {
@@ -472,9 +548,12 @@ private fun TrimBar(
                             val ex = hw + width * (r.endMs.toFloat() / duration)
                             val toStart = abs(down.position.x - (sx - hw / 2))
                             val toEnd = abs(down.position.x - (ex + hw / 2))
+                            val inside = down.position.x in sx..ex
                             val target = when {
+                                // Schmale Auswahl: Die Griffe reichten sonst bis über ihre Mitte, sie ließe sich nicht verschieben.
+                                inside && ex - sx < 2 * reach -> TrimHandle.MOVE
                                 toStart <= reach || toEnd <= reach -> if (toStart <= toEnd) TrimHandle.START else TrimHandle.END
-                                down.position.x in sx..ex -> TrimHandle.MOVE
+                                inside || jump -> TrimHandle.MOVE
                                 else -> null
                             }
                             val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { c, _ -> c.consume() }
@@ -485,7 +564,11 @@ private fun TrimBar(
                             }
                             if (target == null) return@awaitEachGesture
                             // Abstand zwischen Finger und Kante bleibt – der Griff springt nicht unter den Finger.
-                            val grab = down.position.x - if (target == TrimHandle.END) ex else sx
+                            val grab = when {
+                                target == TrimHandle.END -> down.position.x - ex
+                                target == TrimHandle.MOVE && !inside -> 0f
+                                else -> down.position.x - sx
+                            }
                             begin(target)
                             change(target, msOf(slop.position.x - grab))
                             horizontalDrag(slop.id) { c ->
@@ -605,7 +688,7 @@ private fun Filmstrip(source: Uri, info: VideoInfo, modifier: Modifier) {
  * am Griff ([preview]); losgelassen geht es am Anfang der Auswahl weiter, wenn es vorher lief. Scheitert der
  * Hardware-Decoder, mit Software-Decoder an derselben Stelle neu.
  */
-private class TrimPlayback(private val create: (Boolean) -> ExoPlayer) {
+internal class TrimPlayback(private val create: (Boolean) -> ExoPlayer) {
     var player by mutableStateOf<ExoPlayer?>(null)
         private set
     var playing by mutableStateOf(true)
@@ -746,6 +829,7 @@ private fun rememberTrimPlayback(source: Uri, range: ClipRange): TrimPlayback {
     val playback = remember(source) {
         TrimPlayback { software ->
             ExoPlayer.Builder(context, videoRenderers(context, software))
+                .setMediaSourceFactory(MediaCompressor.exactAudio(context))
                 .setAudioAttributes(TRIM_AUDIO, true)
                 .build()
                 .apply {
@@ -788,6 +872,9 @@ private val HANDLE_TOUCH = 48.dp
 
 /** Rahmen oben und unten um die Auswahl. */
 private val FRAME_STROKE = 3.dp
+
+/** So weit verschieben die Pfeile die Auswahl. */
+private const val NUDGE_MS = 1_000L
 
 /** So lange leuchtet die Grenze auf, wenn die Auswahl an sie stößt. */
 private const val LIMIT_FLASH_MS = 900L

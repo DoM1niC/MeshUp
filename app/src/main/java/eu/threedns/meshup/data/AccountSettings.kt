@@ -46,4 +46,6 @@ data class AccountSettings(
      */
     val chatFilterPositions: Map<String, Long> = emptyMap(),
     val chatFiltersHidden: Set<String> = emptySet(),
+    /** Eigene Abwesenheit (data.OwnAway als Text); leer = nie eine eingetragen. */
+    val away: String = "",
 )

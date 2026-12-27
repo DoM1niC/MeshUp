@@ -324,6 +324,14 @@ class AppContainer(val app: Application) {
         it.netAnswer = { row, accept -> networks.answerSpaceInvite(row, accept) }
     }
 
+    /** Dienste auf eigenen Servern (Einstellungen → Erweitert): 3DNS Music und KI-Assistent – je Gerät, Token versiegelt. */
+    val integrations = eu.threedns.meshup.integrations.IntegrationSettings(app, appScope, identityStore)
+
+    /** KI-Assistent: antwortet in den Chats, in denen ihn der Nutzer eingeschaltet hat. */
+    val assistant = eu.threedns.meshup.integrations.Assistant(
+        db, integrations.assistant, settings, repository, networks, { engineRef }, { local.isPrimary }, identities::isMine, appScope,
+    )
+
     /** Kontaktliste des Netzes für „Senden an …“ und „Weiterleiten“ (zwischengespeichert). */
     val netContactBook = eu.threedns.meshup.networks.NetContactBook(networks, appScope)
 
@@ -661,6 +669,7 @@ class AppContainer(val app: Application) {
         repository.markHinted = { keys -> mailbox.markHinted(keys) }
         incoming.mailboxAcks = { acks -> engine.confirmAcks(acks) }
         mailbox.start()
+        assistant.start()
         // Push ohne „Dauerhaft verbunden“ verteilt jetzt auch die Adresse: einmal das Profil neu, damit Kontakte sie bekommen.
         appScope.launch { runCatching { settings.migratePushWithoutBackground() }.onFailure { Log.w("MeshUp", "Push ohne Hintergrund", it) } }
         appScope.launch {
@@ -1345,6 +1354,7 @@ class MeshController(private val c: AppContainer) {
             sos = eu.threedns.meshup.sos.SosService.running,
             liveLocation = eu.threedns.meshup.location.LiveLocationService.running,
             transfers = c.transfers.busy,
+            assistant = c.assistant.busy,
             wokenContacts = c.push.waitingForWoken(),
             desktop = c.desktop.keepAwake(),
             online = c.internet.online.value,

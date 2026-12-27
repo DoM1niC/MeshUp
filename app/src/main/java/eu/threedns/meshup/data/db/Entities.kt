@@ -38,6 +38,12 @@ data class ContactEntity(
      * Konten mit Hello.FEATURE_MULTI_DEVICE direkt, sonst über das Hauptgerät.
      */
     @ColumnInfo(defaultValue = "0") val features: Int = 0,
+    /** Abwesenheit laut Kontakt (data.Away, lesen mit ContactEntity.away()): Zeitraum in ms, 0 = keine; dazu sein Text. */
+    @ColumnInfo(defaultValue = "0") val awayFrom: Long = 0,
+    @ColumnInfo(defaultValue = "0") val awayUntil: Long = 0,
+    val awayText: String? = null,
+    /** Wann er sie zuletzt geändert hat (AwayInfo.version) – ältere Meldungen gelten nicht mehr. */
+    @ColumnInfo(defaultValue = "0") val awayAt: Long = 0,
 )
 
 object ConversationType {

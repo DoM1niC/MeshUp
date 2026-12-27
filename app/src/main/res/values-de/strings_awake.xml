@@ -18,6 +18,7 @@
     <string name="awake_sos">Dein Notruf läuft</string>
     <string name="awake_live_location">Dein Live-Standort wird geteilt</string>
     <string name="awake_transfer">Eine Datei wird übertragen</string>
+    <string name="awake_assistant">Der KI-Assistent schreibt eine Antwort</string>
     <!-- %1$s = Name des Computers, %2$s = verbleibende Zeit -->
     <string name="awake_desktop_waiting">Wartet auf deinen Computer „%1$s“ (noch %2$s)</string>
     <string name="awake_desktop_connected">Mit deinem Computer „%1$s“ verbunden</string>
@@ -59,6 +60,7 @@
     <string name="awake_held_sos">Notruf</string>
     <string name="awake_held_live_location">Live-Standort</string>
     <string name="awake_held_transfer">Übertragung</string>
+    <string name="awake_held_assistant">KI-Assistent</string>
     <string name="awake_held_woken">geweckte Kontakte</string>
     <string name="awake_held_desktop">Computer</string>
     <string name="awake_held_offline">kein Internet</string>
