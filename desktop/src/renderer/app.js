@@ -450,6 +450,11 @@ function initialsOf(name) {
   return (words.length >= 2 ? words[0] + words[words.length - 1] : words[0]).toUpperCase();
 }
 
+/** Initialen für den Kreis eines Profilbilds: eigenes Element, damit die Großbuchstaben genau mittig stehen (.initials, style.css). */
+function initialsEl(text) {
+  return h('div', { class: 'initials' }, text);
+}
+
 function b64ToBlob(data, mime) {
   const bin = atob(data);
   const bytes = new Uint8Array(bin.length);
@@ -588,7 +593,7 @@ function avatar(avatarId, size, name, colorKey, group = false) {
       const [bg, fg] = pairs[(((javaHash(colorKey || name || '') % pairs.length) + pairs.length) % pairs.length)];
       el.style.background = bg;
       el.style.color = fg;
-      el.textContent = initials;
+      el.replaceChildren(initialsEl(initials));
     } else {
       el.style.background = isDark() ? '#3b4a54' : '#dfe5e7';
       el.style.color = isDark() ? '#aebac1' : '#ffffff';

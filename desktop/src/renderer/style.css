@@ -1316,6 +1316,16 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   user-select: none;
 }
 
+/*
+ * Initialen: mittig nach den Großbuchstaben, nicht nach der Zeile. Die Zeile hat unten Platz für Unterlängen (g, y), und der
+ * Browser rundet die Grundlinie nach oben – dadurch standen sie je nach Größe bis zu 2 px zu hoch (im Chat-Kopf 1,5 px).
+ */
+.avatar .initials {
+  display: block;
+  line-height: 1;
+  text-box: trim-both cap alphabetic;
+}
+
 .avatar img {
   width: 100%;
   height: 100%;

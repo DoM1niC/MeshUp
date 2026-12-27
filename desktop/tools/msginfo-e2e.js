@@ -363,6 +363,12 @@ async function main() {
     const readers = await page.eval("[...document.querySelectorAll('.msginfo .info-row .info-name')].map((e) => e.innerText)");
     check('Gruppe: „Gelesen von“ je Mitglied, neueste zuerst', grp.includes('Gelesen von') && JSON.stringify(readers) === JSON.stringify(['Ben Muster', 'Anna Beispiel', 'Carla Weiß']), JSON.stringify(readers));
     check('… mit Profilbild (bzw. Initialen) je Mitglied', (await page.eval("document.querySelectorAll('.msginfo .info-row .avatar').length")) === 3);
+    // Höhe = Großbuchstaben (zugeschnitten, style.css .initials), Mitte = Mitte des Kreises – vorher saßen sie bis zu 2 px zu hoch.
+    const initials = await page.eval(`[...document.querySelectorAll('.avatar .initials')].filter((e) => e.offsetParent).map((e) => {
+      const [a, b] = [e.getBoundingClientRect(), e.parentElement.getBoundingClientRect()];
+      return { text: e.textContent, off: a.top + a.height / 2 - b.top - b.height / 2, cap: a.height / parseFloat(getComputedStyle(e).fontSize) };
+    })`);
+    check('Initialen stehen mittig im Kreis', initials.length > 0 && initials.every((i) => Math.abs(i.off) < 0.1 && i.cap > 0.6 && i.cap < 0.8), JSON.stringify(initials));
     check('… ohne „Zugestellt an“, mit „Gesendet“ und Hinweis', !grp.includes('Zugestellt an') && grp.includes('Gesendet') && grp.includes('WhatsApp meldet in Gruppen nur, wer gelesen hat – nicht, an wen zugestellt wurde.'), flat(grp));
     await page.shot(shots, 'computer-netz-gruppe');
     await page.shot(shots, 'computer-netz-gruppe', true);

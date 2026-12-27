@@ -1,5 +1,5 @@
 'use strict';
-/* global h, icon, t, api, toast, errorText, simpleDialog, openMessageFile, saveMessageFile, initialsOf, javaHash, isDark,
+/* global h, icon, t, api, toast, errorText, simpleDialog, openMessageFile, saveMessageFile, initialsOf, initialsEl, javaHash, isDark,
    INITIALS_DARK, INITIALS_LIGHT, LOCALE, fmtTime */
 
 /*
@@ -44,7 +44,7 @@ function cardAvatar(c, size) {
     const [bg, fg] = pairs[((javaHash(c.name || '') % pairs.length) + pairs.length) % pairs.length];
     el.style.background = bg;
     el.style.color = fg;
-    el.textContent = initials;
+    el.append(initialsEl(initials));
   } else {
     el.append(icon('person'));
   }

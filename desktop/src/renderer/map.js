@@ -210,10 +210,11 @@ function drawFace(g, m, cx, cy, r) {
   g.fillRect(cx - r, cy - r, 2 * r, 2 * r);
   g.fillStyle = fg;
   if (m.initials) {
-    g.font = `500 ${r * (m.initials.length > 1 ? 0.74 : 0.88)}px Roboto, "Segoe UI", system-ui, sans-serif`;
+    // Mittig nach der Höhe der Großbuchstaben wie .avatar .initials (style.css) – „middle“ rechnet mit den Unterlängen der Schrift.
+    g.font = `500 ${r * (m.initials.length > 1 ? 0.74 : 0.88)}px "MeshUp Roboto", Roboto, "Segoe UI", system-ui, sans-serif`;
     g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(m.initials, cx, cy + r * 0.04);
+    g.textBaseline = 'alphabetic';
+    g.fillText(m.initials, cx, cy + g.measureText('H').actualBoundingBoxAscent / 2);
   } else {
     // Wie der Platzhalter beim Profilbild: Kopf und Schultern.
     g.beginPath();
