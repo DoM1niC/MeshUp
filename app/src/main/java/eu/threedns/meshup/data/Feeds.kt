@@ -324,6 +324,12 @@ object Feeds {
     /** Darf [key] der neue Stand „folgt mir (nicht)“ mit Uhr [at] ersetzen, wenn zuletzt [knownAt] galt? Die spätere Änderung gewinnt. */
     fun newer(at: Long, knownAt: Long): Boolean = at > 0 && at > knownAt
 
+    /** So oft bekommt ein Konto beim (erneuten) Folgen je Stunde die letzten Beiträge nachgeliefert bzw. gibt es einen Hinweis. */
+    const val WELCOMES_PER_HOUR = 3
+
+    /** So viele Kommentare eines Kontos reicht der Verfasser je Stunde an seine Follower weiter. */
+    const val RELAYS_PER_HOUR = 60
+
     /** Zeitpunkt der nächsten eigenen Änderung (Folgen, Herz): jetzt, aber immer nach der letzten – auch wenn die Uhr zurückspringt. */
     fun nextAt(last: Long, now: Long): Long = maxOf(now, last + 1)
 

@@ -98,10 +98,13 @@ object Polls {
      */
     fun finalVotes(messageId: String, votes: List<PollVoteInfo>, optionCount: Int, multiple: Boolean, now: Long): List<PollVoteEntity> =
         votes.asSequence()
-            .filter { it.voter.size == KEY_BYTES && it.choices.isNotEmpty() && it.choices.size <= MAX_OPTIONS && validChoices(it.choices, optionCount, multiple) }
+            .filter { plausible(it) && validChoices(it.choices, optionCount, multiple) }
             .map { PollVoteEntity(messageId, it.voter.toHex(), encodeChoices(it.choices), it.at.coerceIn(0, now)) }
             .groupBy { it.voterKey }
             .map { (_, list) -> list.maxBy { it.at } }
+
+    /** Könnte die Stimme gelten, ohne die Umfrage zu kennen? */
+    fun plausible(vote: PollVoteInfo): Boolean = vote.voter.size == KEY_BYTES && vote.choices.size in 1..MAX_OPTIONS
 
     /** Öffentliche Schlüssel (Konto oder Pseudonym) sind 32 Bytes lang. */
     private const val KEY_BYTES = 32

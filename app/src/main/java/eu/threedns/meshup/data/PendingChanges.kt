@@ -1,6 +1,7 @@
 package eu.threedns.meshup.data
 
 import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.util.Mentions
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -9,7 +10,9 @@ import kotlinx.serialization.json.Json
  * „Für alle gelöscht“ und Bearbeitungen, die vor ihrer Nachricht ankommen – etwa wenn die Nachricht über einen Umweg
  * (Weiterreichen, Postfach) kommt, die Änderung aber direkt. Früher verworfen: Eine gelöschte Nachricht erschien danach doch
  * noch, eine bearbeitete blieb in der alten Fassung. Jetzt gemerkt, bis die Nachricht eintrifft, höchstens [maxAgeMs] lang und
- * höchstens [maxEntries] Stück, davon [maxPerSender] je Absender (die ältesten fallen zuerst heraus).
+ * höchstens [maxEntries] Stück, davon [maxPerSender] je Absender (die ältesten fallen zuerst heraus). Auch der Text wartender
+ * Bearbeitungen ist begrenzt ([maxChars], [maxCharsPerSender]): Absender kann jeder sein, und die Datei wird bei jeder Änderung
+ * ganz geschrieben und beim Start ganz gelesen.
  *
  * Gilt nur für Nachrichten desselben Absenders. Eine Löschung bleibt gemerkt, auch wenn die Nachricht schon einmal kam: Sie kann
  * auf mehreren Wegen eintreffen. Eine Bearbeitung gilt einmal; je Nachricht zählt die mit dem neuesten [Payload.Edit.editedAt].
@@ -21,11 +24,16 @@ class PendingChanges(
     private val maxAgeMs: Long = MAX_AGE_MS,
     private val maxEntries: Int = MAX_ENTRIES,
     private val maxPerSender: Int = MAX_PER_SENDER,
+    private val maxChars: Int = MAX_CHARS,
+    private val maxCharsPerSender: Int = MAX_CHARS_PER_SENDER,
 ) {
     /** [senderKey]: Absender (Konto bzw. Pseudonym); [edit] = null: gelöscht; [receivedAt]: eigene Uhr. */
     @Serializable
     data class Entry(val senderKey: String, val messageId: String, val edit: Payload.Edit? = null, val receivedAt: Long) {
         fun matches(id: String, sender: String): Boolean = messageId == id && senderKey == sender
+
+        /** Umfang für die Grenzen ([maxChars]): Text und die IDs der Erwähnungen. */
+        val chars: Int get() = edit?.let { e -> e.text.length + e.mentions.sumOf { it.id.length } } ?: 0
     }
 
     /** In der Reihenfolge des Eintreffens. */
@@ -52,7 +60,8 @@ class PendingChanges(
         if (known != null && (known.edit == null || known.edit.editedAt >= edit.editedAt)) return false
         entries.remove(known)
         // Nur, was onEdit für MeshUp-Chats braucht – neue Medien gibt es nur in Netz-Chats, und die gehen nicht hierüber.
-        entries += Entry(senderKey, edit.id, Payload.Edit(edit.id, edit.text, edit.editedAt, edit.mentions), now)
+        // Erwähnungen nur, soweit sie zum Text passen: Ungeprüft könnte ihre Liste einen ganzen Umschlag füllen.
+        entries += Entry(senderKey, edit.id, Payload.Edit(edit.id, edit.text, edit.editedAt, Mentions.clean(edit.mentions, edit.text)), now)
         limit(senderKey)
         return true
     }
@@ -79,8 +88,17 @@ class PendingChanges(
     /** Je Absender und zusammen begrenzt – sonst verdrängte einer, der Unsinn schickt, alle anderen. */
     private fun limit(senderKey: String) {
         val same = entries.filter { it.senderKey == senderKey }
-        if (same.size > maxPerSender) entries.removeAll(same.take(same.size - maxPerSender).toSet())
-        while (entries.size > maxEntries) entries.removeAt(0)
+        val dropped = maxOf(same.size - maxPerSender, surplus(same, maxCharsPerSender))
+        if (dropped > 0) entries.removeAll(same.take(dropped).toSet())
+        repeat(maxOf(entries.size - maxEntries, surplus(entries, maxChars))) { entries.removeAt(0) }
+    }
+
+    /** Wie viele der ältesten aus [list] weg müssen, damit der Rest höchstens [max] Zeichen Text hat. */
+    private fun surplus(list: List<Entry>, max: Int): Int {
+        var chars = list.sumOf { it.chars.toLong() }
+        var n = 0
+        while (chars > max) chars -= list[n++].chars
+        return n
     }
 
     /** Für die Datei; leer = nichts gemerkt. */
@@ -92,6 +110,10 @@ class PendingChanges(
         const val MAX_AGE_MS = 14 * 24 * 3600_000L
         const val MAX_ENTRIES = 2_000
         const val MAX_PER_SENDER = 400
+
+        /** Zeichen Text wartender Bearbeitungen, zusammen und je Absender (eine hat höchstens ChatRepository.MAX_TEXT = 8000). */
+        const val MAX_CHARS = 2_000_000
+        const val MAX_CHARS_PER_SENDER = 400_000
 
         private val json = Json { ignoreUnknownKeys = true }
         private val serializer = ListSerializer(Entry.serializer())

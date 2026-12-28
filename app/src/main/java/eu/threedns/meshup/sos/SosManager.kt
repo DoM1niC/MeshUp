@@ -19,6 +19,7 @@ import eu.threedns.meshup.mesh.SosHandler
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.mesh.protocol.SosBeacon
+import eu.threedns.meshup.util.RateLimit
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +87,7 @@ class SosManager(
     private val inLock = Mutex()
 
     /** Zuletzt angenommene Umschlag-Stände bzw. Antworten je Absender (Ratenbegrenzung). */
-    private val envelopeLog = HashMap<String, ArrayDeque<Long>>()
+    private val envelopeLog = RateLimit(MAX_ENVELOPES_PER_MINUTE, 60_000L)
 
     @Volatile private var lastSent = 0L
 
@@ -501,16 +502,7 @@ class SosManager(
     private suspend fun <T> detached(block: suspend () -> T): T = scope.async { block() }.await()
 
     /** Höchstens [MAX_ENVELOPES_PER_MINUTE] Notruf-Umschläge je Absender und Minute. */
-    @Synchronized
-    private fun allowed(senderKey: String): Boolean {
-        val now = System.currentTimeMillis()
-        val log = envelopeLog.getOrPut(senderKey) { ArrayDeque() }
-        while (log.isNotEmpty() && now - log.first() > 60_000) log.removeFirst()
-        if (log.size >= MAX_ENVELOPES_PER_MINUTE) return false
-        log.addLast(now)
-        if (envelopeLog.size > 256) envelopeLog.entries.removeIf { it.value.isEmpty() }
-        return true
-    }
+    private fun allowed(senderKey: String): Boolean = envelopeLog.allow(senderKey, System.currentTimeMillis())
 
     companion object {
         private const val TAG = "Sos"

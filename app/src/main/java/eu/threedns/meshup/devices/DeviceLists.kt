@@ -93,6 +93,8 @@ class DeviceLists(
     /** Gerätelisten-Frame an ein verbundenes Gerät (MeshEngine.sendDevicesFrame). */
     private val send: (peerKey: String, type: Int, body: ByteArray) -> Boolean,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Ab so vielen gespeicherten Listen kommen keine neuen von Unbekannten mehr dazu (Kontakte immer). */
+    private val maxLists: Int = MAX_LISTS,
 ) : DeviceListHandler {
     private val lock = Mutex()
 
@@ -266,7 +268,13 @@ class DeviceLists(
     suspend fun receive(fromDevice: String, signed: SignedDeviceList): Boolean = lock.withLock {
         val claimed = DeviceListCodec.decodeBody(signed.body)?.account?.takeIf { it.size == 32 }?.toHex() ?: return@withLock false
         if (claimed == local.accountId) return@withLock receiveOwn(fromDevice, signed)
-        if (store.contactBlocked(claimed) == true) return@withLock false
+        val blocked = store.contactBlocked(claimed)
+        if (blocked == true) return@withLock false
+        // Unbekannte Konten kosten den Absender nur einen Schlüssel – ohne Grenze füllte er damit Speicher und Datenbank.
+        if (blocked == null && !lists.containsKey(claimed) && lists.size >= maxLists) {
+            Log.w(TAG, "Geräteliste von ${claimed.take(8)} abgelehnt – zu viele Unbekannte")
+            return@withLock false
+        }
         val list = when (val check = DeviceListRules.check(claimed, signed)) {
             is DeviceListRules.Check.Valid -> check.list
             is DeviceListRules.Check.Invalid -> {
@@ -660,6 +668,8 @@ class DeviceLists(
             val now = clock()
             val last = duplicateReturned[key]
             if (last != null && now - last in 0 until SERVE_INTERVAL_MS) return
+            // Die Version nennt die Gegenseite: Abgelaufenes gleich wegräumen, sonst wüchse die Liste mit jeder neuen.
+            duplicateReturned.values.removeIf { now - it !in 0 until SERVE_INTERVAL_MS }
             duplicateReturned[key] = now
             if (send(FrameType.DEVICES, DeviceListCodec.encode(SignedDeviceList(entity.body, entity.signature)))) {
                 Log.i(TAG, "Geräteliste Version ${entity.version} über die zweite Verbindung an ${peerKey.take(8)} (nennt ${hello.devices}) zurückgegeben")
@@ -779,5 +789,6 @@ class DeviceLists(
     companion object {
         private const val TAG = "Devices"
         private const val SERVE_INTERVAL_MS = 30_000L
+        private const val MAX_LISTS = 5_000
     }
 }
