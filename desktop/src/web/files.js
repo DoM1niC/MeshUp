@@ -49,6 +49,16 @@ class LocalFiles {
     return { token, name, size: file.size, mime: file.type || mimeOf(name), url: this.files.get(token).url };
   }
 
+  /** Dateien, die niemand mehr braucht (gesendet bzw. verworfen): Datei und Adresse loslassen. */
+  release(tokens) {
+    for (const token of Array.isArray(tokens) ? tokens : []) {
+      const entry = this.files.get(String(token));
+      if (!entry) continue;
+      this.files.delete(String(token));
+      URL.revokeObjectURL(entry.url);
+    }
+  }
+
   clear() {
     for (const { url } of this.files.values()) URL.revokeObjectURL(url);
     this.files.clear();

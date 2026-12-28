@@ -1,7 +1,7 @@
 'use strict';
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, closeFloating, renderSidebar, refreshRail, chatTime, placeNear, dialog, simpleDialog,
    forwardDialog, sectionHead, subHead, whenShown, lazyImage, cachedMedia, fetchMedia, setImageSource, openViewer, openEmojiPanel, emojiUsed, QUICK,
-   overlayRoot, fromFileList, pngBytes, MEDIA, MeshFeed, MeshMediaLoad, openChat, pageHidden, setChildren, openPanel, albumOf, mediaBytes, stamp,
+   overlayRoot, fromFileList, releaseFiles, pngBytes, MEDIA, MeshFeed, MeshMediaLoad, openChat, pageHidden, setChildren, openPanel, albumOf, mediaBytes, stamp,
    MeshStoryMedia, isSticker, KIND, showSection, MeshMentions, attachMentionSuggest, fieldMentions, setFieldMentions, mentionSources,
    trimEditor, MeshImageFile, notifyPrefs, cachedUrl, setToggle, setChoice, scheduleDialog, scheduledLabel, bytes */
 
@@ -2060,11 +2060,14 @@ function feedTrimDialog(file, range, onDone) {
 function openFeedCompose({ files = [], text = '', mentions = [], reply = null, replyName = '', quote = null, onPosted = null, edit = null, scheduled = null } = {}) {
   closeFloating();
   if (!S.app?.connected) return null;
-  document.querySelector('.overlay.feed-compose-overlay')?.remove();
+  document.querySelector('.overlay.feed-compose-overlay:not(.leaving)')?.closeCompose();
   let media = { images: [], video: null };
   /** Gewählter Abschnitt des Videos ({startMs, endMs}) oder null = ganz. */
   let trim = null;
   let sending = false;
+  let closed = false;
+  /** Alle Dateien, die je im Dialog lagen: Ist er zu und nichts mehr unterwegs, gibt er sie frei (media.js releaseFiles). */
+  const taken = new Set();
   /** Stufe 65 – Umfrage am neuen Beitrag: {options: [Text je Feld], days, multi} oder null = keine. */
   let poll = null;
   const pollsOn = !edit && !reply && canUse('feedPolls');
@@ -2194,7 +2197,11 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
     draftSaved = next;
     feedRpc('saveDraft', { text: next }).catch(() => {});
   };
-  const close = () => overlay.remove();
+  const close = () => {
+    closed = true;
+    overlay.remove();
+    if (!sending) releaseFiles([...taken]);
+  };
   const paint = () => {
     const list = media.video ? [media.video] : media.images;
     const trimmable = !!media.video && !MeshFeed.isGif(media.video.mime) && canUse('feedTrim');
@@ -2223,6 +2230,7 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
     if (pollBtn) pollBtn.disabled = sending;
   };
   const take = (list) => {
+    for (const f of list) taken.add(f);
     if (edit) return;
     // Stufe 63: eine GIF-Datei allein und unverändert (wie ein Video); ältere Handys bekommen sie als Foto.
     const next = MeshFeed.pickMedia(media, list, true, canUse('feedGif'));
@@ -2316,6 +2324,8 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
       sending = false;
       if (overlay.isConnected) paint();
     }
+    // Schon zu (gepostet bzw. ein Video, auf das der Dialog nicht wartet): Jetzt ist auch das Hochladen vorbei.
+    if (closed) releaseFiles([...taken]);
   };
   const pickTime = () => feedScheduleDialog((at) => overlay.isConnected && submit(at), input.value.trim().slice(0, 200), laterLabel);
   // Stufe 66 – „Speichern“ behält den Zeitpunkt; liegt er schon hinter uns („Nicht gepostet“), braucht es einen neuen.
@@ -2357,6 +2367,7 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
   const overlay = h('div', { class: 'overlay feed-compose-overlay', onclick: (e) => e.target === overlay && requestClose() }, box);
   // Escape fragt erst nach, wenn schon etwas eingegeben ist (app.js).
   overlay.requestClose = requestClose;
+  overlay.closeCompose = close;
   // Einfügen (Strg+V): Bilder werden Anhänge, Text landet wie gewohnt im Feld.
   overlay.addEventListener('paste', (e) => {
     const images = Array.from(e.clipboardData?.files || []).filter((f) => /^(image|video)\//.test(f.type));

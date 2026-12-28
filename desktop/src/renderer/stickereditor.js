@@ -757,6 +757,8 @@ const MeshStickerEditor = (() => {
       renderFoot();
       try {
         result = await encode(await render512());
+        // Inzwischen geschlossen: Die Adresse gäbe niemand mehr frei.
+        if (current !== self) return;
         if (resultUrl) URL.revokeObjectURL(resultUrl);
         resultUrl = URL.createObjectURL(result.blob);
         showFinish();

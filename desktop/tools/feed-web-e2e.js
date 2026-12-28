@@ -24,6 +24,7 @@ const { connectPhone, phoneAtRelay, parsePairing, demoHandler, DemoFeed, demoPng
 const { build } = require('./build-web');
 const { Page, serveSite, startWindow, waitFor } = require('./web-harness');
 const { startMeshNode } = require('./mesh-node');
+const { watchFiles, openFiles } = require('./page-files');
 
 const ROOT = path.join(__dirname, '..');
 const arg = (name, fallback) => {
@@ -81,6 +82,7 @@ async function main() {
     const text = (sel) => page.eval(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`);
     const click = (sel) => page.eval(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) throw new Error('fehlt: ' + ${JSON.stringify(sel)}); el.click(); return true; })()`);
 
+    await watchFiles(page);
     feed.changed();
     await waitFor('Zahl am Feed', async () => (await text('.rail-btn[data-section=feed] .rail-badge')) === '2');
     check('Leiste: „Feed“ mit der Zahl neuer Beiträge', !(await page.eval("document.querySelector('.rail-btn[data-section=feed]').disabled")));
@@ -458,6 +460,10 @@ async function main() {
     const narrow = await page.eval("(() => { const c = document.querySelector('#feed-list .feed-card').getBoundingClientRect(); return [Math.round(c.width), document.documentElement.scrollWidth <= window.innerWidth, !!document.querySelector('#rail .rail-btn[data-section=feed]')]; })()");
     check('Schmal (390 px): Karten füllen die Breite, „Feed“ in der Leiste unten', narrow[0] > 320 && narrow[1] && narrow[2], narrow.join(' '));
     await page.shot(shots && path.join(shots, 'feed-web-3-schmal.png'));
+
+    await waitFor('Dateien freigegeben', async () => !(await openFiles(page)).length, 5000).catch(() => {});
+    const held = await openFiles(page);
+    check('Gepostete bzw. verworfene Dateien bleiben nicht im Speicher der Seite', held.length === 0, held.join(', '));
 
     const problems = page.problems.filter((p) => !/Verbindung abgelehnt|Service Worker/.test(p));
     check('Keine Fehler in der Seite', problems.length === 0, problems.slice(0, 3).join(' | '));

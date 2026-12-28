@@ -119,3 +119,11 @@ test('Sendeansicht: Nur eigene blob:-Adressen eines Anhangs werden beim Schließ
   assert.deepEqual(F.ownedBlobUrls(same), ['blob:app/6']);
   for (const nothing of [null, undefined, {}, { url: null }, { bytes: new Uint8Array(1) }]) assert.deepEqual(F.ownedBlobUrls(nothing), []);
 });
+
+test('Anhänge: Kennungen samt Original vor dem Zuschneiden – zum Freigeben nach dem Senden', () => {
+  assert.deepEqual(F.tokensOf({ token: 'a' }), ['a']);
+  assert.deepEqual(F.tokensOf({ url: 'blob:x', original: { token: 'a' } }), ['a'], 'zugeschnitten: Das Original hat die Kennung');
+  assert.deepEqual(F.tokensOf({ token: 'a', original: { token: 'a' } }), ['a']);
+  assert.deepEqual(F.tokensOf({ url: 'blob:x' }), []);
+  assert.deepEqual(F.tokensOf(null), []);
+});

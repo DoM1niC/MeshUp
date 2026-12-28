@@ -951,6 +951,8 @@ class WebClient {
           .filter(Boolean)
           .slice(0, 30)
           .map((f) => c.local.describe(f)),
+      // Gesendet bzw. verworfen (renderer/media.js releaseFiles): Der Speicher hielte die Datei sonst bis zum Neuladen.
+      releaseFiles: (tokens) => c.local.release(tokens),
       pickFiles: async (opts = {}) => describeAll(await files.pickFiles(opts)),
       clipboardFiles: async () => {
         try {
@@ -969,6 +971,7 @@ class WebClient {
         canvas.width = bitmap.width;
         canvas.height = bitmap.height;
         canvas.getContext('2d').drawImage(bitmap, 0, 0);
+        bitmap.close();
         const png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       }),

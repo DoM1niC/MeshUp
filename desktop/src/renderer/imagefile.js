@@ -117,5 +117,13 @@
     return [...out];
   }
 
-  return { KIND_FILE, QUALITIES, GIF_INLINE_MAX, isImageMime, isGif, inlineGif, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio, ownedBlobUrls };
+  /**
+   * Kennungen eines Anhangs samt seinem Original vor dem Zuschneiden – im Browser hält der Dateispeicher (web/files.js) dafür die
+   * Datei fest, bei einem eingefügten Bild also alle seine Bytes. Nach dem Senden bzw. Verwerfen gibt media.js sie frei.
+   */
+  function tokensOf(item) {
+    return [...new Set([item?.token, item?.original?.token].filter(Boolean))];
+  }
+
+  return { KIND_FILE, QUALITIES, GIF_INLINE_MAX, isImageMime, isGif, inlineGif, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio, ownedBlobUrls, tokensOf };
 });

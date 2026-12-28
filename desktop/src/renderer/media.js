@@ -38,6 +38,15 @@ async function fromFileList(list) {
 }
 
 /**
+ * Gewählte Dateien, die niemand mehr braucht (gesendet bzw. verworfen): eigene blob:-Adressen freigeben und im Browser die
+ * Kennungen im Dateispeicher – sonst bliebe jedes eingefügte Bild im Speicher, bis die Seite neu lädt.
+ */
+function releaseFiles(list) {
+  for (const f of list) for (const url of MeshImageFile.ownedBlobUrls(f)) URL.revokeObjectURL(url);
+  api.releaseFiles?.(list.flatMap((f) => MeshImageFile.tokensOf(f)));
+}
+
+/**
  * Nimmt der offene Chat überhaupt Dateien? Ein Netz nur für Text (netcaps.js, etwa Snapchat) nicht – dann ein Hinweis
  * statt des Sendedialogs.
  */

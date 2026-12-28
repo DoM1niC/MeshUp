@@ -3,7 +3,7 @@
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
    storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, MeshMentions, attachMentionSuggest,
    setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel, threadParams, threadRootNow,
-   MeshStoryEditor, fromFileList, copiedFilePaths, MeshNetCaps, MeshLazy, dialog */
+   MeshStoryEditor, fromFileList, releaseFiles, copiedFilePaths, MeshNetCaps, MeshLazy, dialog */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -88,6 +88,7 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
   let editor = null; // Status-Editor auf dem gezeigten Teil (storyeditor.js)
   let viewOnce = chosenOnce; // „Einmal ansehen“ gewählt (gilt nur, solange es geht – siehe viewOnceOn)
   let sending = false; // Status wird gerade fertig gezeichnet (submit)
+  let closed = false; // Ansicht ist zu (close)
   const captionsBefore = new Map(items.map((it) => [it, it.caption || '']));
   // Längste Status-Videos: aus dem Profil (Stufe 18: 30 s, ab Stufe 19 90 s wie in der App).
   const storyMax = () => S.profile?.storyVideoMaxMs || 30000;
@@ -178,6 +179,7 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
         render();
         // Erst nach dem Zeichnen: Bis dahin zeigt die Ansicht noch das bisherige Bild.
         release(old);
+        releaseFiles([old]);
         return undefined;
       });
     });
@@ -194,24 +196,38 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
     items[index].mentions = fieldMentions(caption);
   }
 
-  /** Eigene blob:-Adressen eines Teils freigeben (imagefile.js ownedBlobUrls) – er wird nicht mehr gezeigt. */
+  /**
+   * Eigene blob:-Adressen eines Teils freigeben (imagefile.js ownedBlobUrls), dazu das zum Zuschneiden entpackte Original
+   * (sourceBitmap – bei 12 Megapixeln fast 50 MB) – er wird nicht mehr gezeigt.
+   */
   function release(item) {
     for (const url of MeshImageFile.ownedBlobUrls(item)) URL.revokeObjectURL(url);
+    for (const part of [item, item.original]) {
+      if (!part?.bitmap) continue;
+      part.bitmap.close();
+      delete part.bitmap;
+    }
   }
 
-  function close() {
+  /** keep: Die Dateien werden noch gesendet – ihre Kennungen gibt dann erst der Absender frei (submit, submitStatus). */
+  function close(keep = false) {
+    if (closed) return;
+    closed = true;
     editor?.destroy();
     editor = null;
     player?.destroy();
     trim?.destroy();
+    crop?.dispose();
+    crop = null;
     resizer.disconnect();
     window.removeEventListener('resize', place);
     document.removeEventListener('keydown', onKey, true);
     overlay.remove();
     // Gesendet wird aus Bytes bzw. Kennungen (submit) – die Vorschau-Adressen braucht danach niemand mehr.
     items.forEach(release);
+    if (!keep) releaseFiles(items);
   }
-  overlay.closeView = close;
+  overlay.closeView = () => close();
 
   function onKey(e) {
     // Offene Vorschläge zu „@“ und „:“ schließt Esc selbst (mentionsuggest.js, emojisuggest), nicht die Ansicht.
@@ -454,7 +470,9 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
 
   function removeItem(i) {
     if (i === index) leave();
-    items.splice(i, 1).forEach(release);
+    const gone = items.splice(i, 1);
+    gone.forEach(release);
+    releaseFiles(gone);
     if (i < index) index--;
     render();
   }
@@ -468,11 +486,14 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
   function addFiles(files) {
     const docs = docsOnly();
     let added = 0;
+    const used = new Set();
     for (const f of files.filter((x) => !status || /^(image|video)\//.test(x.mime))) {
       if (items.length >= MAX_ATTACH) break;
       items.push(attachment(f, docs));
+      used.add(f);
       added++;
     }
+    releaseFiles(files.filter((f) => !used.has(f)));
     if (!added) return;
     index = items.length - 1;
     render();
@@ -523,9 +544,12 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
     stage.replaceChildren(h('div', { class: 'spinner center' }));
     try {
       const bitmap = await sourceBitmap(item);
+      // Inzwischen geschlossen (Chat gewechselt): Es gibt nichts mehr zuzuschneiden.
+      if (closed) return release(item);
       crop = cropEditor(stage, bitmap, item.edit, () => renderHead());
       render();
     } catch (err) {
+      if (closed) return;
       crop = null;
       toast(errorText(err));
       render();
@@ -534,9 +558,9 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
 
   async function endCrop(apply) {
     const c = crop;
+    const item = items[index];
     crop = null;
     if (apply && c) {
-      const item = items[index];
       try {
         await applyEdit(item, c.bitmap, c.state());
       } catch (err) {
@@ -544,6 +568,8 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
       }
     }
     c?.dispose();
+    // Währenddessen geschlossen: Der Zuschnitt hat gerade eine neue Vorschau-Adresse bekommen.
+    if (closed) return release(item);
     render();
   }
 
@@ -589,7 +615,7 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
       ...(once ? {} : MeshMentions.captionFields(it.caption, mentions ? it.mentions : null)),
       ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}),
     }));
-    close();
+    close(true);
     if (S.replyTo?.id === replyTo) S.replyTo = null;
     renderComposer();
     setSending(chat, { label: t('uploading'), progress: 0 });
@@ -600,10 +626,11 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
         setSending(chat, null);
         toast(t('sched_done', { time: scheduledLabel(at) }));
       }
+      releaseFiles(items);
     } catch (err) {
       setSending(chat, null);
       toast(t(at ? 'sched_failed' : 'send_failed', { error: errorText(err) }));
-      reopen();
+      if (!reopen()) releaseFiles(items);
     }
   }
 
@@ -627,10 +654,12 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
       toast(errorText(err));
       return;
     }
-    if (!overlay.isConnected) return;
-    close();
+    if (closed) return;
+    close(true);
     const left = await postStatuses(list, net);
-    if (left && !document.querySelector('.send-dialog:not(.leaving)')) openSendView({ items: renewUrls(items.slice(-left)), status: true, alsoNet: net });
+    const again = left && !document.querySelector('.send-dialog:not(.leaving)') ? items.slice(-left) : [];
+    releaseFiles(items.filter((it) => !again.includes(it)));
+    if (again.length) openSendView({ items: renewUrls(again), status: true, alsoNet: net });
   }
 
   /** close hat die eigenen Vorschau-Adressen freigegeben (release): aus den Bytes neue anlegen. */
@@ -643,14 +672,15 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
 
   /**
    * Senden gescheitert (Handy weg, Hochladen abgebrochen): die Anhänge samt Bildunterschriften wieder zeigen, statt sie zu
-   * verlieren – solange der Chat noch offen ist und dort nicht schon etwas anderes verschickt wird.
+   * verlieren – solange der Chat noch offen ist und dort nicht schon etwas anderes verschickt wird (sonst false).
    */
   function reopen() {
-    if (S.open !== chat || threadRootNow() !== thread || document.querySelector('.send-dialog:not(.leaving)')) return;
+    if (S.open !== chat || threadRootNow() !== thread || document.querySelector('.send-dialog:not(.leaving)')) return false;
     renewUrls(items);
     if (reply && !S.replyTo) S.replyTo = reply;
     renderComposer();
     openSendView({ items, quality, viewOnce });
+    return true;
   }
 
   /** Rechtsklick auf Senden: „Senden planen“ – nicht für Status und erst ab Stufe 30 des Handys (sonst kein Menü). */
@@ -853,6 +883,7 @@ async function applyEdit(item, bitmap, { rot, crop, ratioKey }) {
   const o = item.original;
   const untouched = rot === 0 && crop.x <= 0.0005 && crop.y <= 0.0005 && crop.w >= 0.999 && crop.h >= 0.999;
   if (untouched) {
+    if (item.url && item.url !== o.url) URL.revokeObjectURL(item.url);
     Object.assign(item, { token: o.token, bytes: o.bytes, url: o.url, name: o.name, mime: o.mime, size: o.size, edit: null });
     return;
   }

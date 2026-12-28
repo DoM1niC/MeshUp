@@ -1,6 +1,6 @@
 'use strict';
 /* global h, icon, t, api, toast, errorText, canUse, lockTitle, closeFloating, openEmojiPanel, attachEmojiSuggest, fetchMedia,
-   cachedMedia, itemBitmap, S, MeshStoryLayers, MeshStoryCards, MeshStoryPickers, MeshTextFormat, MeshEmoticons, MeshLinks */
+   cachedMedia, itemBitmap, releaseFiles, S, MeshStoryLayers, MeshStoryCards, MeshStoryPickers, MeshTextFormat, MeshEmoticons, MeshLinks */
 
 /*
  * Status-Editor am Computer wie in der App (ui/stories/StoryEditorScreen.kt): auf ein Foto, ein Video oder eine Farbfläche
@@ -396,6 +396,7 @@ const MeshStoryEditor = (() => {
       g.fillRect(0, 0, canvas.width, canvas.height);
       g.imageSmoothingQuality = 'high';
       g.drawImage(base, 0, 0, canvas.width, canvas.height);
+      base.close();
     }
     paintAll(canvas.getContext('2d'), canvas.width, canvas.height, 1, draft, images);
     const blob = await blobOf(canvas, 'image/jpeg', 0.95);
@@ -443,6 +444,8 @@ const MeshStoryEditor = (() => {
     g.clip();
     g.imageSmoothingQuality = 'high';
     g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    // Das Original in voller Größe gleich freigeben – übrig bleibt die verkleinerte Fassung.
+    bitmap.close();
     return createImageBitmap(canvas);
   }
 
@@ -706,6 +709,9 @@ const MeshStoryEditor = (() => {
         add(L.photoLayer(draft.nextId++, image));
       } catch (e) {
         toast(errorText(e));
+      } finally {
+        // Die Ebene hat ihr eigenes Bild.
+        releaseFiles([file]);
       }
     }
 
