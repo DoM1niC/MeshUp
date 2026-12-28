@@ -146,7 +146,7 @@ fun MusicPickerSheet(prefs: MusicPrefs, videoMs: Long, onPick: (StoryMusic) -> U
                 }
             } catch (e: ServerException) {
                 // Weiterleitung bzw. 404: Der Titel steht in der Bibliothek, liegt aber nicht als Datei auf dem Server.
-                if (e.failure == ServerFailure.MOVED || e.detail == "HTTP 404") Strings.get(R.string.dnsmusic_no_file) else serverProblem(e.failure, e.detail)
+                if (e.failure == ServerFailure.MOVED || e.status == 404) Strings.get(R.string.dnsmusic_no_file) else serverProblem(e.failure, e.detail)
             } catch (e: IOException) {
                 Strings.get(R.string.dnsmusic_unplayable, e.message.orEmpty())
             }

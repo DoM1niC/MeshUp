@@ -109,8 +109,7 @@ jobs:
         # versionCode = Bauzeit in Minuten seit 1.1.2024 (UTC): jeder Build eine neue, größere Version –
         # auch ein erneuter Lauf für denselben Commit –, die App und App-Stores als Update erkennen.
         # versionName = nightly-JJJJMMTT-HHMM.
-        # Kotlin im Gradle-Prozess statt im eigenen Kotlin-Daemon: Dessen 2 GB (kotlin.daemon.jvmargs) reichen für
-        # compileReleaseKotlin nicht mehr (OutOfMemoryError ab 2026-12-14). So baut es auch lokal (gradle.sh, 3 GB).
+        # Kotlin im Gradle-Prozess statt im eigenen Kotlin-Daemon (kotlin.daemon.jvmargs): ein Prozess weniger, der Speicher braucht.
         # Heap 8 GB statt 5 GB: Die CI-VM hat seit 2026-12-16 32 GiB (18 vCPUs); auch zwei Builds nebeneinander passen.
         # Höchstens 12 Kerne: Je mehr Threads R8 bekommt, desto mehr Speicher braucht es. Auf dem Runner ms-s1-max (32 Threads) war der
         # Heap damit voll, und der Bau hing über eine Stunde in der Speicherbereinigung (Lauf 8213, 2026-12-28).
