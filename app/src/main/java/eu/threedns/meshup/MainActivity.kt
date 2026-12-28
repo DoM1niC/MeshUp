@@ -1,6 +1,8 @@
 package eu.threedns.meshup
 
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
@@ -74,6 +76,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import eu.threedns.meshup.ui.components.ImeInsetsGuard
 import eu.threedns.meshup.ui.components.NoFullscreenKeyboard
+import eu.threedns.meshup.lock.RecentsPreview
 import eu.threedns.meshup.ui.lock.LockScreen
 import eu.threedns.meshup.ui.lock.LockableContent
 import eu.threedns.meshup.ui.location.LocationViewScreen
@@ -143,9 +146,6 @@ class MainActivity : ComponentActivity() {
     private val events = Channel<AppEvent>(Channel.BUFFERED)
     private val container: AppContainer get() = (application as MeshUpApp).container
 
-    /** App-Sperre an: Inhalt nicht in „Zuletzt verwendet“ zeigen. */
-    private var hideInRecents = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -159,7 +159,7 @@ class MainActivity : ComponentActivity() {
         // Aus einer anderen App geteilt: Diese Activity läuft dann in deren Aufgabe und beginnt mit
         // der Zielauswahl; nach dem Senden oder Abbrechen geht es zurück (Navigator.onExit).
         val sharing = savedInstanceState == null && isShare(intent)
-        val shareStart = if (sharing) shareKeyOf(intent) else null
+        val shareStart = if (sharing) shareKeyOf(intent, relaunched = false) else null
         if (sharing && shareStart == null && container.settings.settings.value.onboarded) {
             finish()
             return
@@ -195,8 +195,9 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             container.settings.settings.map { it.appLock }.distinctUntilChanged().collect { on ->
-                hideInRecents = on
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(!on)
+                val preview = RecentsPreview.of(this@MainActivity)
+                preview.appLock = on
+                preview.apply(this@MainActivity)
             }
         }
     }
@@ -204,7 +205,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         // Vor Android 13 entsteht das Vorschaubild für „Zuletzt verwendet“ beim Verlassen – dann geschützt.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && hideInRecents) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && RecentsPreview.of(this).hidden) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     override fun onResume() {
@@ -247,10 +248,10 @@ class MainActivity : ComponentActivity() {
      * in den Status-Editor, über Direct Share (Shortcut eines Chats) gleich in diesen Chat. Null,
      * wenn MeshUp noch nicht eingerichtet ist oder nichts Brauchbares geteilt wurde.
      */
-    private fun shareKeyOf(intent: Intent): NavKey? {
+    private fun shareKeyOf(intent: Intent, relaunched: Boolean): NavKey? {
         val container = (application as MeshUpApp).container
         if (!container.settings.settings.value.onboarded) return null
-        val session = container.shareInbox.receive(intent)
+        val session = container.shareInbox.receive(intent) { callerReads(it, relaunched) }
         if (session == null) {
             Toast.makeText(this, R.string.share_nothing, Toast.LENGTH_SHORT).show()
             return null
@@ -258,6 +259,18 @@ class MainActivity : ComponentActivity() {
         val status = intent.component?.className == STATUS_ALIAS
         val target = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)?.let { ConversationShortcuts.conversationOf(it) }
         return Share(session.id, status = status, target = target)
+    }
+
+    /**
+     * Darf die teilende App [uri] selbst lesen? Für eigene Dateien, die uns eine fremde App nennt ([ShareInbox.receive]).
+     * Erst ab Android 15 feststellbar; davor schützen nur die zufälligen Dateinamen.
+     */
+    private fun callerReads(uri: Uri, relaunched: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return true
+        return runCatching {
+            val caller = if (relaunched) currentCaller else initialCaller
+            caller.checkContentUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
     }
 
     private fun handle(intent: Intent?) {
@@ -301,7 +314,7 @@ class MainActivity : ComponentActivity() {
                 if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.OpenBackup)
             Notifier.ACTION_OPEN_COMMUNITIES -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.OpenCommunities)
             ACTION_SOS -> events.trySend(AppEvent.OpenSos)
-            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> shareKeyOf(intent)?.let { events.trySend(AppEvent.Share(it)) }
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> shareKeyOf(intent, relaunched = true)?.let { events.trySend(AppEvent.Share(it)) }
             ACTION_NEW_CHAT -> events.trySend(AppEvent.NewChat)
             ACTION_RELAY_INFO -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.RelayInfo)
             ACTION_NEW_STATUS -> events.trySend(AppEvent.NewStatus)

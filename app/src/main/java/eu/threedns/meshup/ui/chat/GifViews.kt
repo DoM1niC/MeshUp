@@ -66,6 +66,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -159,12 +160,25 @@ private fun findAnimation(f: File, maxPx: Int): Pair<String, Drawable>? {
 
 private fun decodeGif(source: ImageDecoder.Source, maxPx: Int): Drawable =
     ImageDecoder.decodeDrawable(source) { decoder, info, _ ->
+        if (!GifRules.playable(info.size.width, info.size.height)) throw IOException("Animation zu groß: ${info.size}")
         val longest = max(info.size.width, info.size.height)
         if (longest > maxPx) {
             val scale = maxPx.toFloat() / longest
             decoder.setTargetSize((info.size.width * scale).roundToInt().coerceAtLeast(1), (info.size.height * scale).roundToInt().coerceAtLeast(1))
         }
     }
+
+/** Reine Regeln für Animationen aus Nachrichten – ohne Android, prüfbar. */
+internal object GifRules {
+    /** Wie ein Foto mit 16 Megapixeln – mehr hat kein GIF und kein Sticker, der abgespielt werden soll. */
+    private const val MAX_PIXELS = 4096L * 4096L
+
+    /**
+     * Darf eine Animation mit diesen Maßen laufen? Android hält ihre Bilder beim Abspielen in Originalgröße, und in wenigen
+     * Kilobyte GIF passen 65535 × 65535 Pixel – das sprengte den Speicher. Zu große zeigen ihr Standbild.
+     */
+    fun playable(width: Int, height: Int): Boolean = width.toLong() * height <= MAX_PIXELS
+}
 
 /** Ungefährer Speicher einer dekodierten Animation (zwei Bilder: das gezeigte und das nächste). */
 private fun Drawable.memoryBytes(): Int = (intrinsicWidth.coerceAtLeast(1) * intrinsicHeight.coerceAtLeast(1) * 8).coerceAtLeast(64 * 1024)
@@ -269,7 +283,10 @@ private class DrawablePainter(private val drawable: Drawable) : Painter(), Remem
         frame // gelesen: Ein neues Bild der Animation zeichnet neu.
         drawIntoCanvas { canvas ->
             drawable.setBounds(0, 0, size.width.roundToInt(), size.height.roundToInt())
+            // Bricht Lottie mittendrin ab (abgefangen, safeMode), blieben Verschiebung und Ausschnitt sonst für alles danach.
+            val saved = canvas.nativeCanvas.save()
             drawable.draw(canvas.nativeCanvas)
+            canvas.nativeCanvas.restoreToCount(saved)
         }
     }
 }

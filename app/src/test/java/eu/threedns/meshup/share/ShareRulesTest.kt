@@ -107,6 +107,18 @@ class ShareRulesTest {
     }
 
     @Test
+    fun recognizesOwnFiles() {
+        val own = "eu.threedns.meshup.files"
+        assertTrue(ShareRules.ownFile("eu.threedns.meshup.files", own))
+        // Mit Benutzernummer führt die Adresse zum selben Anbieter.
+        assertTrue(ShareRules.ownFile("0@eu.threedns.meshup.files", own))
+        assertTrue(ShareRules.ownFile("x@0@eu.threedns.meshup.files", own))
+        assertFalse(ShareRules.ownFile("media", own))
+        assertFalse(ShareRules.ownFile("eu.threedns.meshup.files.example", own))
+        assertFalse(ShareRules.ownFile(null, own))
+    }
+
+    @Test
     fun linkShareIgnoresPreviewImage() {
         // Link mit Vorschaubild in ClipData (z. B. Airbnb): nur der Text zählt.
         assertTrue(ShareRules.clipIsPreview("text/plain", hasText = true))

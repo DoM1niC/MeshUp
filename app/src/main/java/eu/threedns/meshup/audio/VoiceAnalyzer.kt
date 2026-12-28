@@ -51,9 +51,11 @@ object VoiceAnalyzer {
             var inputDone = false
             var idle = 0
             while (idle < MAX_IDLE) {
+                var fed = false
                 if (!inputDone) {
                     val index = decoder.dequeueInputBuffer(TIMEOUT_US)
                     if (index >= 0) {
+                        fed = true
                         val buffer = decoder.getInputBuffer(index)!!
                         val size = extractor.readSampleData(buffer, 0)
                         val time = extractor.sampleTime
@@ -85,7 +87,8 @@ object VoiceAnalyzer {
                         meter.setFormat(f.integer(MediaFormat.KEY_SAMPLE_RATE, 48_000), f.integer(MediaFormat.KEY_CHANNEL_COUNT, 1))
                         float = f.integer(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT) == AudioFormat.ENCODING_PCM_FLOAT
                     }
-                    else -> if (inputDone) idle++
+                    // Weder Eingabe angenommen noch etwas geliefert: Ein hängender Decoder hielte sonst ewig fest.
+                    else -> if (!fed) idle++
                 }
             }
             Log.w(TAG, "Decoder hängt: ${file.name}")

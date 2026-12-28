@@ -75,6 +75,7 @@ import eu.threedns.meshup.networks.CookieLogin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Cookie-Login (Bridge-Link 1.11, Schritt `cookies`) – bei Snapchat der Weg, sich anzumelden: Die echte Anmeldeseite des
@@ -366,9 +367,11 @@ private fun CookieWeb(
             onGiveUp()
         }
     }
+    val closed = remember { AtomicBoolean() }
     // Fertig, abgebrochen oder zurück: Seite anhalten, Cookies und Daten der WebView wieder leeren.
     DisposableEffect(Unit) {
         onDispose {
+            closed.set(true)
             val view = webView
             view?.stopLoading()
             clearWebData(view) { runCatching { view?.destroy() } }
@@ -490,6 +493,8 @@ private fun CookieWeb(
                             WebViewProxy.apply(NetProxy.current) { ok ->
                                 val url = step.url
                                 when {
+                                    // Schon wieder verlassen: Die Seite setzte sonst nach dem Leeren noch Cookies.
+                                    closed.get() -> Unit
                                     !ok -> onProxyFailed()
                                     url != null && CookieLogin.loadable(url) -> loadUrl(url)
                                     else -> Log.w(TAG, "Keine ladbare Anmeldeseite")

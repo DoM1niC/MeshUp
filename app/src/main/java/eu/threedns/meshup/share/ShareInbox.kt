@@ -127,8 +127,11 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
         }
     }
 
-    /** Ein Teilen-Intent; null, wenn er nichts Brauchbares enthält. */
-    fun receive(intent: Intent): Session? {
+    /**
+     * Ein Teilen-Intent; null, wenn er nichts Brauchbares enthält. [callerReads]: Darf die teilende App diese eigene Datei
+     * selbst lesen (etwa, weil MeshUp sie ihr gerade geteilt hat)?
+     */
+    fun receive(intent: Intent, callerReads: (Uri) -> Boolean): Session? {
         if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return null
         val shared = textOf(intent)
         val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
@@ -136,7 +139,8 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
         // Mit Dateien kein Betreff als Bildunterschrift (etwa „Screenshot (…)“ beim Teilen eines Screenshots).
         val text = ShareRules.textOf(shared, subject, hasFiles = all.isNotEmpty())
         // Nur ContentProvider-Inhalte: „file://“ könnte auf eigene, private Dateien zeigen.
-        val accepted = all.filter { ShareRules.acceptsScheme(it.scheme) }
+        // Eigene Dateien nur, wenn die teilende App sie auch lesen darf – sonst holte MeshUp ihr fremde Chatinhalte hervor.
+        val accepted = all.filter { ShareRules.acceptsScheme(it.scheme) && (!ShareRules.ownFile(it.authority, authority) || callerReads(it)) }
         val streams = accepted.take(ShareRules.MAX_ITEMS)
         val dropped = all.size - streams.size
         if (streams.isEmpty() && text == null) {
