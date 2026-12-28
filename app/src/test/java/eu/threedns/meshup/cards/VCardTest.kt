@@ -177,6 +177,15 @@ class VCardTest {
         assertNull(VCard.parse("BEGIN:VCARD\nFN:A\nPHOTO;ENCODING=b;TYPE=JPEG:bm9jaCBrZWluIEJpbGQ=\nEND:VCARD").single().photo)
     }
 
+    @Test(timeout = 20_000)
+    fun `Zehntausende winzige Fortsetzungen halten das Lesen nicht auf`() {
+        val rest = " =\n".repeat(170_000)
+        assertEquals(emptyList<ContactCard>(), VCard.parse("BEGIN:VCARD\nVERSION:2.1\nNOTE;ENCODING$rest\nEND:VCARD"))
+        val card = VCard.parse("BEGIN:VCARD\nVERSION:2.1\nFN:Anna\nNOTE;ENCODING=QUOTED-PRINTABLE:a=\n" + "b=\n".repeat(170_000) + "c\nEND:VCARD").single()
+        assertEquals("Anna", card.formattedName)
+        assertTrue(card.note!!.startsWith("abbb"))
+    }
+
     @Test
     fun `Dateien in Windows-1252 werden trotzdem richtig gelesen`() {
         val latin = "BEGIN:VCARD\r\nVERSION:2.1\r\nFN:Jörg Weiß\r\nEND:VCARD\r\n".toByteArray(charset("windows-1252"))

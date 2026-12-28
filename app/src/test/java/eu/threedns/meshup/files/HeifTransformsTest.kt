@@ -99,6 +99,18 @@ class HeifTransformsTest {
         assertNull(read(heif(primary = 1, properties = listOf(box("irot", byteArrayOf(1))), associations = mapOf(1 to listOf(1)), lyingIprp = true)))
     }
 
+    /** Eine 64-Bit-Größe nahe Long.MAX_VALUE liefe beim Addieren über und führte zum Anfang zurück – ohne Ende. */
+    @Test(timeout = 20_000)
+    fun hugeBoxSizesNeverJumpBackwards() {
+        // Hinter einer 16 Bytes langen Box: genau an deren Anfang zurück (1 + 15 Bytes).
+        val back = ByteBuffer.allocate(16).putInt(1).put("free".toByteArray()).putLong(Long.MAX_VALUE - 15).array()
+        val loop = box("free", ByteArray(8)) + back
+        val ftyp = box("ftyp", "heic".toByteArray() + ByteArray(4) + "mif1heic".toByteArray())
+        assertNull(read(ftyp + fullBox("meta", 0, 0, loop)))
+        // Dasselbe unter den Eigenschaften, wo jede Runde einen Eintrag mehr merkte.
+        assertNull(read(ftyp + fullBox("meta", 0, 0, box("iprp", box("ipco", loop)))))
+    }
+
     private fun read(bytes: ByteArray) = HeifTransforms.read(ByteArrayInputStream(bytes))
 
     private fun box(type: String, payload: ByteArray): ByteArray {

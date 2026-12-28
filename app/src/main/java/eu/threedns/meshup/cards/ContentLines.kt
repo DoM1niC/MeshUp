@@ -31,6 +31,9 @@ internal object ContentLines {
     /** Höchstens so viele (entfaltete) Zeilen liest ein Text – größere Dateien sind keine Visitenkarte und kein Termin. */
     private const val MAX_LINES = 20_000
 
+    /** So viele Zeichen am Anfang einer Zeile kommen für Name und Parameter infrage. */
+    private const val MAX_HEAD = 1_000
+
     /**
      * Logische Zeilen: Zeilenenden vereinheitlicht, gefaltete Zeilen (Umbruch + Leerzeichen bzw. Tab) wieder
      * zusammengefügt. [quotedPrintable] beachtet zusätzlich die weichen Umbrüche von vCard 2.1 („=“ am Zeilenende
@@ -38,27 +41,38 @@ internal object ContentLines {
      */
     fun unfold(text: String, quotedPrintable: Boolean): List<String> {
         val out = ArrayList<String>()
+        // Die Zeile, die gerade entsteht: Fortsetzungen anhängen statt jedes Mal alles neu zu kopieren – eine fremde Karte kann
+        // aus Zehntausenden winziger Fortsetzungen bestehen.
+        val line = StringBuilder()
+        var open = false
         var softBreak = false
         for (raw in text.removePrefix("\uFEFF").split("\r\n", "\n", "\r")) {
-            if (out.size >= MAX_LINES) break
-            val last = out.lastIndex
             when {
-                softBreak && last >= 0 -> out[last] = out[last].dropLast(1) + raw
-                last >= 0 && raw.isNotEmpty() && (raw[0] == ' ' || raw[0] == '\t') -> out[last] = out[last] + raw.substring(1)
-                raw.isBlank() -> {
-                    softBreak = false
-                    continue
+                softBreak -> {
+                    line.setLength(line.length - 1)
+                    line.append(raw)
                 }
-                else -> out += raw
+                open && raw.isNotEmpty() && (raw[0] == ' ' || raw[0] == '\t') -> line.append(raw, 1, raw.length)
+                raw.isBlank() -> continue
+                else -> {
+                    if (open) out += line.toString()
+                    open = out.size < MAX_LINES
+                    if (!open) break
+                    line.setLength(0)
+                    line.append(raw)
+                }
             }
-            softBreak = quotedPrintable && out.last().endsWith("=") && isQuotedPrintable(out.last())
+            softBreak = quotedPrintable && line.endsWith('=') && isQuotedPrintable(line)
         }
+        if (open) out += line.toString()
         return out
     }
 
-    private fun isQuotedPrintable(line: String): Boolean {
-        val colon = valueStart(line)
-        return colon > 0 && line.substring(0, colon).contains("QUOTED-PRINTABLE", ignoreCase = true)
+    /** Steht im Kopf der Zeile (vor dem Wert) Quoted-Printable? Ein Kopf ist kurz – nur so weit wird gesucht ([MAX_HEAD]). */
+    private fun isQuotedPrintable(line: CharSequence): Boolean {
+        val head = line.subSequence(0, minOf(line.length, MAX_HEAD)).toString()
+        val colon = valueStart(head)
+        return colon > 0 && head.substring(0, colon).contains("QUOTED-PRINTABLE", ignoreCase = true)
     }
 
     /** Stelle des Doppelpunkts vor dem Wert – außerhalb von Anführungszeichen; -1 = keiner. */

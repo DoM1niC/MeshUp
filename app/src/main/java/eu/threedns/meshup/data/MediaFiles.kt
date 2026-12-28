@@ -325,7 +325,12 @@ class MediaFiles(private val context: Context) {
      */
     fun groupThumb(path: String?, maxBytes: Int): ByteArray? {
         val bytes = read(path) ?: return null
-        val source = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull() ?: return null
+        // Das Bild kommt von einem Gruppen-Admin bzw. Kontakt: klein dekodieren – eine winzige Datei kann riesige Maße haben.
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val sample = thumbSample(bounds.outWidth, bounds.outHeight) ?: return null
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val source = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }.getOrNull() ?: return null
         val side = minOf(source.width, source.height)
         if (side <= 0) return null
         val square = Bitmap.createBitmap(source, (source.width - side) / 2, (source.height - side) / 2, side, side)
@@ -436,6 +441,20 @@ class MediaFiles(private val context: Context) {
         const val MAX_BANNER_BYTES = 120 * 1024
         const val BANNER_WIDTH = 1200
         const val MAX_VOICE_BYTES = 680 * 1024
+
+        /** So viele Pixel dekodiert [groupThumb] höchstens (16 MB) – nur extrem schmale Bilder liegen nach dem Verkleinern darüber. */
+        private const val MAX_THUMB_PIXELS = 4L * 1024 * 1024
+
+        /**
+         * inSampleSize für [groupThumb]: Die kürzere Seite bleibt mindestens [GROUP_THUMB_SIZE]; null = kein lesbares Bild bzw. auch
+         * verkleinert zu groß für den Speicher.
+         */
+        internal fun thumbSample(width: Int, height: Int): Int? {
+            if (width <= 0 || height <= 0) return null
+            var sample = 1
+            while (minOf(width, height) / (sample * 2) >= GROUP_THUMB_SIZE) sample *= 2
+            return sample.takeIf { (width / it).toLong() * (height / it) <= MAX_THUMB_PIXELS }
+        }
 
         fun avatarHash(bytes: ByteArray): String = Crypto.sha256(bytes).copyOf(16).toHex()
 
