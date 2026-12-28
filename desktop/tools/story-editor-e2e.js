@@ -271,8 +271,13 @@ async function main() {
     // Fremde Status: Lucas (einer gesehen, einer neu) und Oma Gerda über WhatsApp – die Übersicht zeigt dann Filter-Chips.
     handler.storyAuthors.push(...demoStoryAuthors());
     handler.storyAuthors[0].stories[0].viewed = true;
+    let refuse = false; // das nächste „storyPost“ scheitert
     const identity = KeyPair.generate();
-    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret: link.secret, name: 'Simuliertes Handy', handler, features: { calls: 1, api: 68, appVersion: '0.1.sim68' } });
+    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret: link.secret, name: 'Simuliertes Handy', handler: (m, ...rest) => {
+      if (m.t !== 'storyPost' || !refuse) return handler(m, ...rest);
+      refuse = false;
+      throw Object.assign(new Error('Nicht genug Speicher'), { code: 'TOOL_FAILED' });
+    }, features: { calls: 1, api: 68, appVersion: '0.1.sim68' } });
     send = (m) => phone.send(m);
     page = await Page.open(debugPort);
     await page.send('Runtime.enable');
@@ -782,6 +787,20 @@ async function main() {
     sent = await post();
     check('Stufe 39, Foto: Text geht trotzdem – das Bild ist fertig', sent.kind === 'image' && !('overlays' in sent), JSON.stringify(sent));
     await page.eval('S.app.phoneApi = 68');
+
+    // ------------------------------------------------------------ Senden scheitert: der Entwurf kommt wieder
+    await openCanvas();
+    await page.type('Nicht verlieren');
+    await page.clickOn('.ste-tab-effect');
+    await page.clickOn('.ste-kind-shadow');
+    refuse = true;
+    n = handler.storyPosts.length;
+    await page.key('Enter', { modifiers: 2 });
+    await waitFor('abgelehnt', () => !refuse, 8000);
+    const back = await waitFor('Entwurf wieder da', () => page.eval("(() => { const l = window.__lastDraft?.layers?.[0]; return document.querySelector('.send-dialog.sd-canvas:not(.leaving) .ste-layer') && l ? { text: l.text, kind: l.highlight.kind } : null; })()"), 5000).catch(() => null);
+    check('Senden scheitert: die Ansicht kommt mit dem Entwurf wieder, nichts gepostet', back?.text === 'Nicht verlieren' && back.kind === 'shadow' && handler.storyPosts.length === n, JSON.stringify(back));
+    sent = await post();
+    check('… und lässt sich dann senden', sent.kind === 'image', JSON.stringify(sent));
 
     // ------------------------------------------------------------ Schmal wie im Browser am Handy: nichts ragt hinaus
     await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 780, deviceScaleFactor: 1, mobile: false });
