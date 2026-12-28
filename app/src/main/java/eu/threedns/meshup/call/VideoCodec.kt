@@ -227,18 +227,20 @@ class H264Encoder private constructor(
             for (name in AvcCodecs.encoders(width, height)) {
                 if (name in failed) continue
                 val codec = runCatching { MediaCodec.createByCodecName(name) }.getOrNull() ?: continue
+                var surface: Surface? = null
                 try {
                     val caps = codec.codecInfo.getCapabilitiesForType(AvcCodecs.MIME)
                     configure(codec, caps, width, height, fps, bitrate, CodecCapabilities.COLOR_FormatSurface) {
                         setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, repeatAfterUs)
                     }
-                    val surface = codec.createInputSurface()
+                    surface = codec.createInputSurface()
                     codec.start()
                     Log.i(TAG, "Bildschirm-Encoder $name, ${width}x$height, $fps fps, ${bitrate / 1000} kbit/s")
                     return H264Encoder(codec, name, width, height, semiPlanar = false, inputSurface = surface)
                 } catch (e: Exception) {
                     Log.w(TAG, "Encoder $name für den Bildschirm nicht nutzbar: ${e.message}")
                     failed += name
+                    surface?.release()
                     runCatching { codec.release() }
                 }
             }
