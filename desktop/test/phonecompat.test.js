@@ -305,6 +305,16 @@ test('Stufe 61: Schriftgröße eines Textstatus – nur ein Feld an „storyPost
   assert.ok(!Object.values(C.REQUEST_LEVEL).includes(61), 'keine neue Anfrage');
 });
 
+test('Stufe 68: Wetter, Musik und fertig gezeichnete Ebenen über einem Video im Status-Editor', () => {
+  assert.ok(C.API_LEVEL >= 68);
+  for (const t of ['storyTools', 'storyWeather', 'storyMusic']) assert.equal(C.requiredLevel(t), 68, t);
+  for (const f of ['storyTools', 'storyOverlay']) {
+    assert.ok(!C.supports(67, f), f);
+    assert.ok(C.supports(68, f), f);
+  }
+  assert.equal(C.requiredLevel('storyPost'), 2, 'nur Felder kommen dazu – Fotos und Farbflächen gehen an jedes Handy');
+});
+
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {
   assert.equal(C.NEEDED, 3);
   assert.ok(C.isOutdated(1));

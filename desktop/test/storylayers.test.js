@@ -69,11 +69,12 @@ test('Gesetzter Text: Zeilen mittig in der vollen Zeilenbreite, Grundlinie und H
 test('Hervorhebung wie StoryHighlight: Umschalten, Farben im Kontrast, Deckkraft, Maße', () => {
   const none = L.noHighlight();
   assert.equal(none.kind, 'none');
-  const outline = L.nextHighlight(none);
-  assert.deepEqual([outline.kind, outline.alpha], ['outline', 1]);
-  const box = L.nextHighlight(outline);
-  assert.deepEqual([box.kind, box.alpha], ['box', 0.6]);
-  assert.equal(L.nextHighlight(box).kind, 'none');
+  // Die Deckkraft springt auf den Standard der neuen Art, Farbe und Stärke bleiben; dieselbe Art noch einmal ändert nichts.
+  const outline = L.withKind({ ...none, color: 0xffe53935, weight: 'thick', alpha: 0.4 }, 'outline');
+  assert.deepEqual(outline, { kind: 'outline', color: 0xffe53935, alpha: 1, weight: 'thick' });
+  assert.equal(L.withKind({ ...outline, alpha: 0.35 }, 'outline').alpha, 0.35);
+  assert.deepEqual([L.withKind(outline, 'box').alpha, L.withKind(outline, 'neon').alpha], [0.6, 1]);
+  assert.deepEqual(L.KINDS.filter((kind) => L.weighted({ kind })), ['outline', 'neon', 'shadow'], 'nur der Kasten hat keine Stärke');
   assert.deepEqual(['thin', 'medium', 'thick'].map(L.nextWeight), ['medium', 'thick', 'thin']);
   assert.equal(L.autoColor(0xffffffff), 0xff000000, 'Schwarz um helle Schrift');
   assert.equal(L.autoColor(0xff000000), 0xffffffff, 'Weiß um dunkle');
@@ -183,7 +184,176 @@ test('Rückgängig: Kopien vor jeder Änderung, höchstens max Schritte', () => 
   assert.equal(before.layers[0].text, 'b');
   assert.equal(before.strokes[0].points.length, 2);
   assert.equal(h.undo(), null);
-  assert.ok(L.hasContent({ layers: [], strokes: [{}] }));
+  assert.ok(L.hasContent({ layers: [], strokes: [{ points: [[0, 0]] }] }));
+  assert.ok(!L.hasContent({ layers: [], strokes: [{ brush: 'eraser', points: [[0, 0]] }] }), 'nur radiert heißt: nichts gezeichnet');
   assert.ok(!L.hasContent({ layers: [], strokes: [] }));
   assert.ok(!L.hasContent(null));
+});
+
+// ---------------------------------------------------------------- Farbflächen, Schriften, Effekte, Karten (wie StoryCanvasTest.kt)
+
+const blue = L.FILLS[0];
+const typed = (extra = {}) => ({ ...L.textLayer(1, { text: 'Hallo', canvas: true }), ...extra });
+const plain = (layers, { strokes = [], fill = blue } = {}) => L.plain({ layers, strokes, fill });
+
+test('schlichter Text auf einer Farbe bleibt ein Textstatus', () => {
+  assert.deepEqual(plain([typed()]), { text: 'Hallo', background: 0xff0078d4, font: 0 });
+  assert.deepEqual(['classic', 'serif', 'hand'].map((font) => plain([typed({ format: L.withFont(L.CANVAS_FORMAT, font, false) })]).font), [0, 1, 2]);
+  for (const c of L.BACKGROUNDS) assert.equal(plain([typed()], { fill: [c] }).background, c);
+  assert.ok(plain([typed()], { strokes: [{ brush: 'eraser', width: 0.01, points: [[0, 0]] }] }), 'nur radiert heißt: nichts gezeichnet');
+});
+
+test('alles, was WhatsApp nicht darstellt, wird zum Bild', () => {
+  const pen = { color: 0, width: 0.01, brush: 'pen', points: [[0, 0]] };
+  const cut = (c) => ({ format: { ...L.CANVAS_FORMAT, ...c } });
+  const cases = {
+    leer: [[]],
+    'zwei Texte': [[typed(), typed({ id: 2 })]],
+    Emoji: [[L.emojiLayer(1, '😀')]],
+    Sticker: [[L.stickerLayer(1, 'ab', 10, 10)]],
+    Verlauf: [[typed()], { fill: L.FILLS.find((f) => f.length > 1) }],
+    Weiß: [[typed()], { fill: [0xffffffff] }],
+    Zeichnung: [[typed()], { strokes: [pen] }],
+    Musik: [[typed(), { id: 2, kind: 'music', y: 0.7 }]],
+    Größe: [[typed({ size: 1.2 })]],
+    vergrößert: [[typed({ scale: 1.2 })]],
+    gedreht: [[typed({ rotation: 10 })]],
+    verschoben: [[typed({ y: 0.3 })]],
+    Farbe: [[typed({ color: 0xfffdd835 })]],
+    Effekt: [[typed({ highlight: L.withKind(null, 'outline') })]],
+    fett: [[typed(cut({ bold: true }))]],
+    linksbündig: [[typed(cut({ align: 'left' }))]],
+    'eigene Schrift': [[typed(cut({ font: 'comic' }))]],
+    'Text auf einem Foto': [[L.textLayer(1, { text: 'x' })]],
+  };
+  for (const [name, args] of Object.entries(cases)) assert.equal(plain(...args), null, name);
+});
+
+test('unter dem Bild stehen nur Texte mit Link oder Erwähnung', () => {
+  const find = (text) => text.match(/https:\S+/g) || [];
+  assert.equal(L.caption([typed()], find), '');
+  assert.equal(L.caption([typed(), typed({ text: 'Schau https://3dns.eu an' }), typed({ text: 'Hey @Anna', mentions: [{ id: 'abc', start: 4, length: 5 }] })], find), 'Schau https://3dns.eu an\nHey @Anna');
+});
+
+test('neuer Text und neue Karten landen an einer freien Stelle', () => {
+  assert.equal(L.textSpot([]), 0.5);
+  assert.equal(L.textSpot([typed()]), 0.7);
+  assert.equal(L.textSpot([typed({ y: 0.7 })]), 0.5);
+  assert.equal(L.textSpot([0.5, 0.7, 0.3, 0.85, 0.15].map((y) => typed({ y }))), 0.5);
+
+  const { SCALE, SPOTS } = L.CARD;
+  const wide = L.cardHalf(SCALE, false, L.CANVAS.ASPECT);
+  const square = L.cardHalf(SCALE, true, L.CANVAS.ASPECT);
+  assert.ok(Math.abs(square / 4 - wide) < 1e-9);
+  assert.equal(L.freeSpot([], wide, SPOTS), SPOTS[0]);
+  assert.equal(L.freeSpot([[0.6, 0.72]], wide, SPOTS), 0.82);
+  assert.equal(L.freeSpot([[0.2, 1]], wide, SPOTS), 0.18, 'alles belegt: dort, wo am wenigsten verdeckt wird');
+  assert.ok(L.cardInside(0.82, square) + square <= 0.9001, 'das große Cover rückt ganz ins Bild');
+  assert.equal(L.cardInside(0.05, square), square);
+  assert.equal(L.cardInside(0.9, 0.6), 0.45, 'ein übergroßes sitzt mittig');
+});
+
+test('Karte zwischen breit und 1:1: verdeckt möglichst nichts und findet zurück', () => {
+  const half = L.cardHalf(L.CARD.SCALE, true, L.CANVAS.ASPECT);
+  const at = (y, ...taken) => L.cardReshaped(y, L.CARD.SCALE, true, L.CANVAS.ASPECT, taken);
+  assert.equal(at(0.5), 0.5);
+  assert.equal(at(0.82), L.cardInside(0.82, half));
+  const above = at(0.72, [0.47, 0.53]);
+  assert.ok(above + half <= 0.47 && above - half >= 0, String(above));
+  assert.equal(at(0.72, [0.7, 0.75]), L.cardInside(0.72, half), 'schon vorher auf etwas gelegt: Absicht');
+
+  const place = { alone: false, aspect: L.CANVAS.ASPECT, taken: [] };
+  const wide = L.cardLayer(3, 'music', { music: {} }, place);
+  assert.deepEqual([wide.w, wide.h, wide.square, wide.y], [960, 240, false, 0.72]);
+  const big = L.switchCard(wide, L.CANVAS.ASPECT, []);
+  assert.deepEqual([big.w, big.h, big.square], [960, 960, true]);
+  assert.equal(L.switchCard(big, L.CANVAS.ASPECT, []).y, 0.72, 'unbewegt: zurück an die alte Stelle');
+  assert.equal(L.switchCard({ ...big, y: 0.4 }, L.CANVAS.ASPECT, []).y, 0.4, 'bewegt: bleibt');
+  const alone = L.cardLayer(4, 'weather', { weather: {} }, { ...place, alone: true });
+  assert.deepEqual([alone.square, alone.y, alone.scale], [true, 0.45, 1.9], 'allein auf leerer Fläche gleich groß');
+  assert.equal(L.musicOf({ layers: [alone, wide] }), wide);
+  assert.equal(L.musicOf({ layers: [alone] }), null);
+});
+
+test('Text auf einer Farbfläche: Größe nach Länge, zu langer wird kleiner, lesbare Farbe', () => {
+  assert.equal(L.fit(1000, (k) => 900 * k), 1);
+  const k = L.fit(1000, (x) => 2000 * x);
+  assert.ok(k >= 0.49 && k <= 0.5005, String(k));
+  assert.equal(L.fit(1000, (x) => 90000 * x), 0.3);
+
+  assert.ok(Math.abs(L.fontPx(L.shown(typed(), blue, mono), 1080) - (38 / 400) * 1080) < 1e-9, 'kurz: 38 dp auf 400 dp Breite wie ein Textstatus');
+  const long = typed({ text: 'wort '.repeat(140).trim() });
+  const tall = (l) => L.layoutLayer(l, L.CANVAS.WIDTH, mono).height;
+  assert.ok(tall({ ...long, size: 2 * L.autoSize(long.text) }) > 1536, 'vergrößert zu hoch');
+  assert.ok(tall(L.shown({ ...long, size: 2 }, blue, mono)) <= 1536, 'passt danach in 80 % der Höhe');
+  const photo = L.textLayer(2, { text: 'x' });
+  assert.equal(L.shown(photo, null, mono), photo, 'auf Fotos bleibt alles, wie es ist');
+
+  assert.equal(L.averageColor([0xff010101, 0xffffffff]), 0xff808080);
+  assert.equal(L.textColorOn(0xffffffff), 0xff1c1c1c);
+  for (const fill of L.FILLS) {
+    const [a, b] = [L.luminance(L.averageColor(fill)), L.luminance(L.shown(typed(), fill, mono).color)];
+    assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 2, JSON.stringify(fill));
+  }
+});
+
+test('gesetzter Text: Ausrichtung am Block, Formatierung in Teilen, Maße der Schrift', () => {
+  const format = (c) => ({ ...L.CANVAS_FORMAT, ...c });
+  const lay = (text, c = {}, parse = null) => L.layoutLayer(typed({ text, format: format(c) }), 1000, mono, parse);
+  const lefts = (l) => l.lines.map((x) => Math.round(x.left));
+  // Kein Umbruch: Der Block ist so breit wie die längste Zeile und steht mittig in der Zeilenbreite (840).
+  const px = lay('aa').px;
+  const w = (n) => mono('a'.repeat(n), px);
+  assert.deepEqual(lefts(lay('aaaa\naa', { align: 'left' })), [Math.round((840 - w(4)) / 2), Math.round((840 - w(4)) / 2)]);
+  assert.deepEqual(lay('aaaa\naa', { align: 'right' }).lines.map((x) => Math.round(x.right)), [Math.round((840 + w(4)) / 2), Math.round((840 + w(4)) / 2)]);
+  // Mit Umbruch nimmt er die ganze Zeilenbreite ein.
+  const wrapped = lay('aaaa '.repeat(12).trim(), { align: 'left' });
+  assert.ok(wrapped.lines.length > 1);
+  assert.deepEqual([...new Set(lefts(wrapped))], [0]);
+
+  const parse = require('../src/renderer/textformat').parse;
+  const rich = lay('Hallo *Welt*', {}, parse);
+  assert.equal(rich.lines[0].text, 'Hallo Welt');
+  assert.deepEqual(rich.lines[0].parts.map((p) => [p.text, p.style]), [['Hallo ', null], ['Welt', { bold: true }]]);
+  assert.equal(lay('Hallo *Welt*').lines[0].text, 'Hallo *Welt*', 'ohne parse, wie getippt');
+
+  const pixel = lay('a', { font: 'pixel' });
+  assert.equal(pixel.fontPx, 75, 'Effekte rechnen mit der eingestellten Größe');
+  assert.ok(Math.abs(pixel.px - 46.5) < 1e-9, 'gesetzt wird mit dem Faktor der Schrift');
+  assert.match(L.fontCss(format({}), 20), /^500 20px "MeshUp Roboto"/, 'Grundschrift halbfett');
+  assert.match(L.fontCss(format({ font: 'poster' }), 20), /^400 20px "MeshUp Poster"/);
+  assert.match(L.fontCss(format({ font: 'serif', bold: true, italic: true }), 20), /^italic 700 20px "MeshUp Serif"/);
+  assert.ok(L.withFont(L.withFont(L.PHOTO_FORMAT, 'poster', true), 'classic', true).bold, 'auf Fotos ist nur die Grundschrift von sich aus fett');
+  assert.ok(!L.withFont(L.PHOTO_FORMAT, 'poster', true).bold);
+  assert.deepEqual(L.FONT_ORDER.map((f) => L.FONTS[f].plain).filter((n) => n != null), [0, 1, 2]);
+});
+
+test('eigene Farbe von Weiß über die reine Farbe bis Schwarz, Palette ohne Doppelte', () => {
+  assert.equal(L.customColor(0, 0.5), 0xffff0000);
+  assert.equal(L.customColor(1 / 3, 0.5), 0xff00ff00);
+  assert.equal(L.customColor(2 / 3, 0.5), 0xff0000ff);
+  assert.equal(L.customColor(1, 0.5), 0xffff0000);
+  assert.equal(L.customColor(0.4, 0), 0xffffffff);
+  assert.equal(L.customColor(0.4, 1), 0xff000000);
+  assert.deepEqual(L.PALETTE.slice(0, L.COLORS.length), L.COLORS);
+  assert.equal(new Set(L.PALETTE).size, L.PALETTE.length);
+  assert.equal(new Set(L.FILLS.map(String)).size, L.FILLS.length);
+});
+
+test('Neon leuchtet in der Farbe der Schrift, um farblose in Pink; Ränder reichen für jeden Effekt', () => {
+  assert.equal(L.effectColor('neon', 0xff1e88e5), 0xff1e88e5);
+  assert.equal(L.effectColor('neon', 0xffffffff), 0xffff2d95);
+  assert.equal(L.effectColor('shadow', 0xffffffff), 0xff000000, 'die übrigen im Kontrast');
+  assert.equal(L.highlightColor({ kind: 'neon', color: 0xff43a047 }, 0xffffffff), 0xff43a047);
+  const margin = (kind, weight) => L.marginPx({ kind, weight }, 100);
+  assert.deepEqual([margin('neon', 'thick'), margin('shadow', 'thin'), margin('outline', 'medium'), margin('none')], [76, 6, 8, 0]);
+});
+
+test('Papierkorb unten in der Mitte; Handys unter Stufe 68 bekommen nur, was sie einbrennen können', () => {
+  assert.ok(L.overTrash({ x: 0.5, y: 0.9 }));
+  assert.ok(!L.overTrash({ x: 0.8, y: 0.9 }) && !L.overTrash({ x: 0.5, y: 0.8 }));
+  const pts = [[0.1, 0.1], [0.2, 0.2]];
+  const r = L.toRequest([typed({ color: 0xffffffff, highlight: L.withKind(null, 'neon') })], [{ color: 0xffe53935, width: 0.01, brush: 'neon', points: pts }, { color: 0xffe53935, width: 0.01, brush: 'pen', points: pts }]);
+  assert.equal(r.overlays[0].highlight, undefined);
+  assert.equal(r.strokes.length, 1);
 });

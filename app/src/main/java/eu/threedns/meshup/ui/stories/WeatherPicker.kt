@@ -67,7 +67,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Warum das Wetter nicht kam, im Klartext. */
-private fun weatherProblem(e: ServerException): String = when (e.failure) {
+internal fun weatherProblem(e: ServerException): String = when (e.failure) {
     ServerFailure.UNREACHABLE -> Strings.get(R.string.weather_unreachable)
     ServerFailure.BUSY -> Strings.get(R.string.weather_busy)
     else -> Strings.get(R.string.weather_failed, e.detail.ifEmpty { "?" })

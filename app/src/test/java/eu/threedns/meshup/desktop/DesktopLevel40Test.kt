@@ -230,6 +230,11 @@ class DesktopLevel40Test {
     private fun js(name: String): Double = Regex("""\b$name: ([0-9.]+)""").find(layersJs)?.groupValues?.get(1)?.toDouble()
         ?: error("$name fehlt in storylayers.js")
 
+    /** Eine Stärke aus einem der Blöcke WEIGHTS, GLOW, DEPTH (die Schriftmaße davor haben auch ein „thick“). */
+    private fun weight(block: String, name: String): Double =
+        Regex("""\b$block: Object\.freeze\(\{[^}]*\b$name: ([0-9.]+)""").find(layersJs)?.groupValues?.get(1)?.toDouble()
+            ?: error("$block.$name fehlt in storylayers.js")
+
     @Test
     fun level40OnBothSides() {
         assertTrue(DesktopProtocol.API_LEVEL >= 40)
@@ -244,7 +249,7 @@ class DesktopLevel40Test {
     fun storyPostBurnsLikeTheEditor() {
         val post = api.substringAfter("private suspend fun storyPost(").substringBefore("\n    }\n")
         assertTrue(post.contains("val layers = DesktopStoryOverlays.parse(request)"))
-        assertTrue(post.contains("storyVideo(file, request.str(\"caption\"), alsoNet, clip, layers)"))
+        assertTrue(post.contains("storyVideo(file, request.str(\"caption\"), alsoNet, clip, layers, over, sound)"))
         assertTrue(post.contains("stories.postImage(storyImage(bitmap, layers), "))
         // Foto: auf Weiß wie MediaFiles.loadForStory im Editor, dann wie StoryEditorScreen.send eingebrannt.
         val image = api.substringAfter("private suspend fun storyImage(").substringBefore("\n    }\n")
@@ -256,7 +261,7 @@ class DesktopLevel40Test {
         assertTrue(overlay.contains("?: (9f / 16f)"))
         assertTrue(overlay.contains("renderVideoOverlay(aspect, layers.overlays, layers.strokes, stickers, "))
         val video = api.substringAfter("private suspend fun storyVideo(").substringBefore("\n    }\n")
-        assertTrue(video.contains("val overlay = videoOverlay(file, layers)"))
+        assertTrue(video.contains("val overlay = over ?: videoOverlay(file, layers)"))
         assertTrue(video.contains("overlay = overlay, caption = caption, alsoNet = alsoNet, fetchLink = true, clip = clip"))
         // Sticker aus der eigenen Sammlung, wie im Editor (StickerStore.image); gefundene in „Zuletzt benutzt“.
         val stickers = api.substringAfter("private suspend fun storyStickers(").substringBefore("\n    }\n")
@@ -282,9 +287,12 @@ class DesktopLevel40Test {
         assertEquals(StoryHighlight.BOX_DESCENT.toDouble(), js("BOX_DESCENT"), 1e-6)
         assertEquals(StoryHighlight.BOX_PAD.toDouble(), js("BOX_PAD"), 1e-6)
         assertEquals(StoryHighlight.BOX_RADIUS.toDouble(), js("BOX_RADIUS"), 1e-6)
-        assertEquals(TextHighlight.Weight.THIN.stroke.toDouble(), js("thin"), 1e-6)
-        assertEquals(TextHighlight.Weight.MEDIUM.stroke.toDouble(), js("medium"), 1e-6)
-        assertEquals(TextHighlight.Weight.THICK.stroke.toDouble(), js("thick"), 1e-6)
+        for (w in TextHighlight.Weight.entries) {
+            val name = w.name.lowercase()
+            assertEquals(name, w.stroke.toDouble(), weight("WEIGHTS", name), 1e-6)
+            assertEquals(name, w.glow.toDouble(), weight("GLOW", name), 1e-6)
+            assertEquals(name, w.depth.toDouble(), weight("DEPTH", name), 1e-6)
+        }
         assertEquals(StoryLayers.MIN_SCALE.toDouble(), js("MIN_SCALE"), 1e-6)
         assertEquals(StoryLayers.MAX_SCALE.toDouble(), js("MAX_SCALE"), 1e-6)
         assertEquals(StoryLayers.SIZE_MIN.toDouble(), js("SIZE_MIN"), 1e-6)

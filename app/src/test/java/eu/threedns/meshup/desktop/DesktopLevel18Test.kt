@@ -181,13 +181,15 @@ class DesktopStoryVideoTest {
         assertTrue(post.contains("DesktopStories.isVideo(request.str(\"mime\"), head)"))
         assertTrue(post.contains("storyVideo(file, request.str(\"caption\"), alsoNet"))
         // Fotos wie bisher (seit Stufe 40 mit den Ebenen vom Computer eingebrannt – ohne sie unverändert, DesktopLevel40Test).
-        assertTrue(post.contains("stories.postImage(storyImage(bitmap, layers), request.str(\"caption\"), alsoNet = alsoNet, fetchLink = true)"))
+        assertTrue(post.contains("stories.postImage(storyImage(bitmap, layers), request.str(\"caption\"), alsoNet = alsoNet, fetchLink = linkCard)"))
         val video = api.substringAfter("private suspend fun storyVideo(").substringBefore("\n    }\n")
         // Derselbe Weg wie die App (StoriesViewModel.postVideo), im Bereich der Verknüpfung – läuft weiter ohne den Computer.
-        assertTrue(video.contains("scope.async {"))
+        assertTrue(video.contains("storyPosting(file) {"))
         assertTrue(video.contains("stories.postVideo(Uri.fromFile(file), overlay = overlay, caption = caption, alsoNet = alsoNet, fetchLink = true"))
-        assertTrue(video.contains("file.parentFile?.deleteRecursively()"))
-        assertTrue(video.contains("fail(R.string.desktop_error_video)"))
+        val posting = api.substringAfter("private suspend fun storyPosting(").substringBefore("\n    }\n")
+        assertTrue(posting.contains("scope.async {"))
+        assertTrue(posting.contains("file.parentFile?.deleteRecursively()"))
+        assertTrue(posting.contains("fail(R.string.desktop_error_video)"))
         assertTrue(api.contains("\"storyVideoMaxMs\" to DesktopStories.MAX_VIDEO_MS"))
         assertEquals("VIDEO", DesktopApi.ERROR_CODES[R.string.desktop_error_video])
     }

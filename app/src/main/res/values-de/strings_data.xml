@@ -199,6 +199,10 @@
     <string name="desktop_error_file_incomplete">Die Datei ist noch nicht auf dem Handy – sie wird geladen</string>
     <string name="desktop_error_voice">Sprachnachricht konnte nicht umgewandelt werden</string>
     <string name="desktop_error_maps_off">Kartenausschnitte sind am Handy ausgeschaltet</string>
+    <!-- Status-Editor am Computer (Funktionsstufe 68) -->
+    <string name="desktop_error_weather_off">Wetter im Status ist am Handy ausgeschaltet</string>
+    <string name="desktop_error_music_off">3DNS Music ist am Handy ausgeschaltet</string>
+    <string name="desktop_music_moved">Die Adresse deines Musikservers stimmt nicht mehr. Prüfe sie am Handy.</string>
     <string name="desktop_error_image">Bild konnte nicht gelesen werden</string>
     <!-- Menü zum Chat in der Chatliste (Funktionsstufe 14) -->
     <string name="desktop_error_chat_not_allowed">Bei diesem Chat nicht möglich</string>

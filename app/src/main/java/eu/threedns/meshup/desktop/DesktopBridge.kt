@@ -131,11 +131,13 @@ class DesktopBridge(
     chatLists: eu.threedns.meshup.data.ChatLists? = null,
     /** Feed (Stufe 62). */
     feeds: eu.threedns.meshup.data.FeedRepository? = null,
+    /** Wetter und 3DNS Music im Status-Editor am Computer (Stufe 68). */
+    integrations: eu.threedns.meshup.integrations.IntegrationSettings? = null,
 ) {
     val store = LinkedDesktopStore(settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessions: MutableSet<DesktopSession> = ConcurrentHashMap.newKeySet()
-    private val api = DesktopApi(context, accountKey, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier, delivery, netBook, stickers, chatLists, feeds) { message ->
+    private val api = DesktopApi(context, accountKey, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier, delivery, netBook, stickers, chatLists, feeds, integrations) { message ->
         sessions.forEach { runCatching { it.send(message) } }
     }
     private val jobs = ConcurrentHashMap<String, Job>()

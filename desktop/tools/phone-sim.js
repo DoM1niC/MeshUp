@@ -27,6 +27,8 @@
  * mit --lists gibt es „👪 Familie“ (Mama, Schweden 2026) und „Arbeit“. Mit --api 46 --communities
  * eine WhatsApp-Community („Sportverein Nord“ mit Ankündigungen, „Vorstand“, „Training“
  * – nur Admins senden – und der nicht beigetretenen „Zeltlager 2027“) samt „community“ und promote/demote (DemoCommunities).
+ * Mit --api 68 der volle Status-Editor: Wetter (storyWeather) und Musik (storyMusic) mit festen Antworten, storyPost mit
+ * overlay, music und linkCard (demoStoryTools).
  * Mit --api 66 --feed der Feed (DemoFeed; ab 66 mit Mehrfachauswahl, „Umfrage beenden“, „Stimmen ansehen“ und dem Bearbeiten geplanter Beiträge; ab 65 mit Umfragen, geplanten Beiträgen und Fotos in hoher Qualität; ab 63 mit Bearbeiten, Erwähnungen, GIFs, Zuschneiden und Hinweisen, ab 64 mit Folge-Anfragen, Suche, Einstellungen, Entwurf, Blockieren): Zeitleiste mit Fotos, Video, Linkkarte, Hashtags, Reaktionen und Kommentaren,
  * Personen, Posten, Teilen – „feed“, „feedMedia“ und das Ereignis „feed“.
  * Beantwortet werden die Anfragen auf jeder Stufe.
@@ -753,6 +755,99 @@ class DemoSos {
 }
 
 /**
+ * Wetter und Musik für den Status-Editor (Stufe 68) mit festen Antworten, geformt wie DesktopStoryTools.kt am Handy – ohne einen
+ * der beiden Dienste zu fragen. Zum Prüfen: .asked (was gefragt wurde), .weather/.music (Schalter und Orte), .loads (Aufrufe von
+ * „load“ je Titel, erst der zweite meldet ready), .fail (Text: die nächste Anfrage scheitert damit).
+ */
+function demoStoryTools() {
+  const places = [
+    { name: 'Hamburg', details: 'Hamburg, Deutschland', lat: 53.55, lon: 9.99 },
+    { name: 'Hamm', details: 'Nordrhein-Westfalen, Deutschland', lat: 51.68, lon: 7.82 },
+    { name: 'Tromsø', details: 'Troms, Norwegen', lat: 69.65, lon: 18.96 },
+  ];
+  const tracks = [
+    { id: 11, title: 'Nordlicht', artist: 'Die Beispiele', album: 'Winter', seconds: 24 },
+    { id: 12, title: 'Sommer am See', artist: 'Die Beispiele', album: 'Sommer am See', seconds: 200 },
+    { id: 13, title: 'Ein ziemlich langer Titel, der auf keiner Karte ganz Platz hat', artist: 'Orchester der Stadtwerke', album: '', seconds: 61 },
+  ];
+  // WAV, Mono, 16 Bit: ein sehr leiser, an- und abschwellender Ton – die Wellenform hat etwas zu zeigen.
+  const wav = (seconds, rate = 8000) => {
+    const n = seconds * rate;
+    const b = Buffer.alloc(44 + n * 2);
+    b.write('RIFF', 0);
+    b.writeUInt32LE(36 + n * 2, 4);
+    b.write('WAVEfmt ', 8);
+    b.writeUInt32LE(16, 16);
+    b.writeUInt16LE(1, 20);
+    b.writeUInt16LE(1, 22);
+    b.writeUInt32LE(rate, 24);
+    b.writeUInt32LE(rate * 2, 28);
+    b.writeUInt16LE(2, 32);
+    b.writeUInt16LE(16, 34);
+    b.write('data', 36);
+    b.writeUInt32LE(n * 2, 40);
+    for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(200 * (0.2 + 0.8 * Math.abs(Math.sin((i / rate) * 0.9))) * Math.sin((i / rate) * 440 * 2 * Math.PI)), 44 + i * 2);
+    return b;
+  };
+  const files = new Map();
+  const tools = {
+    asked: [],
+    fail: null,
+    loads: new Map(),
+    weather: { enabled: true, places: [places[2]] },
+    music: { enabled: true },
+    /** Datei eines geladenen Titels für „fileInfo“/„fileChunk“ (storyMusic). */
+    file: (id) => files.get(Number(id)) ?? null,
+    track: (id) => tracks.find((t) => t.id === Number(id)) ?? null,
+    handle(req) {
+      // Zuletzt gewählte Orte ohne Koordinaten, wie das Handy.
+      const recent = () => tools.weather.places.map(({ name, details }) => ({ name, details }));
+      if (req.t === 'storyTools') return { weather: { enabled: tools.weather.enabled, places: recent() }, music: { ...tools.music } };
+      const { id, ...asked } = req;
+      tools.asked.push(asked);
+      if (tools.fail) {
+        const text = tools.fail;
+        tools.fail = null;
+        throw coded(text, 'TOOL_FAILED');
+      }
+      if (req.t === 'storyWeather') {
+        if (!tools.weather.enabled) throw coded('Wetter im Status ist am Handy ausgeschaltet', 'WEATHER_OFF');
+        if (req.action === 'search') return { places: places.filter((p) => p.name.toLowerCase().startsWith(String(req.query ?? '').trim().toLowerCase())) };
+        if (req.action === 'here') return { weather: { name: 'Lüneburg', kind: 'partly_cloudy', celsius: 7.6, low: 3.1, high: 9.4, night: true, fahrenheit: false }, places: recent() };
+        const p = places.find((x) => x.name === req.name);
+        if (!p) throw coded('Ungültige Anfrage', 'BAD_REQUEST');
+        tools.weather.places = [p, ...tools.weather.places.filter((x) => x.name !== p.name)].slice(0, 5);
+        return { weather: { name: p.name, kind: p.name === 'Tromsø' ? 'snow' : 'rain', celsius: p.name === 'Tromsø' ? -4.2 : 12.4, low: p.name === 'Tromsø' ? -8 : 9.2, high: p.name === 'Tromsø' ? -1 : 15.8, night: false, fahrenheit: false }, places: recent() };
+      }
+      if (!tools.music.enabled) throw coded('3DNS Music ist am Handy ausgeschaltet', 'MUSIC_OFF');
+      switch (req.action) {
+        case 'start':
+          return { now: tracks[1], liked: [tracks[0], tracks[2]] };
+        case 'search': {
+          const q = String(req.query ?? '').trim().toLowerCase();
+          return { tracks: tracks.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q)) };
+        }
+        case 'cover':
+          // Der letzte Titel hat kein Cover.
+          return Number(req.track) === 13 ? {} : { mime: 'image/png', data: demoPng(64, 64, Number(req.track) === 11 ? [40, 90, 120] : [190, 110, 40]).toString('base64') };
+        case 'load': {
+          const track = tools.track(req.track);
+          if (!track) throw coded('Diesen Titel hat dein Server nicht als Datei. Wähle einen anderen.', 'TOOL_FAILED');
+          const n = (tools.loads.get(track.id) || 0) + 1;
+          tools.loads.set(track.id, n);
+          if (n < 2) return { ready: false, progress: 0.5 };
+          if (!files.has(track.id)) files.set(track.id, { name: 'music', mime: 'audio/wav', bytes: wav(track.seconds) });
+          return { ready: true, progress: 1 };
+        }
+        default:
+          throw coded('Ungültige Anfrage', 'BAD_REQUEST');
+      }
+    },
+  };
+  return tools;
+}
+
+/**
  * Beispieldaten, damit die Oberfläche etwas zeigt; calls = DemoCalls für Anrufe, sos = DemoSos für
  * Notrufe, files = DemoFiles mit Videos für „Mama“, emit = Ereignis an den Computer (etwa phone.send) – Stufe 16:
  * „profile“ nach „profileSet“, „calls“, wenn ein Demo-Anruf endet. Dazu wie DesktopApi.kt „gallery“ (Medien, Links und
@@ -763,6 +858,9 @@ class DemoSos {
  * story. Was gepostet wurde, steht zum Prüfen in handler.storyPosts.
  * Stufe 40: „storyPost“ mit overlays/strokes (Status-Editor am Computer) – gelesen wie am Handy ([storyLayersOf]), in
  * handler.storyPosts dann mit overlays und strokes (eingebrannt wird nichts).
+ * Stufe 68: „storyTools“, „storyWeather“ und „storyMusic“ aus [demoStoryTools] (handler.storyTools); „storyPost“ mit overlay
+ * (Bytes des Bildes über dem Video), music und linkCard: false in handler.storyPosts. Ein Bild mit Musik wird am Handy zum
+ * Video, hier bleibt es das Bild.
  * Stufe 19: Zuschnitt (trimStartMs/trimEndMs) an „storyPost“ und an den Videos in „sendMedia“ wie das Handy geprüft
  * ([trimOf]); „sendMedia“ nimmt die Dateien aus „upload“ an, antwortet mit {job} und meldet gleich darauf das Ereignis
  * „progress“ mit done – gesendet wird nichts, was ankam, steht zum Prüfen in handler.mediaSends (je Teil trim; ab Stufe 29
@@ -915,6 +1013,8 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const storyFiles = new Map();
   const storyImages = new Map();
   const storyPosts = [];
+  // Stufe 68: Wetter und Musik für den Status-Editor.
+  const storyTools = demoStoryTools();
   // Stufe 19: was „sendMedia“ bekam (je Teil mit dem geprüften Zuschnitt).
   const mediaSends = [];
   // Stufe 20: fremde Status (Verfasser wie in „stories“, dazu bridgeDown) und was „storyChat“/„startChat“ lieferten.
@@ -1244,9 +1344,10 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
       case 'fileInfo':
       case 'fileChunk':
       case 'download': {
-        // Dokumente aus „Medien, Links und Doks“ (klein) bzw. Videostatus vom Computer (story): ganz auf dem Handy.
+        // Dokumente aus „Medien, Links und Doks“ (klein) bzw. Videostatus vom Computer (story): ganz auf dem Handy; storyMusic
+        // (Stufe 68): der mit „storyMusic“ load geholte Titel.
         // Stufe 65: mit photo ein Foto des Beitrags in hoher Qualität (DemoFeed.photos) – das kann am Handy selbst noch laden.
-        const d = req.feed != null ? feed?.file(req.feed, req.photo) : req.story != null ? storyFiles.get(req.story) : galleryDocs.get(req.message);
+        const d = req.feed != null ? feed?.file(req.feed, req.photo) : req.story != null ? storyFiles.get(req.story) : req.storyMusic != null ? storyTools.file(req.storyMusic) : galleryDocs.get(req.message);
         if (!d) throw new Error('Nur auf dem Handy verfügbar');
         const loading = d.ready === false;
         if (req.t === 'download') {
@@ -1285,6 +1386,10 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
       }
       case 'stories':
         return storiesJson();
+      case 'storyTools':
+      case 'storyWeather':
+      case 'storyMusic':
+        return storyTools.handle(req);
       case 'storyPost': {
         // Wie DesktopApi.storyPost: Text, sonst die Datei aus „upload“ – ab Stufe 18 auch als Video (laut mime oder Kopf).
         const alsoNet = req.alsoNet === true;
@@ -1292,7 +1397,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         if (req.upload == null) {
           const text = String(req.text ?? '').trim();
           if (!text) throw coded('Kein Text', 'NO_TEXT');
-          storyPosts.push({ kind: 'text', text, alsoNet });
+          storyPosts.push({ kind: 'text', text, alsoNet, background: req.background ?? null, font: Number(req.font) || 0 });
           return { story: ownStory(2, { text: text.slice(0, 700), background: /^#[0-9a-f]{6}$/i.test(req.background ?? '') ? req.background.toUpperCase() : '#0078D4', font: Number(req.font) || 0, hasMedia: false, alsoNet }) };
         }
         const up = uploads.get(String(req.upload));
@@ -1301,6 +1406,20 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         const video = /^video\//i.test(String(req.mime ?? '').trim()) || sniffsAsVideo(up.bytes);
         // Stufe 40: Text, Emojis, Sticker und Zeichnungen vom Editor am Computer (ohne die Felder wie bisher).
         const layers = storyLayersOf(req);
+        // Stufe 68: durchsichtiges Bild über dem Video, Ton und „ohne Linkkarte“ (ohne die Felder wie bisher).
+        const extra = {};
+        if (req.overlay != null) {
+          const over = uploads.get(String(req.overlay));
+          if (!over || over.bytes.length !== Number(req.overlaySize)) throw coded(UPLOAD_ERROR, 'UPLOAD');
+          uploads.delete(String(req.overlay));
+          extra.overlay = over.bytes;
+        }
+        if (req.music != null) {
+          const { track, startMs, endMs } = req.music;
+          if (!storyTools.track(track?.id) || !(startMs >= 0 && endMs > startMs)) throw coded(BAD_REQUEST, 'BAD_REQUEST');
+          extra.music = { track, startMs, endMs };
+        }
+        if (req.linkCard === false) extra.linkCard = false;
         // Stufe 19: Zuschnitt nur an Videos, höchstens 90 s – vor allem anderen geprüft wie DesktopApi.trimOf.
         const trim = trimOf(req, video, sniffsAsVideo(up.bytes) ? mp4DurationMs(up.bytes) : null, STORY_VIDEO_MAX_MS);
         if (video) {
@@ -1308,7 +1427,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
           if (!sniffsAsVideo(up.bytes)) throw coded('Video konnte nicht gelesen werden', 'VIDEO');
           // Er wandelt nicht um und kürzt nicht, nennt aber die Dauer, wie das Handy sie nach dem Kürzen hätte.
           const full = mp4DurationMs(up.bytes);
-          storyPosts.push({ kind: 'video', mime: req.mime ?? null, size: up.bytes.length, name: up.name, caption, alsoNet, ms: full, trim, ...(layers || {}) });
+          storyPosts.push({ kind: 'video', mime: req.mime ?? null, size: up.bytes.length, name: up.name, caption, alsoNet, ms: full, trim, ...(layers || {}), ...extra });
           const ms = trim ? trim.endMs - trim.startMs : Math.min(full ?? STORY_VIDEO_MAX_MS, STORY_VIDEO_MAX_MS);
           const id = ownStory(1, { text: caption, w: 720, h: 1280, ms, alsoNet });
           storyFiles.set(id, { bytes: up.bytes, mime: 'video/mp4', name: `Status_${id}.mp4` });
@@ -1317,7 +1436,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         }
         const mime = imageMime(up.bytes);
         if (!mime) throw coded('Bild konnte nicht gelesen werden', 'IMAGE');
-        storyPosts.push({ kind: 'image', mime, size: up.bytes.length, name: up.name, caption, alsoNet, ...(layers || {}) });
+        storyPosts.push({ kind: 'image', mime, size: up.bytes.length, name: up.name, caption, alsoNet, ...(layers || {}), ...extra });
         const id = ownStory(0, { text: caption, alsoNet });
         storyImages.set(id, { mime, data: up.bytes });
         return { story: id };
@@ -1784,6 +1903,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     }
   });
   handler.storyPosts = storyPosts;
+  handler.storyTools = storyTools;
   // Stufe 45: eigene Listen – „Familie“ mit Mama und der Gruppe (für Bildschirmfotos, --lists).
   handler.chatLists = chatLists;
   handler.addListDemo = () => {

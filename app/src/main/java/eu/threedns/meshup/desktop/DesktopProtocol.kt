@@ -448,13 +448,19 @@ import kotlinx.serialization.json.JsonPrimitive
  *     `feedFileReady`); ältere Computer überlesen die Felder (Mehrfachauswahl sieht dort wie eine Einfachauswahl aus).
  * 67. Abwesenheit des Gegenübers (data.Away): MeshUp-Einzelchats tragen in „chats“ `away` `{from, until, text}`, auch eine
  *     künftige; null = keine. Beginn und Ende der Anzeige bestimmt der Computer. Ältere überlesen das Feld (kein Banner).
+ * 68. Status-Editor am Computer wie in der App ([DesktopStoryTools]): „storyTools“ (Schalter für Wetter und Musik, zuletzt gewählte
+ *     Orte), „storyWeather“ `{action: search|weather|here}`, „storyMusic“ `{action: start|search|cover|load}`, der Titel selbst per
+ *     „fileInfo“/„fileChunk“ mit `storyMusic`; „storyPost“ nimmt `overlay` + `overlaySize` (durchsichtiges Bild über dem Video),
+ *     `music` `{track, startMs, endMs}` und `linkCard: false`. Fotos und Farbflächen zeichnet der Computer fertig, dafür genügt
+ *     Stufe 2. Ältere Handys: Wetter und Musik gesperrt, Ebenen eines Videos als Daten wie bisher (Stufe 40); ältere Computer
+ *     schicken nichts davon.
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 67
+    const val API_LEVEL = 68
     const val VERSION = 1
     const val CALLS = 1
 

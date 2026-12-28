@@ -290,6 +290,16 @@
  *      des Feeds am Handy fertig geladen ist. Ältere Handys: nichts davon – jede Umfrage ist dort eine Einfachauswahl
  *  67  Abwesenheit des Gegenübers: MeshUp-Einzelchats tragen in „chats“ away {from, until, text} (away.js); ältere Handys
  *      nennen keine – dann kein Banner
+ *  68  Status-Editor wie in der App (storyeditor.js): Fotos und Farbflächen zeichnet der Computer fertig, das geht mit jedem Handy;
+ *      für Videos, Musik und Wetter braucht er dieses. „storyTools“ → {weather: {enabled, places}, music: {enabled}} (Schalter des
+ *      Handys und zuletzt gewählte Orte, ohne Koordinaten); „storyWeather“ {action: search, query} → {places: [{name, details, lat, lon}]}, {action:
+ *      weather, name, details, lat, lon} bzw. {action: here} (ungefährer Standort des Handys, die Koordinaten bleiben dort) →
+ *      {weather: {name, kind, celsius, low, high, night, fahrenheit}, places}; „storyMusic“ {action: start} → {now, liked},
+ *      {action: search, query} → {tracks: [{id, title, artist, album, seconds}]}, {action: cover, track: id, side} → {mime, data}
+ *      (ohne: kein Cover), {action: load, track: id, seconds} → {ready, progress}, danach „fileInfo“/„fileChunk“ mit {storyMusic:
+ *      id} (Adresse und Token von 3DNS Music bleiben am Handy). „storyPost“ nimmt dazu overlay + overlaySize (Upload:
+ *      durchsichtiges Bild über dem Video), music {track, startMs, endMs} (Foto bzw. Video mit diesem Ton) und linkCard: false
+ *      (keine Linkkarte unter dem Bild). Ältere Handys: Wetter und Musik gesperrt, auf Videos nur der Umfang von Stufe 40
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -299,7 +309,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 67;
+  const API_LEVEL = 68;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -342,6 +352,7 @@
   const LEVEL_53 = 'chatListOrder';
   const LEVEL_54 = 'chatFilterOrder chatFilterHide';
   const LEVEL_62 = 'feed feedMedia';
+  const LEVEL_68 = 'storyTools storyWeather storyMusic';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -380,6 +391,7 @@
       ...LEVEL_53.split(' ').map((t) => [t, 53]),
       ...LEVEL_54.split(' ').map((t) => [t, 54]),
       ...LEVEL_62.split(' ').map((t) => [t, 62]),
+      ...LEVEL_68.split(' ').map((t) => [t, 68]),
     ]),
   );
 
@@ -554,6 +566,10 @@
     feedScheduleEdit: 66,
     // das Ereignis „feed“ meldet auch fertig geladene Dateien – die Karte muss nicht mehr selbst nachfragen.
     feedFileReady: 66,
+    // Status-Editor: Wetter- und Musikkarte („storyTools“, „storyWeather“, „storyMusic“) …
+    storyTools: 68,
+    // … und Videos mit fertig gezeichnetem Bild darüber (overlay an „storyPost“) – so gehen alle Schriften, Effekte und Pinsel.
+    storyOverlay: 68,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

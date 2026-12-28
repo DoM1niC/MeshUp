@@ -6,6 +6,7 @@ import android.net.Uri
 import android.util.Base64
 import android.util.Log
 import androidx.annotation.StringRes
+import androidx.core.text.util.LocalePreferences
 import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.AudioFiles
 import eu.threedns.meshup.audio.AudioTagReader
@@ -71,10 +72,22 @@ import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.PreparationJobs
 import eu.threedns.meshup.files.MediaQuality
+import eu.threedns.meshup.files.MediaSniffer
 import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.files.PreparationProgress
+import eu.threedns.meshup.files.Soundtrack
 import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.files.withWhiteBackground
+import eu.threedns.meshup.integrations.IntegrationSettings
+import eu.threedns.meshup.integrations.MusicPrefs
+import eu.threedns.meshup.integrations.MusicServer
+import eu.threedns.meshup.integrations.MusicTrack
+import eu.threedns.meshup.integrations.ServerException
+import eu.threedns.meshup.integrations.WeatherPlace
+import eu.threedns.meshup.integrations.WeatherPlaces
+import eu.threedns.meshup.integrations.WeatherPrefs
+import eu.threedns.meshup.integrations.WeatherServer
+import eu.threedns.meshup.location.LocationProvider
 import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.protocol.AlbumInfo
@@ -92,15 +105,18 @@ import eu.threedns.meshup.share.PickerSources
 import eu.threedns.meshup.share.TargetGroup
 import eu.threedns.meshup.ui.chat.netHintText
 import eu.threedns.meshup.ui.home.title
+import eu.threedns.meshup.ui.settings.serverProblem
 import eu.threedns.meshup.ui.stories.StoryLists
 import eu.threedns.meshup.ui.stories.StoryQuoteTarget
 import eu.threedns.meshup.ui.stories.StoryQuotes
+import eu.threedns.meshup.ui.stories.weatherProblem
 import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
@@ -108,6 +124,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
@@ -127,6 +144,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -167,6 +186,8 @@ internal class DesktopApi(
     private val chatLists: eu.threedns.meshup.data.ChatLists? = null,
     /** Feed (Stufe 62, [DesktopFeeds]); null = keiner (Tests). */
     private val feeds: eu.threedns.meshup.data.FeedRepository? = null,
+    /** Wetter und 3DNS Music im Status-Editor (Stufe 68, [DesktopStoryTools]); null = beides aus (Tests). */
+    private val integrations: IntegrationSettings? = null,
     /** Ereignis an alle verbundenen Computer. */
     private val broadcast: suspend (JsonObject) -> Unit,
 ) {
@@ -531,6 +552,9 @@ internal class DesktopApi(
             obj("messageId" to (repo.sendStoryReply(story.authorKey, story.id, text) ?: fail(R.string.desktop_error_send_failed)))
         }
         "storyPost" -> storyPost(request)
+        DesktopStoryTools.TOOLS -> DesktopStoryTools.tools(weatherPrefs(), musicPrefs())
+        DesktopStoryTools.WEATHER -> storyWeather(request)
+        DesktopStoryTools.MUSIC -> storyMusic(request)
         // Stufe 18: „Status-Datenschutz“ wie in der App (DesktopStories).
         DesktopStories.PRIVACY -> settings.settings.value.let { DesktopStories.privacyJson(it.storyPrivacy, it.storyExcept, it.storyOnly, it.storyAllowSave) }
         DesktopStories.PRIVACY_SET -> storyPrivacySet(request)
@@ -3414,6 +3438,7 @@ internal class DesktopApi(
     }
 
     private suspend fun fileInfo(request: JsonObject): JsonObject {
+        if (request.containsKey(DesktopStoryTools.MUSIC)) return musicInfo(request)
         val f = db.files().get(fileOf(request)) ?: fail(R.string.desktop_error_file_missing)
         return obj(
             "name" to f.name,
@@ -3428,6 +3453,7 @@ internal class DesktopApi(
     }
 
     private suspend fun fileChunk(request: JsonObject): JsonObject {
+        if (request.containsKey(DesktopStoryTools.MUSIC)) return musicChunk(request)
         val fileId = fileOf(request)
         val index = request.int("index") ?: 0
         val bytes = withContext(Dispatchers.IO) {
@@ -4377,7 +4403,8 @@ internal class DesktopApi(
      * Textstatus, Foto oder (Stufe 18) Video vom Computer, mit Bildunterschrift. Steht ein Link darin, lädt das Handy die
      * Linkvorschau vor dem Verteilen (kurz, wie beim Senden vom Computer im Chat; nur mit eingeschalteten Linkvorschauen).
      * Stufe 40: Text, Emojis, Sticker und Zeichnungen vom Editor am Computer ([DesktopStoryOverlays]) – eingebrannt wie im
-     * Editor der App: ins Foto ([storyImage]) bzw. als Overlay ins Video ([storyVideo]).
+     * Editor der App: ins Foto ([storyImage]) bzw. als Overlay ins Video ([storyVideo]). Stufe 68 ([DesktopStoryTools]): Fotos
+     * kommen fertig gezeichnet, über einem Video liegt das mitgeschickte Bild, dazu Musik und „ohne Linkkarte“.
      */
     private suspend fun storyPost(request: JsonObject): JsonObject {
         val uploadId = request.str("upload")
@@ -4403,10 +4430,19 @@ internal class DesktopApi(
             }
             // Stufe 40: Ebenen vom Editor am Computer (ältere Computer schicken keine – dann wie bisher).
             val layers = DesktopStoryOverlays.parse(request)
-            if (video) return obj("story" to storyVideo(file, request.str("caption"), alsoNet, clip, layers))
+            // Stufe 68: Bild über dem Video und Ton; fehlt eins davon, geht nichts hinaus.
+            val (over, sound) = try {
+                (if (video) storyOverlay(request) else null) to storySound(request)
+            } catch (e: DesktopError) {
+                file.parentFile?.deleteRecursively()
+                throw e
+            }
+            if (video) return obj("story" to storyVideo(file, request.str("caption"), alsoNet, clip, layers, over, sound))
+            val linkCard = DesktopStoryTools.linkCard(request)
+            if (sound != null) return obj("story" to storyStill(file, sound, request.str("caption"), alsoNet, layers, linkCard))
             try {
                 val bitmap = withContext(Dispatchers.IO) { decodeScaled(file) } ?: fail(R.string.desktop_error_image)
-                stories.postImage(storyImage(bitmap, layers), request.str("caption"), alsoNet = alsoNet, fetchLink = true)
+                stories.postImage(storyImage(bitmap, layers), request.str("caption"), alsoNet = alsoNet, fetchLink = linkCard)
             } finally {
                 file.parentFile?.deleteRecursively()
             }
@@ -4458,13 +4494,34 @@ internal class DesktopApi(
      * der neue Status kommt dann mit dem Ereignis „stories“. Fehler VIDEO (nicht lesbar), SEND_FAILED (gescheitert bzw. am
      * Handy abgebrochen – dann mit dessen Text „Abgebrochen“). [layers] (Stufe 40): Ebenen vom Editor am Computer – wie in
      * StoryEditorScreen.send als durchsichtiges Overlay im Seitenverhältnis des Videos ([renderVideoOverlay]), das beim
-     * Umwandeln darübergelegt wird; der Zuschnitt bleibt davon unberührt.
+     * Umwandeln darübergelegt wird; der Zuschnitt bleibt davon unberührt. [over] (Stufe 68): dieses Bild hat der Computer schon
+     * fertig gezeichnet; [sound]: Musik statt des Tons aus dem Video.
      */
-    private suspend fun storyVideo(file: File, caption: String?, alsoNet: Boolean, clip: ClipRange? = null, layers: DesktopStoryOverlays.Layers = DesktopStoryOverlays.NONE): String {
+    private suspend fun storyVideo(
+        file: File,
+        caption: String?,
+        alsoNet: Boolean,
+        clip: ClipRange?,
+        layers: DesktopStoryOverlays.Layers,
+        over: Bitmap?,
+        sound: Soundtrack?,
+    ): String = storyPosting(file) {
+        val overlay = over ?: videoOverlay(file, layers)
+        stories.postVideo(Uri.fromFile(file), overlay = overlay, caption = caption, alsoNet = alsoNet, fetchLink = true, clip = clip, sound = sound)
+    }
+
+    /** Foto bzw. Farbfläche mit Musik (Stufe 68): wird wie in der App zum Video mit diesem Ton (StoryRepository.postStill). */
+    private suspend fun storyStill(file: File, sound: Soundtrack, caption: String?, alsoNet: Boolean, layers: DesktopStoryOverlays.Layers, linkCard: Boolean): String =
+        storyPosting(file) {
+            val bitmap = withContext(Dispatchers.IO) { decodeScaled(file) } ?: fail(R.string.desktop_error_image)
+            stories.postStill(storyImage(bitmap, layers), sound, caption, alsoNet = alsoNet, fetchLink = linkCard)
+        }
+
+    /** Umwandeln und verteilen im Bereich der Verknüpfung (siehe [storyVideo]); die Datei vom Computer ist danach weg. */
+    private suspend fun storyPosting(file: File, post: suspend () -> String?): String {
         val posting = scope.async {
             try {
-                val overlay = videoOverlay(file, layers)
-                stories.postVideo(Uri.fromFile(file), overlay = overlay, caption = caption, alsoNet = alsoNet, fetchLink = true, clip = clip)
+                post()
             } finally {
                 file.parentFile?.deleteRecursively()
             }
@@ -4477,6 +4534,8 @@ internal class DesktopApi(
             fail(R.string.desktop_error_send_failed)
         } catch (e: eu.threedns.meshup.files.PreparationCancelledException) {
             throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_send_failed), e.message)
+        } catch (e: DesktopError) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Videostatus vom Computer nicht gepostet", e)
             fail(R.string.desktop_error_send_failed)
@@ -4492,6 +4551,203 @@ internal class DesktopApi(
         val aspect = info?.let { if (it.height > 0) it.width.toFloat() / it.height else null } ?: (9f / 16f)
         return withContext(Dispatchers.Default) {
             eu.threedns.meshup.ui.stories.renderVideoOverlay(aspect, layers.overlays, layers.strokes, stickers, androidx.compose.ui.text.font.createFontFamilyResolver(context))
+        }
+    }
+
+    // Wetter und Musik für den Status-Editor am Computer (Stufe 68, DesktopStoryTools)
+
+    private fun weatherPrefs() = integrations?.weather?.value ?: WeatherPrefs(enabled = false)
+
+    private fun musicPrefs() = integrations?.music?.value ?: MusicPrefs()
+
+    /** „storyWeather“: Orte suchen und das Wetter dort – wie ui.stories.WeatherPicker, nur auf Wunsch und nur von hier aus. */
+    private suspend fun storyWeather(request: JsonObject): JsonObject =
+        withTimeoutOrNull(TOOL_TIMEOUT_MS) { weatherAnswer(request) } ?: throw DesktopError(TOOL_FAILED, Strings.get(R.string.weather_unreachable))
+
+    private suspend fun weatherAnswer(request: JsonObject): JsonObject {
+        val prefs = weatherPrefs()
+        val store = integrations
+        if (store == null || !prefs.enabled) fail(R.string.desktop_error_weather_off)
+        val server = WeatherServer()
+        return try {
+            when (request.str("action")) {
+                "search" -> {
+                    val query = request.str("query")?.trim()?.take(DesktopStoryTools.QUERY_MAX).orEmpty()
+                    if (query.length < DesktopStoryTools.WEATHER_QUERY_MIN) fail(R.string.desktop_error_bad_request)
+                    obj("places" to JsonArray(server.search(query).map(DesktopStoryTools::placeJson)))
+                }
+                "weather", "here" -> {
+                    val place = if (request.str("action") == "here") weatherSpot() else DesktopStoryTools.place(request, prefs.places) ?: fail(R.string.desktop_error_bad_request)
+                    val weather = server.weather(place)
+                    if (weather.place.name.isNotEmpty()) store.addWeatherPlace(weather.place)
+                    val recent = prefs.copy(places = if (weather.place.name.isEmpty()) prefs.places else WeatherPlaces.add(prefs.places, weather.place))
+                    val fahrenheit = LocalePreferences.getTemperatureUnit() == LocalePreferences.TemperatureUnit.FAHRENHEIT
+                    obj("weather" to DesktopStoryTools.weatherJson(weather, fahrenheit), "places" to DesktopStoryTools.recentJson(recent))
+                }
+                else -> fail(R.string.desktop_error_bad_request)
+            }
+        } catch (e: ServerException) {
+            throw DesktopError(TOOL_FAILED, weatherProblem(e))
+        }
+    }
+
+    /**
+     * Ungefährer Standort dieses Handys für das Wetter – nur auf den Klick am Computer, an den Dienst auf rund einen Kilometer
+     * gerundet (WeatherPlace.query), an den Computer gar nicht. Ohne Freigabe „immer“ gibt Android ihn nur her, solange MeshUp offen
+     * ist; dann bleibt die Suche.
+     */
+    private suspend fun weatherSpot(): WeatherPlace {
+        val locations = LocationProvider(context)
+        fun refuse(@StringRes text: Int): Nothing = throw DesktopError(TOOL_FAILED, Strings.get(text))
+        if (!locations.hasPermission()) refuse(R.string.weather_no_permission)
+        if (!locations.isEnabled()) refuse(R.string.loc_services_off)
+        val spot = withTimeoutOrNull(WEATHER_LOCATE_MS) { locations.locate(LocationProvider.ROUGH).firstOrNull() } ?: refuse(R.string.weather_no_location)
+        return WeatherPlace("", "", spot.latitude, spot.longitude)
+    }
+
+    /** Ein Titel auf dem Weg vom Musikserver hierher. */
+    private class MusicLoad {
+        @Volatile var progress = 0f
+        @Volatile var file: File? = null
+        @Volatile var failure: Exception? = null
+    }
+
+    /** Vom Computer verlangte Titel (Adresse und Nummer); die Dateien räumt MusicServer auf. */
+    private val musicLoads = ConcurrentHashMap<String, MusicLoad>()
+
+    private val musicDir get() = File(context.cacheDir, "music")
+
+    private fun musicOn(): MusicPrefs = musicPrefs().also { if (!it.active) fail(R.string.desktop_error_music_off) }
+
+    private fun musicKey(prefs: MusicPrefs, id: Long) = "${prefs.url} $id"
+
+    /** „storyMusic“: suchen, Cover und den Titel holen – wie ui.stories.MusicPicker. Adresse und Token verlassen das Handy nie. */
+    private suspend fun storyMusic(request: JsonObject): JsonObject =
+        withTimeoutOrNull(TOOL_TIMEOUT_MS) { musicAnswer(request) } ?: throw DesktopError(TOOL_FAILED, Strings.get(R.string.server_unreachable))
+
+    private suspend fun musicAnswer(request: JsonObject): JsonObject {
+        val prefs = musicOn()
+        val server = MusicServer(prefs.url, prefs.token)
+        return try {
+            when (request.str("action")) {
+                "start" -> coroutineScope {
+                    // „Läuft gerade“ ist nur eine Zugabe – scheitert es, bleiben die Lieblingssongs.
+                    val now = async {
+                        try {
+                            server.nowPlaying()
+                        } catch (e: ServerException) {
+                            null
+                        }
+                    }
+                    val liked = server.liked()
+                    val playing = now.await()
+                    obj("now" to playing?.let(DesktopStoryTools::trackJson), "liked" to DesktopStoryTools.tracksJson(liked.filter { it.id != playing?.id }))
+                }
+                "search" -> {
+                    val query = request.str("query")?.trim()?.take(DesktopStoryTools.QUERY_MAX).orEmpty()
+                    if (query.length < DesktopStoryTools.MUSIC_QUERY_MIN) fail(R.string.desktop_error_bad_request)
+                    obj("tracks" to DesktopStoryTools.tracksJson(server.search(query)))
+                }
+                "cover" -> {
+                    val track = DesktopStoryTools.track(request) ?: fail(R.string.desktop_error_bad_request)
+                    val side = (request.int("side") ?: DesktopStoryTools.COVER_MAX).coerceIn(32, DesktopStoryTools.COVER_MAX)
+                    val bytes = server.cover(track, side) ?: return obj()
+                    val mime = MediaSniffer.imageMime(bytes) ?: return obj()
+                    obj("mime" to mime, "data" to b64(bytes))
+                }
+                "load" -> {
+                    val track = DesktopStoryTools.track(request) ?: fail(R.string.desktop_error_bad_request)
+                    musicLoad(prefs, server, track)
+                }
+                else -> fail(R.string.desktop_error_bad_request)
+            }
+        } catch (e: ServerException) {
+            throw musicError(e, file = false)
+        }
+    }
+
+    /** Holt den Titel im Hintergrund und sagt, wie weit er ist; ein Fehler kommt einmal, danach fängt es von vorn an. */
+    private fun musicLoad(prefs: MusicPrefs, server: MusicServer, track: MusicTrack): JsonObject {
+        val key = musicKey(prefs, track.id)
+        val load = synchronized(musicLoads) {
+            musicLoads[key]?.takeUnless { it.file?.exists() == false } ?: MusicLoad().also { new ->
+                musicLoads[key] = new
+                scope.launch {
+                    try {
+                        new.file = server.audio(track, musicDir) { new.progress = it }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        new.failure = e
+                    }
+                }
+            }
+        }
+        load.failure?.let {
+            musicLoads.remove(key, load)
+            throw musicError(it, file = true)
+        }
+        return obj("ready" to (load.file != null), "progress" to load.progress)
+    }
+
+    /** Fehler von 3DNS Music als Text für den Computer – ohne Adresse, auch nicht die einer Weiterleitung. */
+    private fun musicError(e: Exception, file: Boolean): DesktopError {
+        if (e !is ServerException) return DesktopError(TOOL_FAILED, Strings.get(R.string.dnsmusic_unplayable, "?"))
+        val text = when (DesktopStoryTools.problem(e, file)) {
+            DesktopStoryTools.Problem.NO_FILE -> Strings.get(R.string.dnsmusic_no_file)
+            DesktopStoryTools.Problem.ADDRESS -> Strings.get(R.string.desktop_music_moved)
+            DesktopStoryTools.Problem.OTHER -> serverProblem(e.failure, if (e.status > 0) "HTTP ${e.status}" else e.detail)
+        }
+        return DesktopError(TOOL_FAILED, text)
+    }
+
+    /** Der mit „storyMusic“ `load` geholte Titel – für „fileInfo“ und „fileChunk“. */
+    private fun musicFileOf(request: JsonObject): File {
+        val prefs = musicOn()
+        val id = request.long(DesktopStoryTools.MUSIC) ?: fail(R.string.desktop_error_file_missing)
+        return musicLoads[musicKey(prefs, id)]?.file?.takeIf { it.exists() } ?: fail(R.string.desktop_error_file_missing)
+    }
+
+    private fun musicInfo(request: JsonObject): JsonObject {
+        val size = musicFileOf(request).length()
+        val chunks = DesktopStoryTools.chunks(size)
+        return obj("name" to "music", "mime" to "audio/*", "size" to size, "chunkSize" to DesktopStoryTools.CHUNK, "chunks" to chunks, "have" to chunks, "complete" to true, "wanted" to false)
+    }
+
+    private suspend fun musicChunk(request: JsonObject): JsonObject {
+        val file = musicFileOf(request)
+        val index = request.int("index") ?: 0
+        val length = DesktopStoryTools.chunkLength(file.length(), index)
+        if (length == 0) fail(R.string.desktop_error_bad_request)
+        val bytes = withContext(Dispatchers.IO) {
+            RandomAccessFile(file, "r").use { f ->
+                f.seek(index.toLong() * DesktopStoryTools.CHUNK)
+                ByteArray(length).also(f::readFully)
+            }
+        }
+        return obj("index" to index, "data" to b64(bytes))
+    }
+
+    /** Musik an „storyPost“ (Stufe 68): der Ausschnitt aus dem Titel – meist liegt er vom Aussuchen noch hier, sonst kommt er neu. */
+    private suspend fun storySound(request: JsonObject): Soundtrack? {
+        if (!DesktopStoryTools.hasSound(request)) return null
+        val sound = DesktopStoryTools.sound(request) ?: fail(R.string.desktop_error_bad_request)
+        val prefs = musicOn()
+        return try {
+            Soundtrack(MusicServer(prefs.url, prefs.token).audio(sound.track, musicDir) {}, sound.clip)
+        } catch (e: IOException) {
+            throw musicError(e, file = true)
+        }
+    }
+
+    /** Durchsichtiges Bild über einem Video (Stufe 68), fertig gezeichnet vom Computer; null = keins mitgeschickt. */
+    private suspend fun storyOverlay(request: JsonObject): Bitmap? {
+        val id = request.str(DesktopStoryTools.OVERLAY)?.let { it.takeIf(UPLOAD_ID::matches) ?: fail(R.string.desktop_error_upload) } ?: return null
+        val file = uploadedFile(id, request.long(DesktopStoryTools.OVERLAY_SIZE))
+        return try {
+            withContext(Dispatchers.IO) { runCatching { OrientedImages.decode(file, DesktopStoryTools.OVERLAY_MAX_SIDE) }.getOrNull() } ?: fail(R.string.desktop_error_image)
+        } finally {
+            file.parentFile?.deleteRecursively()
         }
     }
 
@@ -5036,6 +5292,15 @@ internal class DesktopApi(
 
     companion object {
         private const val TAG = "DesktopApi"
+
+        /** Wetter bzw. Musik antworteten nicht (Stufe 68) – der Text sagt, warum. */
+        private const val TOOL_FAILED = "TOOL_FAILED"
+
+        /** Der Computer wartet 20 s auf eine Antwort – vorher sagt das Handy selbst, dass der Dienst nicht antwortet (Stufe 68). */
+        private const val TOOL_TIMEOUT_MS = 18_000L
+
+        /** So lange sucht „storyWeather“ `here` den Standort; der Rest der Zeit gehört dem Dienst. */
+        private const val WEATHER_LOCATE_MS = 8_000L
         private const val PROGRESS_INTERVAL_MS = 300L
         private const val DEFAULT_LIMIT = 80
         private const val MAX_LIMIT = 300
@@ -5120,6 +5385,8 @@ internal class DesktopApi(
                 R.string.desktop_error_upload to "UPLOAD",
                 R.string.desktop_error_video to "VIDEO",
                 R.string.desktop_error_voice to "VOICE",
+                R.string.desktop_error_weather_off to "WEATHER_OFF",
+                R.string.desktop_error_music_off to "MUSIC_OFF",
             )
         }
     }

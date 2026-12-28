@@ -349,3 +349,53 @@ test('Stufe 48: „Einmal ansehen“ an „sendMedia“ wie DesktopViewOnce.choi
   await ask(h, { t: 'sendMedia', chat: 'x:ac8bed5d:sc', items: [{ upload: 'vo-3', size: w, as: 'video' }] });
   assert.equal(h.mediaSends.at(-1).viewOnce, false);
 });
+
+test('Stufe 68: Wetter mit festen Antworten – Orte merkt sich das Handy, den Standort gibt es ohne Koordinaten', async () => {
+  const h = demoHandler();
+  assert.deepEqual((await ask(h, { t: 'storyTools' })).weather.places.map((p) => p.name), ['Tromsø']);
+  const { places } = await ask(h, { t: 'storyWeather', action: 'search', query: 'ham' });
+  assert.deepEqual(places.map((p) => p.name), ['Hamburg', 'Hamm']);
+  const r = await ask(h, { t: 'storyWeather', action: 'weather', ...places[0] });
+  assert.deepEqual([r.weather.name, r.weather.kind, r.weather.celsius], ['Hamburg', 'rain', 12.4]);
+  assert.deepEqual(r.places.map((p) => p.name), ['Hamburg', 'Tromsø']);
+  assert.ok(r.places.every((p) => !('lat' in p)), 'gemerkte Orte ohne Koordinaten – für sie genügt der Name');
+  assert.equal((await ask(h, { t: 'storyWeather', action: 'weather', name: 'Tromsø', details: 'Troms, Norwegen' })).weather.kind, 'snow');
+  const here = await ask(h, { t: 'storyWeather', action: 'here' });
+  assert.deepEqual(Object.keys(here.weather).sort(), ['celsius', 'fahrenheit', 'high', 'kind', 'low', 'name', 'night']);
+  h.storyTools.weather.enabled = false;
+  await assert.rejects(ask(h, { t: 'storyWeather', action: 'search', query: 'ham' }), { code: 'WEATHER_OFF' });
+});
+
+test('Stufe 68: Musik – suchen, laden, in Stücken holen und samt Ausschnitt posten', async () => {
+  const h = demoHandler();
+  const start = await ask(h, { t: 'storyMusic', action: 'start' });
+  assert.equal(start.now.title, 'Sommer am See');
+  assert.equal(start.liked.length, 2);
+  const [track] = (await ask(h, { t: 'storyMusic', action: 'search', query: 'nord' })).tracks;
+  assert.equal(track.title, 'Nordlicht');
+  // Die Nummer der Anfrage (id) ist nicht die des Titels (track).
+  assert.equal((await ask(h, { id: 99, t: 'storyMusic', action: 'cover', track: track.id, side: 160 })).mime, 'image/png');
+  assert.deepEqual(await ask(h, { t: 'storyMusic', action: 'cover', track: 13, side: 160 }), {}, 'ohne Cover');
+  await assert.rejects(ask(h, { t: 'fileInfo', storyMusic: track.id }), /Nur auf dem Handy/, 'erst laden');
+  assert.deepEqual(await ask(h, { t: 'storyMusic', action: 'load', track: track.id, seconds: 24 }), { ready: false, progress: 0.5 });
+  assert.equal((await ask(h, { t: 'storyMusic', action: 'load', track: track.id, seconds: 24 })).ready, true);
+  const info = await ask(h, { t: 'fileInfo', storyMusic: track.id });
+  const parts = [];
+  for (let index = 0; index < info.chunks; index++) parts.push(Buffer.from((await ask(h, { t: 'fileChunk', storyMusic: track.id, index })).data, 'base64'));
+  const bytes = Buffer.concat(parts);
+  assert.equal(bytes.length, info.size);
+  assert.equal(bytes.toString('latin1', 0, 4), 'RIFF');
+
+  const size = await upload(h, 'mu-1', PNG, 'status.png');
+  await ask(h, { t: 'storyPost', upload: 'mu-1', size, linkCard: false, music: { track, startMs: 2000, endMs: 17000 } });
+  const post = h.storyPosts.at(-1);
+  assert.deepEqual([post.kind, post.linkCard, post.music.track.id, post.music.startMs, post.music.endMs], ['image', false, 11, 2000, 17000]);
+  const bad = await upload(h, 'mu-2', PNG, 'status.png');
+  await assert.rejects(ask(h, { t: 'storyPost', upload: 'mu-2', size: bad, music: { track, startMs: 5000, endMs: 5000 } }), { code: 'BAD_REQUEST' });
+
+  // Video: die Ebenen als fertiges, durchsichtiges Bild.
+  const v = await upload(h, 'mu-3', mp4(10), 'clip.mp4');
+  const o = await upload(h, 'mu-4', PNG, 'overlay.png');
+  await ask(h, { t: 'storyPost', upload: 'mu-3', size: v, mime: 'video/mp4', overlay: 'mu-4', overlaySize: o });
+  assert.deepEqual([h.storyPosts.at(-1).kind, h.storyPosts.at(-1).overlay.length], ['video', PNG.length]);
+});
