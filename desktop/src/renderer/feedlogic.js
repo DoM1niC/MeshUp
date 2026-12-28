@@ -270,6 +270,22 @@
     return { text: String(m.text).slice(0, MAX_TEXT) };
   }
 
+  /** So viele geladene Seiten (Zeitleiste, Beitrag, Konto, Hashtag, Suche) hebt die Oberfläche auf. */
+  const MAX_VIEWS = 40;
+
+  /**
+   * Geladene Seite ablegen; dabei gehen über MAX_VIEWS hinaus die am längsten nicht geladenen – sonst bliebe jeder je geöffnete
+   * Beitrag samt Antworten im Speicher. inUse = Schlüssel der offenen Seiten (zu denen Zurück führt), die bleiben.
+   */
+  function storeView(views, key, view, inUse = [], max = MAX_VIEWS) {
+    views.delete(key);
+    views.set(key, view);
+    for (const k of [...views.keys()]) {
+      if (views.size <= max) break;
+      if (k !== key && !inUse.includes(k)) views.delete(k);
+    }
+  }
+
   /** GIF-Datei? */
   function isGif(mime) {
     return String(mime || '').split(';')[0].trim().toLowerCase() === 'image/gif';
@@ -797,6 +813,8 @@
     refreshLimit,
     canPost,
     pickMedia,
+    storeView,
+    MAX_VIEWS,
     MAX_MENTIONS,
     MAX_VIDEO_MS,
     mentionRanges,

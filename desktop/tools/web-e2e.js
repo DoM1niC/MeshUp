@@ -28,6 +28,7 @@ const { connectPhone, phoneAtRelay, parsePairing, demoHandler, DemoFiles, DemoCa
 const { build } = require('./build-web');
 const { Page, serveSite, startWindow, waitFor, sleep, png } = require('./web-harness');
 const { startMeshNode } = require('./mesh-node');
+const { watchFiles, openFiles } = require('./page-files');
 const { startSocksProxy, listen, TLS_CERT, TLS_KEY } = require('./testproxy');
 
 const ROOT = path.join(__dirname, '..');
@@ -242,6 +243,7 @@ async function main() {
     await page.eval(`document.querySelector('.msg[data-id="white1"]')?.scrollIntoView({ block: 'center' })`);
     await page.shot(shots && path.join(shots, 'web-3-chat.png'));
 
+    await watchFiles(page);
     // Bild aus der Zwischenablage einfügen (Strg+V): Sendedialog mit geladener Vorschau unter der CSP.
     const pasted = await page.eval(`(async () => {
       const c = document.createElement('canvas'); c.width = 64; c.height = 48;
@@ -409,6 +411,10 @@ async function main() {
       JSON.stringify({ size: croppedUpload.length, mime: sentMedia[2].items[0].mime }),
     );
     profileQuality = 'high';
+    // Verworfen, gesendet, zugeschnitten: Keins der eingefügten Bilder bleibt im Speicher der Seite.
+    await waitFor('Bilder freigegeben', async () => !(await openFiles(page)).length, 5000).catch(() => {});
+    const held = await openFiles(page);
+    check('Eingefügte Bilder nach dem Senden bzw. Verwerfen freigegeben', held.length === 0, held.join(', '));
 
     // Emoji-Auswahl und „:“-Vorschläge aus dem Web-Build (Daten in app.js, „Zuletzt verwendet“ im localStorage).
     const sentBeforeEmoji = sent.length;

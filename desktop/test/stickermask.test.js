@@ -227,3 +227,16 @@ test('Freistellen mit den echten Modellen: Scheibe deckend, Grund durchsichtig',
     for (const s of Object.values(sessions)) await s.release();
   }
 });
+
+test('Lottie-Sticker entpacken: höchstens so viel wie erlaubt (Zip-Bombe eines Fremden)', async () => {
+  const zlib = require('node:zlib');
+  const small = Buffer.from('{"v":"5.7","layers":[]}');
+  assert.equal(Buffer.from(await M.gunzip(zlib.gzipSync(small))).toString(), small.toString());
+  // 64 MB Nullen sind gepackt 64 KB.
+  const bomb = zlib.gzipSync(Buffer.alloc(64 * 1024 * 1024));
+  assert.ok(bomb.length < 100 * 1024);
+  await assert.rejects(M.gunzip(bomb), /zu groß/);
+  await assert.rejects(M.gunzip(zlib.gzipSync(Buffer.alloc(1001)), 1000), /zu groß/);
+  assert.equal((await M.gunzip(zlib.gzipSync(Buffer.alloc(1000)), 1000)).length, 1000);
+  await assert.rejects(M.gunzip(Buffer.from([0x1f, 0x8b, 0, 0])), 'kaputt: ein Fehler, kein Hängen');
+});

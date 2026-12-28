@@ -335,3 +335,112 @@ test('Reader: Rahmen über Stückgrenzen hinweg; großer Rückstau ohne Kopie je
   c.fill(0);
   assert.equal(Buffer.from(out).toString(), 'abc');
 });
+
+test('Vor der Anmeldung wartet nur begrenzt viel: Wer Daten hineinpumpt, fliegt gleich hinaus', async (t) => {
+  const net = require('node:net');
+  const { HANDSHAKE_BUFFER } = require('../src/shared/link');
+  const { server } = setup();
+  await server.start();
+  t.after(() => server.stop());
+  const rejected = once(server, 'rejected');
+  const socket = net.connect({ host: '127.0.0.1', port: server.port });
+  t.after(() => socket.destroy());
+  socket.on('error', () => {});
+  const closed = new Promise((resolve) => socket.once('close', resolve));
+  // Gültiger Anfang, dann ein nie vollständiger Rahmen samt endlosem Nachschub – früher wartete alles bis zum Zeitlimit.
+  socket.write(Buffer.from([0x4d, 0x53, 0x48, 0x44, 0x01]));
+  const part = Buffer.alloc(256 * 1024, 1);
+  let sent = 0;
+  const pump = () => {
+    while (!socket.destroyed && sent < 16 * HANDSHAKE_BUFFER) {
+      sent += part.length;
+      if (!socket.write(part)) return void socket.once('drain', pump);
+    }
+  };
+  const started = Date.now();
+  pump();
+  // Die erste Nachricht ist Unsinn (Handshake scheitert) oder es ist zu viel – so oder so bald zu, nicht erst nach 10 s.
+  await rejected;
+  await closed;
+  assert.ok(Date.now() - started < 5000, `${Date.now() - started} ms`);
+  assert.equal(server.handshakes.size, 0);
+});
+
+test('Reader: Grenze bis lift(), auch für viele winzige Stücke; discard hebt nichts mehr auf', async () => {
+  const { EventEmitter } = require('node:events');
+  const { Reader } = require('../src/shared/link');
+  const socketOf = () => Object.assign(new EventEmitter(), { destroyed: false, destroy() { this.destroyed = true; } });
+
+  const big = socketOf();
+  const a = new Reader(big, 100000);
+  const waiting = assert.rejects(a.read(200000), /Zu viele Daten/);
+  big.emit('data', Buffer.alloc(90000));
+  assert.equal(big.destroyed, false);
+  big.emit('data', Buffer.alloc(20000));
+  assert.equal(big.destroyed, true);
+  await waiting;
+  big.emit('data', Buffer.alloc(50000));
+  assert.equal(a.length, 0, 'danach wartet nichts mehr');
+  assert.equal(a.chunks.length, 0);
+
+  // Einzelne Bytes: Es sind die Stücke, die Speicher kosten.
+  const tiny = socketOf();
+  const b = new Reader(tiny, 100000);
+  for (let i = 0; i < 1000 && !tiny.destroyed; i++) tiny.emit('data', Buffer.alloc(1));
+  assert.equal(tiny.destroyed, true);
+  assert.equal(b.chunks.length, 0);
+
+  // Angenommen: keine Grenze mehr.
+  const phone = socketOf();
+  const c = new Reader(phone, 100000);
+  c.lift();
+  for (let i = 0; i < 10; i++) phone.emit('data', Buffer.alloc(90000, i));
+  assert.equal(phone.destroyed, false);
+  assert.equal((await c.read(900000)).length, 900000);
+
+  // Abgewiesen: Was noch kommt, bleibt nicht liegen.
+  const refused = socketOf();
+  const d = new Reader(refused, 100000);
+  d.discard();
+  refused.emit('data', Buffer.alloc(90000));
+  assert.equal(d.length, 0);
+});
+
+test('Viele Verbindungen ohne Anmeldung: nur wenige bleiben offen, das Handy kommt trotzdem durch', async (t) => {
+  const net = require('node:net');
+  const { MAX_HANDSHAKES } = require('../src/shared/link');
+  const { server } = setup();
+  await server.start();
+  t.after(() => server.stop());
+  const idle = [];
+  t.after(() => idle.forEach((s) => s.destroy()));
+  for (let i = 0; i < MAX_HANDSHAKES * 3; i++) {
+    const s = net.connect({ host: '127.0.0.1', port: server.port });
+    s.on('error', () => {});
+    idle.push(s);
+    await new Promise((resolve) => s.once('connect', resolve));
+  }
+  for (let i = 0; i < 100 && idle.filter((s) => !s.destroyed).length > MAX_HANDSHAKES; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    idle.forEach((s) => s.resume());
+  }
+  assert.ok(server.handshakes.size <= MAX_HANDSHAKES, `${server.handshakes.size} Handshakes offen`);
+  assert.ok(idle.filter((s) => !s.destroyed).length <= MAX_HANDSHAKES);
+  const pairing = parsePairing(server.pairing().uri);
+  const session = once(server, 'session');
+  const phone = await connectPhone({ address: `127.0.0.1:${server.port}`, desktopKey: pairing.key, identity: KeyPair.generate(), secret: pairing.secret, name: 'Handy', handler: () => ({}) });
+  await session;
+  phone.close();
+});
+
+test('Zu viele Handshakes: Es geht der älteste der Adresse zu, von der die meisten kommen', () => {
+  const { server } = setup();
+  const closed = [];
+  const socketOf = (remoteAddress, name) => ({ remoteAddress, destroy: () => closed.push(name) });
+  server.handshakes.add(socketOf('10.0.0.5', 'handy'));
+  for (let i = 0; i < 3; i++) server.handshakes.add(socketOf('10.0.0.66', `fremd${i}`));
+  server.shedHandshake();
+  server.shedHandshake();
+  assert.deepEqual(closed, ['fremd0', 'fremd1']);
+  assert.equal(server.handshakes.size, 2);
+});

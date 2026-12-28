@@ -481,7 +481,10 @@ function onRejected(e) {
   const now = Date.now();
   // Ältere Handys versuchen es alle paar Sekunden – nur ab und zu ins Protokoll.
   if (now - (rejectLog.get(key) || 0) > 60000) {
+    // Den Schlüssel wählt, wer sich verbindet: Nur die letzten merken, sonst wüchse die Liste mit jedem Versuch.
+    rejectLog.delete(key);
     rejectLog.set(key, now);
+    if (rejectLog.size > 100) rejectLog.delete(rejectLog.keys().next().value);
     console.warn('Verbindung abgelehnt:', e.message, e.phone?.name ? `(${e.phone.name})` : '');
   }
   if (e.code !== 'REJECTED' || !e.phone || (e.reason !== 'unknown-phone' && e.reason !== 'not-paired')) return;
@@ -647,6 +650,8 @@ function wireFiles() {
   // Reste eines Löschens (forgetAccount), das ein früherer Lauf nicht mehr beendet hat.
   cache.sweepTrash().catch(() => {});
   cache.prune().catch(() => {});
+  // Auch Bilder füllen den Zwischenspeicher (CachedRequests): In langen Läufen stündlich nachsehen, sonst wüchse er über die Grenze.
+  setInterval(() => cache.prune(streams.busy()).catch(() => {}), 60 * 60 * 1000).unref();
   streams = new files.MediaStreams(cache, transferEvent);
   // Bilder vom Handy auf der Platte statt als Blob in der Oberfläche (renderer/mediaload.js) – je gekoppeltem Handy.
   images = new files.CachedRequests(cache, { request: (t, params) => phone().request(t, params), scope: () => store.phone?.key || '' });
@@ -1067,7 +1072,8 @@ async function start() {
         const done = (action, show) => {
           chatNotes.close(tag);
           if (show) showWindow();
-          win.webContents.send('feed-note-action', { action, target });
+          // Ohne Fenster (macOS: geschlossen, MeshUp läuft weiter) nimmt es niemand entgegen.
+          win?.webContents.send('feed-note-action', { action, target });
         };
         note.on('action', (e, index) => {
           const i = Number(e?.actionIndex ?? index);

@@ -764,6 +764,16 @@ class WebClient {
     }
   }
 
+  /** Abgemeldet bzw. anderes Handy: Die Benachrichtigungen des Feeds hält der Service Worker, nicht diese Seite – alle schließen. */
+  async closeFeedNotes() {
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      for (const note of (await reg?.getNotifications()) || []) if (note.data?.meshup === 'feed') note.close();
+    } catch {
+      // ohne Service Worker gibt es keine
+    }
+  }
+
   /** Klick auf eine solche Benachrichtigung bzw. einen ihrer Knöpfe (vom Service Worker): an die Oberfläche (feed.js). */
   onFeedNoteClick(m) {
     if (m?.t !== 'meshup-feed-note' || m.note?.meshup !== 'feed') return;
@@ -813,6 +823,8 @@ class WebClient {
       if (a.endedAt > 0) continue;
       this.showNotification({ title: String(this.texts.SOS_TITLE).replace('{name}', a.name || '?'), body: a.text || this.texts.SOS_BODY, avatarId: a.avatarId || null, tag: `sos-${a.id}`, urgent: true });
     }
+    // Wie am Computer (main/sos.js): nicht jede Kennung für immer.
+    if (this.sosKnown.size > 500) this.sosKnown = new Set([...this.sosKnown].slice(-200));
   }
 
   // ---------------------------------------------------------------- Abmelden
@@ -827,6 +839,7 @@ class WebClient {
   forgetAccount() {
     if (this.resetting) return this.resetting;
     this.closeChatNotes();
+    this.closeFeedNotes();
     this.calls.reset();
     this.drafts.clear();
     this.drafts.discard();
@@ -850,6 +863,7 @@ class WebClient {
     const session = this.endpoint?.session;
     this.endpoint?.unlink({ notify: true });
     this.closeChatNotes();
+    this.closeFeedNotes();
     if (session) await Promise.race([new Promise((resolve) => session.once('close', resolve)), sleep(2500)]);
     this.shutdown();
     this.drafts.discard();
@@ -951,6 +965,8 @@ class WebClient {
           .filter(Boolean)
           .slice(0, 30)
           .map((f) => c.local.describe(f)),
+      // Gesendet bzw. verworfen (renderer/media.js releaseFiles): Der Speicher hielte die Datei sonst bis zum Neuladen.
+      releaseFiles: (tokens) => c.local.release(tokens),
       pickFiles: async (opts = {}) => describeAll(await files.pickFiles(opts)),
       clipboardFiles: async () => {
         try {
@@ -969,6 +985,7 @@ class WebClient {
         canvas.width = bitmap.width;
         canvas.height = bitmap.height;
         canvas.getContext('2d').drawImage(bitmap, 0, 0);
+        bitmap.close();
         const png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       }),

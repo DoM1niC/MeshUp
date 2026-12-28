@@ -1,7 +1,7 @@
 'use strict';
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, closeFloating, renderSidebar, refreshRail, chatTime, placeNear, dialog, simpleDialog,
    forwardDialog, sectionHead, subHead, whenShown, lazyImage, cachedMedia, fetchMedia, setImageSource, openViewer, openEmojiPanel, emojiUsed, QUICK,
-   overlayRoot, fromFileList, pngBytes, MEDIA, MeshFeed, MeshMediaLoad, openChat, pageHidden, setChildren, openPanel, albumOf, mediaBytes, stamp,
+   overlayRoot, fromFileList, releaseFiles, pngBytes, MEDIA, MeshFeed, MeshMediaLoad, openChat, pageHidden, setChildren, openPanel, albumOf, mediaBytes, stamp,
    MeshStoryMedia, isSticker, KIND, showSection, MeshMentions, attachMentionSuggest, fieldMentions, setFieldMentions, mentionSources,
    trimEditor, MeshImageFile, notifyPrefs, cachedUrl, setToggle, setChoice, scheduleDialog, scheduledLabel, bytes */
 
@@ -219,6 +219,11 @@ function feedRequest(page, loaded = 0) {
   return ['timeline', { limit, ...(FEED.tag ? { tag: FEED.tag } : {}), ...(FEED.query && canUse('feedSearch') ? { query: FEED.query } : {}) }];
 }
 
+/** Geladene Seite aufheben – höchstens MeshFeed.MAX_VIEWS, die offenen und ihre Vorgänger immer. */
+function storeFeedView(key, view) {
+  MeshFeed.storeView(FEED.views, key, view, [FEED_TIMELINE, ...FEED.stack].map(feedPageKey));
+}
+
 /**
  * Die offene Seite vom Handy holen und – nur wenn sich etwas geändert hat – neu zeichnen. quiet: ohne Meldung, wenn es nicht
  * geht (Auffrischen nach einem Ereignis).
@@ -233,13 +238,13 @@ async function loadFeedPage({ quiet = false } = {}) {
     const r = await feedRpc(action, params);
     const sig = JSON.stringify(r);
     const changed = sig !== old?.sig;
-    FEED.views.set(key, { ...r, sig, error: null });
+    storeFeedView(key, { ...r, sig, error: null });
     // Die Zeitleiste ist angesehen, sobald sie hier steht (wie in der App): Der Punkt geht aus, auch am Handy.
     if (page.kind === 'timeline' && S.sideMode === 'feed' && !pageHidden()) markFeedSeen(r.new);
     if (changed && S.sideMode === 'feed' && feedPageKey(feedPage()) === key) renderSidebar();
   } catch (e) {
     if (!old) {
-      FEED.views.set(key, { error: errorText(e) });
+      storeFeedView(key, { error: errorText(e) });
       if (S.sideMode === 'feed' && feedPageKey(feedPage()) === key) renderSidebar();
     } else if (!quiet) {
       toast(errorText(e));
@@ -1804,7 +1809,8 @@ function feedSettingsEls() {
   };
   const setPolicy = (policy) => {
     store({ policy });
-    feedRpc('policy', { policy }).catch(failed).finally(() => feedPage().kind === 'settings' && renderSidebar());
+    // Nach der Bestätigung noch einmal: Die Antwort auf eine Änderung kurz davor („setPrefs“) bringt noch die alte Wahl mit.
+    feedRpc('policy', { policy }).then(() => store({ policy }), failed).finally(() => feedPage().kind === 'settings' && renderSidebar());
   };
   const keepLabel = (days) => (days > 0 ? t('feed_keep_days', { count: days }) : t('feed_keep_forever'));
   const toggle = (field, title, sub = null) => setToggle({ title, sub, checked: prefs[field], cls: `feed-pref-${field}`, onChange: (v) => set(field, v) });
@@ -2060,11 +2066,14 @@ function feedTrimDialog(file, range, onDone) {
 function openFeedCompose({ files = [], text = '', mentions = [], reply = null, replyName = '', quote = null, onPosted = null, edit = null, scheduled = null } = {}) {
   closeFloating();
   if (!S.app?.connected) return null;
-  document.querySelector('.overlay.feed-compose-overlay')?.remove();
+  document.querySelector('.overlay.feed-compose-overlay:not(.leaving)')?.closeCompose();
   let media = { images: [], video: null };
   /** Gewählter Abschnitt des Videos ({startMs, endMs}) oder null = ganz. */
   let trim = null;
   let sending = false;
+  let closed = false;
+  /** Alle Dateien, die je im Dialog lagen: Ist er zu und nichts mehr unterwegs, gibt er sie frei (media.js releaseFiles). */
+  const taken = new Set();
   /** Stufe 65 – Umfrage am neuen Beitrag: {options: [Text je Feld], days, multi} oder null = keine. */
   let poll = null;
   const pollsOn = !edit && !reply && canUse('feedPolls');
@@ -2194,7 +2203,11 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
     draftSaved = next;
     feedRpc('saveDraft', { text: next }).catch(() => {});
   };
-  const close = () => overlay.remove();
+  const close = () => {
+    closed = true;
+    overlay.remove();
+    if (!sending) releaseFiles([...taken]);
+  };
   const paint = () => {
     const list = media.video ? [media.video] : media.images;
     const trimmable = !!media.video && !MeshFeed.isGif(media.video.mime) && canUse('feedTrim');
@@ -2223,6 +2236,7 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
     if (pollBtn) pollBtn.disabled = sending;
   };
   const take = (list) => {
+    for (const f of list) taken.add(f);
     if (edit) return;
     // Stufe 63: eine GIF-Datei allein und unverändert (wie ein Video); ältere Handys bekommen sie als Foto.
     const next = MeshFeed.pickMedia(media, list, true, canUse('feedGif'));
@@ -2316,6 +2330,8 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
       sending = false;
       if (overlay.isConnected) paint();
     }
+    // Schon zu (gepostet bzw. ein Video, auf das der Dialog nicht wartet): Jetzt ist auch das Hochladen vorbei.
+    if (closed) releaseFiles([...taken]);
   };
   const pickTime = () => feedScheduleDialog((at) => overlay.isConnected && submit(at), input.value.trim().slice(0, 200), laterLabel);
   // Stufe 66 – „Speichern“ behält den Zeitpunkt; liegt er schon hinter uns („Nicht gepostet“), braucht es einen neuen.
@@ -2357,6 +2373,7 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
   const overlay = h('div', { class: 'overlay feed-compose-overlay', onclick: (e) => e.target === overlay && requestClose() }, box);
   // Escape fragt erst nach, wenn schon etwas eingegeben ist (app.js).
   overlay.requestClose = requestClose;
+  overlay.closeCompose = close;
   // Einfügen (Strg+V): Bilder werden Anhänge, Text landet wie gewohnt im Feld.
   overlay.addEventListener('paste', (e) => {
     const images = Array.from(e.clipboardData?.files || []).filter((f) => /^(image|video)\//.test(f.type));

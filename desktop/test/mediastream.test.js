@@ -239,3 +239,15 @@ test('prune lässt Ordner laufender Übertragungen stehen', async (t) => {
   assert.ok(!seen.includes(busy), 'nicht einmal angesehen');
   assert.ok(fs.existsSync(path.join(busy, 'clip.mp4.part')));
 });
+
+test('Fertig geladen: hält die Sitzung zum Handy nicht mehr fest, die Adresse gilt weiter', async (t) => {
+  const dir = tempDir(t);
+  const streams = new MediaStreams(new MediaCache(dir), () => {});
+  const dl = await streams.get(fakePhone(), REF, 'clip.mp4', { wait: true });
+  assert.ok(dl.session);
+  await dl.done;
+  assert.equal(dl.session, null, 'sonst bliebe jede frühere Sitzung samt Puffern im Speicher, solange die Adresse gilt');
+  const r = await streams.respond(new Request(streams.url(dl)));
+  assert.equal(r.status, 200);
+  assert.deepEqual(Buffer.from(await r.arrayBuffer()), BYTES);
+});

@@ -640,6 +640,22 @@ async function main() {
 
     // ---------------------------------------------------------------- Anonyme Gruppe: Höchstdauer
     await anonymousLimit(page, shots, sent, dir);
+
+    // ---------------------------------------------------------------- Browser ohne WebM/Opus-Aufnahme
+    const refused = await page.eval(`(async () => {
+      const Recorder = window.MediaRecorder;
+      const devices = navigator.mediaDevices;
+      const ask = devices.getUserMedia.bind(devices);
+      let stream = null;
+      window.MediaRecorder = class { constructor() { throw new DOMException('kein WebM', 'NotSupportedError'); } };
+      devices.getUserMedia = async (c) => (stream = await ask(c));
+      if (!S.open) await openChat(S.chats[0].id);
+      await startRecording().catch(() => {});
+      window.MediaRecorder = Recorder;
+      delete devices.getUserMedia;
+      return { asked: !!stream, live: stream?.getTracks().filter((x) => x.readyState === 'live').length, recording: !!S.recording };
+    })()`);
+    check('Aufnahme geht nicht: Das Mikrofon ist wieder zu', refused.asked && refused.live === 0 && !refused.recording, JSON.stringify(refused));
     check('Keine Fehler in der Oberfläche', page.problems.length === 0, page.problems.slice(0, 3).join(' | '));
   } finally {
     page?.ws.close();

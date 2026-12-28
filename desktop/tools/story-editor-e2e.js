@@ -28,6 +28,7 @@ const { spawn } = require('node:child_process');
 const { KeyPair } = require('../src/main/noise');
 const { connectPhone, parsePairing, demoHandler, demoStoryAuthors } = require('./phone-sim');
 const { PAINT_SOURCE } = require('./screens-paint');
+const { giveFiles } = require('./page-files');
 
 const ROOT = path.join(__dirname, '..');
 const arg = (name, fallback) => {
@@ -747,7 +748,8 @@ async function main() {
     const clip = path.join(dir, 'hoch.mp4');
     require('node:child_process').execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=720x1280:rate=15:duration=4', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', clip]);
     const openVideo = async () => {
-      await page.eval(`(async () => { const [f] = await api.registerPaths(${JSON.stringify([clip])}); openSendView({ items: [attachment(f)], status: true }); })()`);
+      await giveFiles(page, [clip]);
+      await page.eval(`(async () => { const [f] = TEST_FILES; openSendView({ items: [attachment(f)], status: true }); })()`);
       await waitFor('Video im Editor', () => page.eval("(() => { const v = document.querySelector('.send-dialog.sd-status .lp-frame video'); return !!v && v.readyState >= 2 && !!document.querySelector('.lp-frame .ste-layer') && document.querySelector('.lp-frame .ste-layer').clientWidth > 0; })()"), 10000);
       await sleep(300);
     };

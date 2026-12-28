@@ -146,3 +146,22 @@ test('Links wie in der Oberfläche (links.js): am Ende markiert, innen geschütz
   assert.equal(F.parse('*a* b').rawRange(0, 3), null);
   assert.equal(F.parse('- a').rawRange(0, 3), null);
 });
+
+test('Viele Anfänge ohne Ende bremsen nicht: linear statt quadratisch viele Schritte', () => {
+  // Fremder Text, der die Oberfläche sonst sekundenlang anhielte (65.000 Zeichen: zuvor je 4 bis 7 s).
+  for (const unit of ['*a ', '`a ', '```a ', '*_~a ', '*a _b ']) {
+    const text = unit.repeat(Math.ceil(65000 / unit.length));
+    const started = performance.now();
+    F.parse(text);
+    assert.ok(performance.now() - started < 1000, `„${unit}“: ${Math.round(performance.now() - started)} ms`);
+  }
+});
+
+test('… und dabei bleibt jedes Ende gültig, das es gibt', () => {
+  const bold = (text) => F.parse(text).spans.map((s) => [s.style, text.slice(s.start, s.end)]);
+  assert.deepEqual(bold('*a *b c*'), [['bold', 'a *b c']]);
+  assert.deepEqual(bold('_x *a* _y *b*'), [['bold', 'a'], ['bold', 'b']]);
+  assert.deepEqual(bold('*a\n*b*'), [['bold', 'b']], 'je Zeile neu');
+  assert.deepEqual(bold('`a ```b``` `c`'), [['mono', 'b'], ['code', 'c']], '„`“ vor einem Block ohne Ende, dahinter eins mit');
+  assert.deepEqual(bold('```a ```b```'), [['mono', 'a ```b']]);
+});

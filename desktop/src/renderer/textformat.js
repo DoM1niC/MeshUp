@@ -79,10 +79,8 @@
         }
         k = c + 1;
       }
-      if (close < 0) {
-        i = open + 1;
-        continue;
-      }
+      // Kein Ende hinter diesem Anfang – dann auch keins hinter einem späteren (sonst quadratisch viele Schritte).
+      if (close < 0) break;
       let contentStart = open + 3;
       let contentEnd = close;
       if ((open === 0 || text[open - 1] === '\n') && text[contentStart] === '\n') contentStart++;
@@ -117,11 +115,17 @@
 
     const opensCode = (j, to) =>
       !guarded[j] && (j === 0 || (!isWord(text[j - 1]) && text[j - 1] !== '`')) && j + 1 < to && !isSpace(text[j + 1]) && text[j + 1] !== '`';
+    // Bis hierhin findet auch kein späteres „`“ ein Ende: Viele Anfänge ohne Ende kosteten sonst quadratisch viele Schritte.
+    let noCode = 0;
     const closeCode = (j, to) => {
       for (let c = j + 2; c < to; c++) {
-        if (atomEnd[c] >= 0) return -1;
+        if (atomEnd[c] >= 0) {
+          noCode = c;
+          return -1;
+        }
         if (text[c] === '`' && !guarded[c] && !isSpace(text[c - 1]) && text[c - 1] !== '`' && (c + 1 === n || (!isWord(text[c + 1]) && text[c + 1] !== '`'))) return c;
       }
+      noCode = to;
       return -1;
     };
     const opens = (j, to) => !guarded[j] && (j === 0 || !isWord(text[j - 1])) && j + 1 < to && !isSpace(text[j + 1]) && text[j + 1] !== text[j];
@@ -138,13 +142,15 @@
       return -1;
     };
     const emphasis = (from, to) => {
+      // Zeichen, für die es bis to kein Ende mehr gibt: Das gilt dann für jeden weiteren Anfang.
+      let open = '';
       for (let j = from; j < to; ) {
         if (atomEnd[j] >= 0) {
           j = atomEnd[j];
           continue;
         }
         const c = text[j];
-        if (EMPHASIS.includes(c) && opens(j, to)) {
+        if (EMPHASIS.includes(c) && !open.includes(c) && opens(j, to)) {
           const close = closeAt(j, to);
           if (close >= 0) {
             markers.push({ start: j, end: j + 1, replacement: '' }, { start: close, end: close + 1, replacement: '' });
@@ -153,6 +159,7 @@
             j = close + 1;
             continue;
           }
+          open += c;
         }
         j++;
       }
@@ -163,7 +170,7 @@
           j = atomEnd[j];
           continue;
         }
-        if (text[j] === '`' && opensCode(j, to)) {
+        if (text[j] === '`' && j >= noCode && opensCode(j, to)) {
           const close = closeCode(j, to);
           if (close >= 0) {
             markers.push({ start: j, end: j + 1, replacement: '' }, { start: close, end: close + 1, replacement: '' });

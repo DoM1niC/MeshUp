@@ -128,7 +128,7 @@ const MeshStickerPanel = (() => {
   async function lottieText(key, load) {
     if (LOTTIE.texts.has(key)) return LOTTIE.texts.get(key);
     let bytes = await load();
-    if (M.isGzip(bytes)) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    if (M.isGzip(bytes)) bytes = await M.gunzip(bytes);
     const text = new TextDecoder().decode(bytes);
     LOTTIE.texts.set(key, text);
     if (LOTTIE.texts.size > LOTTIE_KEEP) LOTTIE.texts.delete(LOTTIE.texts.keys().next().value);

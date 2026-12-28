@@ -218,13 +218,19 @@ async function download(session, ref, target, onProgress) {
 const cancelled = () => Object.assign(new Error('cancelled'), { code: 'CANCELLED' });
 
 /**
+ * Was nicht in einen Dateinamen gehört: Trenner und Steuerzeichen – auch die unsichtbaren für die Schreibrichtung. Mit ihnen
+ * stünde „Rechnung<RLO>fdp.exe“ im Dateimanager als „Rechnungexe.pdf“ da (gleich in web/files.js).
+ */
+const UNSAFE_NAME = /[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+
+/**
  * Dateiname vom Handy (letztlich vom Absender) als ein einzelner, harmloser Name im Zielordner: ohne Trenner und
  * Steuerzeichen, höchstens 120 Zeichen und 200 Byte (Dateisysteme erlauben 255, dazu kommen Zusätze wie „.part“). Gekürzt wird
  * vor der Endung – ohne sie öffnet sich die Datei mit nichts. Ein Name nur aus Punkten („.“, „..“) wäre kein Name, sondern der Ordner selbst bzw.
  * der darüber – dann „file“.
  */
 function safeFileName(name) {
-  const clean = String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
+  const clean = String(name || 'file').replace(UNSAFE_NAME, '_');
   const ext = /[^.](\.[^.\s]{1,15})$/.exec(clean)?.[1] || '';
   // Nach Zeichen, nicht nach Hälften: ein zerschnittenes Emoji wäre kein gültiger Name.
   const stem = [...clean.slice(0, clean.length - ext.length)];
@@ -246,9 +252,9 @@ const RUNS_ON_OPEN = new Set(
     'exe com scr pif bat cmd msi msp mst msix msixbundle appx appxbundle appinstaller ps1 ps1xml ps2 ps2xml psc1 psc2 psm1 psd1 ' +
     'vb vbs vbe js jse ws wsf wsc wsh hta cpl msc lnk url scf inf reg jar jnlp dll sys ocx drv application gadget appref-ms ' +
     'settingcontent-ms diagcab diagcfg chm hlp ade adp mde mdt bas isp its ins website library-ms search-ms searchconnector-ms ' +
-    'xll wll iso img vhd vhdx ' +
+    'xll wll iso img vhd vhdx msu wsb rdp iqy oqy rqy dqy slk xbap theme themepack deskthemepack ahk ' +
     'app command tool terminal action workflow scpt scptd applescript pkg mpkg dmg inetloc webloc fileloc prefpane kext service ' +
-    'desktop sh bash zsh csh ksh fish run bin out elf appimage deb rpm flatpakref snap py pyc pyo pyw pyz pl rb php'
+    'desktop sh bash zsh csh ksh fish run bin out elf appimage deb rpm flatpak flatpakref flatpakrepo snap py pyc pyo pyw pyz pl rb php'
   ).split(' '),
 );
 
@@ -489,6 +495,9 @@ class MediaDownload extends EventEmitter {
       await fh.close();
       await fsp.rename(this.part, this.target);
       this.state = 'complete';
+      // Die Kennung bleibt gültig (MediaStreams.tokens), die Verbindung zum Handy braucht sie nicht mehr – sonst hielte jedes
+      // geladene Video seine alte Sitzung samt Puffern fest, bis MeshUp beendet wird.
+      this.session = null;
       this.resolveDone(this.target);
     } catch (e) {
       this.finishing = false;

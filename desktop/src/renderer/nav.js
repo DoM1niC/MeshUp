@@ -1,5 +1,5 @@
 'use strict';
-/* global MeshFeed, S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
+/* global MeshFeed, releaseFiles, S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
    startCall, groupCallDialog, groupCallsOff, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList,
    COMM, showCommunities, communitiesSidebar, openCommunityInvites, MeshProxyUi, FEED, showFeed */
@@ -588,23 +588,28 @@ async function pickProfilePhoto() {
 /** Vorschau rund wie später überall; das Handy schneidet es wie in der App quadratisch zu. */
 function profilePhotoDialog(file) {
   const apply = h('button', { class: 'primary' }, t('photo_apply'));
+  const close = () => {
+    overlay.remove();
+    releaseFiles([file]);
+  };
   const overlay = h(
     'div',
-    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    { class: 'overlay', onclick: (e) => e.target === overlay && close() },
     h(
       'div',
       { class: 'dialog photo-dialog', role: 'dialog' },
       h('h3', {}, t('photo_preview_title')),
       h('div', { class: 'photo-preview' }, h('img', { src: file.url, alt: '' })),
       h('p', {}, t('photo_preview_hint')),
-      h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('cancel')), apply),
+      h('div', { class: 'buttons' }, h('button', { onclick: close }, t('cancel')), apply),
     ),
   );
+  overlay.requestClose = close;
   apply.onclick = async () => {
     apply.disabled = true;
     try {
       await api.setProfilePhoto({ token: file.token, bytes: file.bytes, name: file.name });
-      overlay.remove();
+      close();
       toast(t('profile_saved'));
     } catch (e) {
       apply.disabled = false;

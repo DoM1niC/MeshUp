@@ -507,6 +507,36 @@
     return !!bytes && bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
   }
 
+  /** So groß darf ein Lottie-Sticker entpackt sein – üblich sind unter 1 MB (Telegram: höchstens 64 KB gepackt). */
+  const MAX_UNPACKED = 16 * 1024 * 1024;
+
+  /**
+   * Gzip entpacken, höchstens max Bytes: Der Sticker kommt von Fremden, und wenige Kilobyte können sich zu Gigabytes entpacken –
+   * das ließe die Oberfläche abstürzen, sobald der Chat offen ist. Darüber ein Fehler (der Sticker gilt als nicht verfügbar).
+   */
+  async function gunzip(bytes, max = MAX_UNPACKED) {
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+    const parts = [];
+    let size = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > max) {
+        reader.cancel().catch(() => {});
+        throw new Error('Sticker zu groß');
+      }
+      parts.push(value);
+    }
+    const out = new Uint8Array(size);
+    let at = 0;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
+  }
+
   return Object.freeze({
     MODELS,
     AUTO,
@@ -539,5 +569,6 @@
     searchStickers,
     createParams,
     isGzip,
+    gunzip,
   });
 });

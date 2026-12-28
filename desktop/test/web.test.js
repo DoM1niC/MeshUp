@@ -128,3 +128,24 @@ test('Web-Build: alles selbst gehostet, keine Inline-Skripte, Oberfläche in der
   assert.ok(manifest.icons.some((i) => i.purpose === 'maskable'));
   fs.rmSync(out, { recursive: true, force: true });
 });
+
+test('Dateinamen beim Speichern im Browser: keine Zeichen, die die Schreibrichtung umkehren', () => {
+  const { downloadName } = require('../src/web/files');
+  assert.equal(downloadName('Rechnung\u202efdp.exe'), 'Rechnung_fdp.exe');
+  assert.equal(downloadName('Urlaub.jpg'), 'Urlaub.jpg');
+});
+
+test('Dateispeicher im Browser: Gesendetes bzw. Verworfenes wird freigegeben – Datei und blob:-Adresse', (t) => {
+  const { LocalFiles } = require('../src/web/files');
+  const revoked = [];
+  t.mock.method(URL, 'revokeObjectURL', (url) => revoked.push(url));
+  const files = new LocalFiles();
+  const a = files.describe(new File(['a'], 'a.txt', { type: 'text/plain' }));
+  const b = files.describe(new File(['b'], 'b.txt', { type: 'text/plain' }));
+  files.release([a.token, a.token, 'unbekannt', null]);
+  assert.equal(files.file(a.token), null);
+  assert.deepEqual(revoked, [a.url]);
+  assert.equal(files.file(b.token).name, 'b.txt', 'die andere bleibt');
+  files.release(undefined);
+  assert.equal(files.files.size, 1);
+});

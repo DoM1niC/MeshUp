@@ -166,7 +166,12 @@
   /** Abstand, ab dem ein Element als „gleich zu sehen“ gilt: im Fenster bzw. in einer Liste (Verlauf) davor und dahinter. */
   const VIEWPORT_MARGIN = '300px 0px';
   const LIST_MARGIN = '600px 0px';
-  /** Beobachter je Liste (Wurzel) bzw. für das Fenster (null); dazu, was dort noch wartet (für rehome). */
+  /**
+   * Beobachter je Liste (Wurzel) bzw. für das Fenster (null); dazu, was in einer Liste noch wartet (watching, für rehome) – nur
+   * als WeakRef: Der Beobachter des Fensters lebt so lange wie die Oberfläche, und was neu gezeichnet wurde, bevor es je zu
+   * sehen war (Zeilen und Bilder weiter unten in einer Liste), hinge sonst samt seinem DOM-Baum für immer daran. waiting:
+   * Element → {list: [fn], ref}.
+   */
   const observers = new WeakMap();
   let viewport = null;
   const watching = new WeakMap();
@@ -182,17 +187,20 @@
         for (const e of entries) {
           if (!e.isIntersecting) continue;
           io.unobserve(e.target);
-          watching.get(io)?.delete(e.target);
-          const list = waiting.get(e.target);
+          const entry = waiting.get(e.target);
           waiting.delete(e.target);
-          for (const f of list || []) f();
+          watching.get(io)?.delete(entry?.ref);
+          for (const f of entry?.list || []) f();
         }
       },
       { root: root || null, rootMargin: root ? LIST_MARGIN : VIEWPORT_MARGIN },
     );
-    watching.set(io, new Set());
-    if (root) observers.set(root, io);
-    else viewport = io;
+    if (root) {
+      watching.set(io, new Set());
+      observers.set(root, io);
+    } else {
+      viewport = io;
+    }
     return io;
   }
 
@@ -206,14 +214,15 @@
       fn();
       return;
     }
-    const list = waiting.get(el);
-    if (list) {
-      list.push(fn);
+    const known = waiting.get(el);
+    if (known) {
+      known.list.push(fn);
       return;
     }
-    waiting.set(el, [fn]);
+    const ref = new WeakRef(el);
+    waiting.set(el, { list: [fn], ref });
     const io = observerFor(root);
-    watching.get(io).add(el);
+    watching.get(io)?.add(ref);
     io.observe(el);
   }
 
@@ -235,14 +244,15 @@
   function rehome(from, to) {
     const old = from && observers.get(from);
     if (!old || from === to) return;
-    const els = [...watching.get(old)];
+    const refs = [...watching.get(old)];
     old.disconnect();
     observers.delete(from);
     if (!to) return;
     const io = observerFor(to);
-    for (const el of els) {
-      if (!waiting.has(el)) continue;
-      watching.get(io).add(el);
+    for (const ref of refs) {
+      const el = ref.deref();
+      if (!el || !waiting.has(el)) continue;
+      watching.get(io).add(ref);
       io.observe(el);
     }
   }
