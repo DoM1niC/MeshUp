@@ -136,7 +136,13 @@ class SosFlood(
         buckets.remove(peer)
     }
 
+    /** Geräte, für die gerade ein Eimer gemerkt ist. */
+    internal val linkCount: Int
+        @Synchronized get() = buckets.size
+
     private fun takeToken(peer: String, now: Long): Boolean {
+        // Ein wieder voller Eimer ist so gut wie keiner – sonst bliebe je Gerät, das je in der Nähe war, einer liegen.
+        if (buckets.size > MAX_ENTRIES) buckets.values.removeIf { now - it.at !in 0 until LINK_BURST * LINK_REFILL_MS }
         val b = buckets.getOrPut(peer) { Bucket(LINK_BURST.toDouble(), now) }
         b.tokens = minOf(LINK_BURST.toDouble(), b.tokens + (now - b.at).coerceAtLeast(0) / LINK_REFILL_MS.toDouble())
         b.at = now

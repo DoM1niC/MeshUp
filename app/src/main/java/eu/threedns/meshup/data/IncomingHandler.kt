@@ -257,6 +257,9 @@ class IncomingHandler(
         // Verbunden ist ein Gerät; Name, Info und Bilder gehören seinem Konto (D0 = A: derselbe Schlüssel).
         val key = accountOf(device)
         // Fähigkeiten merken, auch wenn es (noch) kein Kontakt ist – übernommen mit seinem ersten Umschlag.
+        // Wer sich mit immer neuen Schlüsseln verbindet, soll die Merkliste nicht füllen: Voll fängt sie neu an (Kontakte haben ihre
+        // Fähigkeiten in der Datenbank, alle anderen nennen sie beim nächsten Verbinden wieder).
+        if (helloFeatures.size >= MAX_HELLO_FEATURES && !helloFeatures.containsKey(key)) helloFeatures.clear()
         helloFeatures.merge(key, hello.features) { a, b -> a or b }
         // Ein Zweitgerät, dessen Liste wir (noch) nicht kennen, nennt sein Konto im Hello: Ist das blockiert, auch abweisen –
         // Listen blockierter Konten nehmen wir nicht an, ein neues Gerät von ihm wäre sonst ein Fremder.
@@ -514,7 +517,8 @@ class IncomingHandler(
         val replaces = s.replaces?.takeIf { it.size == 16 }?.toHex()
         val ack = s.ack?.takeIf { it.size == 32 }
         if (replaces == null || ack == null) return OpenedShared(inner, arrival, null)
-        if (db.tombstones().get(replaces) != null) return null
+        // Nur mit derselben Quittung ist es wirklich dieser Umschlag – eine andere hat jemand zu dessen ID erfunden.
+        if (db.tombstones().get(replaces)?.let { eu.threedns.meshup.mesh.SharedContent.sameEnvelope(it.ackSecret, ack) } == true) return null
         return OpenedShared(inner, arrival.copy(envelopeId = replaces, ack = ack), replaces to ack)
     }
 
@@ -1322,7 +1326,7 @@ class IncomingHandler(
         // Gleiche ID von einem anderen Absender liegt unter eigener ID (siehe onMessage).
         val m = messages.get(c.pollId)?.takeIf { it.senderKey == senderKey } ?: messages.get("${c.pollId}~${senderKey.take(8)}")
         if (m == null) {
-            pollCloses.add(PendingPollCloses.Entry(senderKey, self, c, System.currentTimeMillis()), System.currentTimeMillis())
+            if (!pollCloses.add(PendingPollCloses.Entry(senderKey, self, c, System.currentTimeMillis()), System.currentTimeMillis())) return
             savePollCloses()
             Log.i(TAG, "Endstand der Umfrage ${c.pollId} vor der Umfrage angekommen – gemerkt")
             return
@@ -2174,6 +2178,8 @@ class IncomingHandler(
         val now = System.currentTimeMillis()
         val last = rejectedAt[requester]
         if (last != null && now - last < GroupSync.REJECTION_WINDOW_MS) return
+        // Abgelaufene Absagen gelten nicht mehr (GroupSync.alreadyDecided) – sonst wüchse die Liste mit jedem Abgelehnten.
+        rejectedAt.values.removeIf { now - it >= GroupSync.REJECTION_WINDOW_MS }
         rejectedAt[requester] = now
         val sender = repo.identities.keyPair(conv.selfKey) ?: return
         outbox.announce(outbox.seal(requester, Payload.JoinRejected(conv.id, reason), sender = sender))
@@ -2433,6 +2439,9 @@ class IncomingHandler(
 
         /** Endstand einer Umfrage: höchstens so viele Stimmen (Gruppen haben weniger Mitglieder). */
         private const val MAX_POLL_VOTES = 1024
+
+        /** Gemerkte Fähigkeiten verbundener Konten ([helloFeatures]). */
+        private const val MAX_HELLO_FEATURES = 4096
 
         /** Höchstens so viele Emoji im Stand einer Ankündigung (data.Tallies). */
         private const val MAX_TALLY_EMOJI = 64

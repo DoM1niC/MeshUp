@@ -1430,7 +1430,7 @@ class MeshEngine(
 
         intake.withLock {
             if (envelopes.existingIds(listOf(id)).isNotEmpty()) return
-            val tombstone = tombstones.get(id)
+            val tombstone = tombstoneOf(id, envelope)
             if (tombstone != null) {
                 // Schon zugestellt: Quittung noch einmal schicken, damit die Gegenseite aufräumt
                 // (nicht für Pseudonyme — das verriete, wem sie gehören).
@@ -1508,6 +1508,19 @@ class MeshEngine(
         }
     }
 
+    /**
+     * Grabstein zu [envelope]; null = noch nicht angekommen. Ein Grabstein mit einer Quittung, die nicht zu diesem Umschlag passt,
+     * zählt nicht und fällt weg: Eine Sammel-Ablage nennt den Umschlag, den sie ersetzt, nur ([Payload.Shared.replaces]) – sonst
+     * könnte ein Kontakt mit einer fremden Umschlag-ID die Nachricht eines anderen verschwinden lassen.
+     */
+    private suspend fun tombstoneOf(id: String, envelope: Envelope): TombstoneEntity? {
+        val tombstone = tombstones.get(id) ?: return null
+        if (tombstone.ackSecret == null || EnvelopeCrypto.verifyAck(envelope.ackHash, tombstone.ackSecret)) return tombstone
+        Log.w(TAG, "Grabstein zu $id passt nicht zum Umschlag – verworfen")
+        tombstones.delete(id)
+        return null
+    }
+
     /** Quittungen von [s] – oder ohne Verbindung ([s] = null, aus einer Zustellweg-Meldung, siehe [confirmAcks]). */
     private suspend fun handleDone(s: Session?, body: ByteArray) {
         val entries = unpackDone(body)
@@ -1562,7 +1575,7 @@ class MeshEngine(
         if (!EnvelopeCrypto.hasValidId(envelope)) return MailboxIntake.INVALID
         val owner = ownTags[envelope.tag.toHex()] ?: return MailboxIntake.INVALID
         intake.withLock {
-            if (tombstones.get(id) != null || envelopes.existingIds(listOf(id)).isNotEmpty()) return MailboxIntake.KNOWN
+            if (tombstoneOf(id, envelope) != null || envelopes.existingIds(listOf(id)).isNotEmpty()) return MailboxIntake.KNOWN
             val opened = runCatching { EnvelopeCrypto.open(owner, envelope) }.getOrElse {
                 Log.d(TAG, "Umschlag $id aus dem Postfach ließ sich nicht öffnen: ${it.message}")
                 return MailboxIntake.INVALID

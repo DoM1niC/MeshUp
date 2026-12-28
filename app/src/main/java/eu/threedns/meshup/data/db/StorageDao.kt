@@ -218,6 +218,13 @@ internal const val STILL_REFERENCED = """
     UNION SELECT linkImagePath FROM feed_posts WHERE linkImagePath IN (:paths)
 """
 
+/** Welche Dateien noch an einer Nachricht, einem Status oder (als Video bzw. GIF) an einem Beitrag im Feed hängen. */
+internal const val FILES_STILL_USED = """
+    SELECT fileId FROM messages WHERE fileId IN (:fileIds)
+    UNION SELECT fileId FROM stories WHERE fileId IN (:fileIds)
+    UNION SELECT fileId FROM feed_posts WHERE fileId IN (:fileIds)
+"""
+
 private const val FEED_HAS_MEDIA =
     "(p.mediaPath IS NOT NULL OR p.linkImagePath IS NOT NULL OR p.moreMedia IS NOT NULL OR p.fileId IS NOT NULL OR p.photoFiles IS NOT NULL)"
 

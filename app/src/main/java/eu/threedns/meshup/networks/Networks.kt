@@ -1259,7 +1259,7 @@ class Networks(
         }
         if (!repo.applyMediaEdit(m, plan.kind, mediaPath, plan.width, plan.height, plan.durationMs, fileId, plan.gif)) {
             if (mediaPath != m.mediaPath) media.delete(mediaPath)
-            fileId?.let { transfers().delete(it) }
+            fileId?.let { transfers().deleteUnreferenced(listOf(it)) }
             return false
         }
         Log.d(TAG, "Netz: neues Medium für ${m.id.take(10)} (${offer?.let { "Angebot ${it.size} Byte" } ?: "Foto"}${if (e.hideEdited) ", nachgereicht" else ""})")

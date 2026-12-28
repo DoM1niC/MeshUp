@@ -1,5 +1,6 @@
 package eu.threedns.meshup.data
 
+import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.mesh.protocol.Payload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,5 +80,28 @@ class PendingChangesTest {
         assertEquals("", PendingChanges().encode())
         assertEquals(0, PendingChanges.decode("{kaputt", now).size)
         assertEquals(0, PendingChanges.decode(p.encode(), now + 15 * day).size)
+    }
+
+    @Test
+    fun `Text wartender Bearbeitungen ist je Absender und zusammen begrenzt`() {
+        val p = PendingChanges(maxChars = 250, maxCharsPerSender = 100)
+        p.addEdit("ben", edit("b1", "x".repeat(60)), now)
+        for (i in 1..3) p.addEdit("anna", edit("a$i", "x".repeat(40)), now + i)
+        assertNull("Annas älteste fällt heraus", p.takeEdit("a1", "anna", now + 10))
+        assertEquals(40, p.takeEdit("a2", "anna", now + 10)?.text?.length)
+        assertEquals("Ben bleibt", 60, p.takeEdit("b1", "ben", now + 10)?.text?.length)
+        // Zusammen: die ältesten zuerst, gleich von wem.
+        for (i in 1..4) p.addEdit("person-$i", edit("m", "x".repeat(80)), now + 20 + i)
+        assertNull(p.takeEdit("m", "person-1", now + 30))
+        assertEquals(80, p.takeEdit("m", "person-4", now + 30)?.text?.length)
+    }
+
+    @Test
+    fun `von den Erwähnungen einer Bearbeitung zählt nur, was zum Text passt`() {
+        val p = PendingChanges()
+        val junk = List(5_000) { Mention("z".repeat(200), 50_000 + it, 5) }
+        p.addEdit("anna", Payload.Edit("m1", "@Ben kommt", now, listOf(Mention("ben", 0, 4)) + junk), now)
+        assertTrue("Datei bleibt klein", p.encode().length < 1_000)
+        assertEquals(listOf(Mention("ben", 0, 4)), p.takeEdit("m1", "anna", now)?.mentions)
     }
 }

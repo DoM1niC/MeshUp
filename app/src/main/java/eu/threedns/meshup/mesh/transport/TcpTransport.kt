@@ -21,7 +21,10 @@ import eu.threedns.meshup.mesh.Transport
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.TransportState
 import eu.threedns.meshup.mesh.link.DuplexStream
+import eu.threedns.meshup.net.NetProxy
+import eu.threedns.meshup.net.ProxyConfig
 import eu.threedns.meshup.util.UiText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,6 +50,7 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 
 class SocketStream(private val socket: Socket) : DuplexStream {
@@ -135,13 +139,23 @@ class TcpTransport(
                 _state.value = TransportState.Unavailable(UiText.of(R.string.mesh_tcp_port_unavailable))
                 return@launch
             }
-            server = ss
+            // Unter derselben Sperre wie [stop]: Kam es während des Öffnens, räumte es nichts mehr weg – Port, Gerätesuche und
+            // Netzwerk-Callback blieben sonst offen.
+            val current = synchronized(this@TcpTransport) {
+                if (scope !== sc) return@synchronized false
+                server = ss
+                // Ohne Berechtigung (Android 17+) keine Gerätesuche im WLAN; feste Adressen,
+                // etwa über ein VPN, funktionieren trotzdem.
+                if (hasPermission(context)) startNsd(ss.localPort)
+                registerNetworkCallback()
+                updateState()
+                true
+            }
+            if (!current) {
+                runCatching { ss.close() }
+                return@launch
+            }
             launch { acceptLoop(ss) }
-            // Ohne Berechtigung (Android 17+) keine Gerätesuche im WLAN; feste Adressen,
-            // etwa über ein VPN, funktionieren trotzdem.
-            if (hasPermission(context)) startNsd(ss.localPort)
-            registerNetworkCallback()
-            updateState()
             // Abgerissene Verbindung bzw. ein Anruf beginnt (dann öfter versuchen): gleich neu rechnen.
             launch { host.linkLost.collect { wakeup.poke() } }
             launch { host.callPeers.collect { wakeup.poke() } }
@@ -259,8 +273,9 @@ class TcpTransport(
     }
 
     private suspend fun connectEndpoint(ep: Endpoint): Boolean {
-        val address = ep.address ?: resolve(ep.service)?.also { ep.address = it } ?: return false
-        val key = openAndConnect(address, TransportKind.LAN)
+        // Gemerkt vor dem Einschalten des Proxys: neu auswählen.
+        val address = ep.address?.takeIf { lanAddress(listOf(it.address)) != null } ?: resolve(ep.service)?.also { ep.address = it } ?: return false
+        val key = openAndConnect(TransportKind.LAN) { openDirect(address) }
         if (key == null) ep.address = null // beim nächsten Mal neu auflösen
         return key != null
     }
@@ -268,25 +283,25 @@ class TcpTransport(
     /** Verbindet zu "host:port" (Port optional). Liefert den Schlüssel der Gegenseite. */
     suspend fun connectTo(address: String): String? {
         val (hostPart, portPart) = parseAddress(address) ?: return null
-        val resolved = withContext(Dispatchers.IO) {
-            runCatching { InetSocketAddress(InetAddress.getByName(hostPart), portPart) }.getOrNull()
-        } ?: return null
-        return openAndConnect(resolved, TransportKind.DIRECT)
+        return openAndConnect(TransportKind.DIRECT) { openFixed(hostPart, portPart) }
     }
 
-    private suspend fun openAndConnect(address: InetSocketAddress, kind: TransportKind): String? {
-        val socket = withContext(Dispatchers.IO) {
-            val s = Socket()
-            try {
-                s.connect(address, CONNECT_TIMEOUT_MS)
-                configure(s)
-                s
-            } catch (e: Exception) {
-                Log.d(TAG, "Verbindung zu $address fehlgeschlagen: ${e.message}")
-                runCatching { s.close() }
-                null
-            }
-        } ?: return null
+    private suspend fun openAndConnect(kind: TransportKind, open: () -> Socket): String? {
+        val opened = AtomicReference<Socket?>(null)
+        val socket = try {
+            withContext(Dispatchers.IO) {
+                try {
+                    open().also(opened::set).also(::configure)
+                } catch (e: Exception) {
+                    Log.d(TAG, "Verbindung fehlgeschlagen: ${e.message}")
+                    runCatching { opened.get()?.close() }
+                    null
+                }
+            } ?: return null
+        } catch (e: CancellationException) {
+            runCatching { opened.get()?.close() }
+            throw e
+        }
         return host.connectStream(SocketStream(socket), kind)
     }
 
@@ -390,7 +405,7 @@ class TcpTransport(
     @Suppress("DEPRECATION")
     private fun pickAddress(info: NsdServiceInfo): InetAddress? {
         val all = if (Build.VERSION.SDK_INT >= 34) info.hostAddresses else listOfNotNull(info.host)
-        return all.firstOrNull { it is Inet4Address } ?: all.firstOrNull()
+        return lanAddress(all)
     }
 
     private fun shortIdFromName(name: String): String? {
@@ -425,10 +440,13 @@ class TcpTransport(
         refreshJob?.cancel()
         refreshJob = sc.launch {
             delay(2000)
-            stopNsd()
-            endpoints.clear()
-            server?.localPort?.let { if (hasPermission(context)) startNsd(it) }
-            updateState()
+            synchronized(this@TcpTransport) {
+                if (scope !== sc) return@launch
+                stopNsd()
+                endpoints.clear()
+                server?.localPort?.let { if (hasPermission(context)) startNsd(it) }
+                updateState()
+            }
         }
     }
 
@@ -455,6 +473,34 @@ class TcpTransport(
     companion object {
         private const val TAG = "TcpTransport"
         const val DEFAULT_PORT = 47474
+
+        private fun openDirect(address: InetSocketAddress): Socket {
+            val s = Socket()
+            try {
+                s.connect(address, CONNECT_TIMEOUT_MS)
+                return s
+            } catch (e: Exception) {
+                runCatching { s.close() }
+                throw e
+            }
+        }
+
+        /**
+         * Adresse eines per mDNS gefundenen Geräts, IPv4 zuerst. Mit Proxy ([proxied]) nur lokale: Die Antwort gibt irgendwer im
+         * WLAN – mit einer öffentlichen Adresse darin ginge die Verbindung sonst am Proxy vorbei ins Internet.
+         */
+        internal fun lanAddress(all: List<InetAddress>, proxied: Boolean = NetProxy.current != null): InetAddress? {
+            val usable = if (proxied) all.filter { NetProxy.isLocalLiteral(it.hostAddress.orEmpty().substringBefore('%')) } else all
+            return usable.firstOrNull { it is Inet4Address } ?: usable.firstOrNull()
+        }
+
+        /**
+         * Feste Adresse anwählen. Ist ein Proxy eingestellt, geht alles außer lokalen IP-Adressen (WLAN, VPN) über ihn – auch die
+         * Namensauflösung; scheitert er, scheitert die Verbindung (net.NetProxy).
+         */
+        internal fun openFixed(host: String, port: Int, proxy: ProxyConfig? = NetProxy.forHost(host)): Socket =
+            if (proxy != null) NetProxy.connect(proxy, host, port, CONNECT_TIMEOUT_MS) else openDirect(InetSocketAddress(InetAddress.getByName(host), port))
+
         private const val SERVICE_TYPE = "_meshup._tcp"
         private const val SERVICE_PREFIX = "MeshUp-"
         private const val CONNECT_TIMEOUT_MS = 6000

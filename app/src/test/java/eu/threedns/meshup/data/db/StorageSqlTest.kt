@@ -152,6 +152,20 @@ class StorageSqlTest {
         assertEquals(listOf(0, 0, 0, 0, 0), state)
     }
 
+    @Test
+    fun aFileStaysAsLongAsAnyMessageStoryOrPostUsesIt() {
+        for (i in 1..4) file("f$i", complete = true, own = true)
+        message("a", timestamp = 1, kind = MessageKind.FILE, fileId = "f1")
+        exec(
+            "INSERT INTO stories (id, authorKey, kind, background, font, fileId, width, height, durationMs, createdAt, sentAt, expiresAt, viewed) " +
+                "VALUES ('s1', 'anna', 2, 0, 0, 'f2', 0, 0, 0, 0, 0, 0, 0)",
+        )
+        feedPost("anna", "video", fileId = "f3")
+        // Etwa: Anna schickt das Video aus dem Chat (f1) als Status und löscht ihn – im Chat bleibt es.
+        val still = query(FILES_STILL_USED.replace(":fileIds", "'f1', 'f2', 'f3', 'f4'"), emptyMap()) { it.getString(1) }.toSet()
+        assertEquals(setOf("f1", "f2", "f3"), still)
+    }
+
     private fun feedPost(
         author: String,
         id: String,

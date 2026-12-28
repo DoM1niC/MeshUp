@@ -34,6 +34,7 @@ import eu.threedns.meshup.mesh.protocol.FeedRef
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.util.Mentions
+import eu.threedns.meshup.util.RateLimit
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.net.LinkPreviewFetcher
 import eu.threedns.meshup.notifications.Notifier
@@ -103,6 +104,10 @@ class FeedRepository(
 
     /** Ausstehende Stände eigener Beiträge an die Follower (gebündelt, [STATS_DELAY_MS]). */
     private val pendingStats = ConcurrentHashMap<String, Job>()
+
+    /** Nachliefern und Hinweise beim Folgen bzw. weitergereichte Kommentare je Konto. */
+    private val welcomes = RateLimit(Feeds.WELCOMES_PER_HOUR, 3600_000L)
+    private val relays = RateLimit(Feeds.RELAYS_PER_HOUR, 3600_000L)
 
     private val seenFile = media.stateFile("feed-seen")
 
@@ -807,7 +812,7 @@ class FeedRepository(
         for (offer in offers) {
             val id = transfers().registerIncoming(offer.copy(thumbnail = null), Feeds.envelopeTag(postId), autoDownload = true)
             if (id == null) {
-                releasePhotos(ids)
+                releaseFiles(ids)
                 return null
             }
             ids += id
@@ -815,10 +820,8 @@ class FeedRepository(
         return Feeds.encodeFiles(ids)
     }
 
-    /** Foto-Dateien freigeben, die kein Beitrag (auch kein geteiltes Abbild) mehr zeigt. */
-    private suspend fun releasePhotos(ids: List<String>) {
-        ids.forEach { id -> if (feed.countByPhoto("%$id%") == 0 && feed.countByFile(id) == 0) transfers().delete(id) }
-    }
+    /** Dateien freigeben, die kein Beitrag (auch kein geteiltes Abbild), keine Nachricht und kein Status mehr zeigt. */
+    private suspend fun releaseFiles(ids: List<String>) = transfers().deleteUnreferenced(ids)
 
     /** Weitere Fotos eines Beitrags ablegen (FeedPostEntity.moreMedia). */
     private fun saveMore(author: String, id: String, images: List<FeedImage>): String? = Feeds.encodeMedia(
@@ -1264,7 +1267,7 @@ class FeedRepository(
                 feed.upsertPerson(old.copy(requestAt = p.at))
                 true
             }
-            if (asked) notice(Notifier.FEED_REQUEST, sender, null, null, null, null)
+            if (asked && welcomes.allow(sender, System.currentTimeMillis())) notice(Notifier.FEED_REQUEST, sender, null, null, null, null)
             return
         }
         val changed = lock.withLock {
@@ -1274,17 +1277,20 @@ class FeedRepository(
             true
         }
         if (!changed || !p.follow) return
+        // Wer in kurzer Folge immer wieder folgt, bekommt nur noch die Bestätigung: Jedes Folgen löste sonst einen Hinweis und
+        // bis zu [Feeds.CATCH_UP] große Umschläge an ihn aus.
+        val fresh = welcomes.allow(sender, System.currentTimeMillis())
         // Kontakte folgen einander von selbst – das ist keine Neuigkeit. Bescheid gibt es nur, wenn ein Fremder folgt.
-        if (contact?.saved != true) notice(Notifier.FEED_FOLLOW, sender, null, null, null, null)
-        if (identities.local.isPrimary) welcome(sender, p.at)
+        if (fresh && contact?.saved != true) notice(Notifier.FEED_FOLLOW, sender, null, null, null, null)
+        if (identities.local.isPrimary) welcome(sender, p.at, posts = fresh)
     }
 
-    /** Neuem Follower bestätigen und die letzten eigenen Beiträge nachliefern. */
-    private suspend fun welcome(key: String, at: Long, approved: Boolean = false) {
+    /** Neuem Follower bestätigen und (mit [posts]) die letzten eigenen Beiträge nachliefern. */
+    private suspend fun welcome(key: String, at: Long, approved: Boolean = false, posts: Boolean = true) {
         // Von Hand bestätigt: Der Anfragende bekommt einen Hinweis – das weckt ihn. Kontakte bekommen keinen, sie weckt es nicht.
         val loud = approved && contacts.get(key)?.saved != true
         val ids = ArrayList(outbox.seal(key, Payload.FeedFollowed(at, approved), messageId = if (loud) FOLLOW_NOTICE_TAG else FOLLOW_TAG))
-        feed.latestByAuthor(myKey, Feeds.CATCH_UP).sortedBy { it.at }.forEach { post ->
+        if (posts) feed.latestByAuthor(myKey, Feeds.CATCH_UP).sortedBy { it.at }.forEach { post ->
             ids += outbox.seal(key, payloadOf(post), messageId = Feeds.envelopeTag(post.id))
         }
         Log.i(TAG, "${key.take(8)} folgt jetzt; ${ids.size - 1} Beiträge nachgeliefert")
@@ -1371,6 +1377,10 @@ class FeedRepository(
 
     /** Kommentar von [sender] unter einem meiner Beiträge an meine Follower weiterreichen. */
     private suspend fun relay(sender: String, p: Payload.FeedPost) {
+        if (!relays.allow(sender, System.currentTimeMillis())) {
+            Log.w(TAG, "Kommentar von ${sender.take(8)} nicht weitergereicht – zu viele in kurzer Zeit")
+            return
+        }
         val targets = followers().filter { it != sender && !identities.isMine(it) }
         if (targets.isEmpty()) return
         val relayed = p.copy(author = FeedAuthor(sender, nameOf(sender, null), thumbOf(sender)))
@@ -1468,7 +1478,7 @@ class FeedRepository(
             media.delete(mediaPath)
             media.delete(linkImagePath)
             Feeds.decodeMedia(moreMedia).forEach { media.delete(it.path) }
-            releasePhotos(Feeds.decodeFiles(photoFiles))
+            releaseFiles(Feeds.decodeFiles(photoFiles) + listOfNotNull(fileId))
             return null
         }
         // Verfasser, der hier kein Kontakt ist: Name und kleines Profilbild vom Teilenden bzw. Weiterreichenden merken.
@@ -1692,10 +1702,9 @@ class FeedRepository(
                     feed.clearShared(url)
                 }.onFailure { Log.w(TAG, "Karten im Chat nicht geleert", it) }
             }
-            // Das Video geht erst mit dem letzten Beitrag, der es zeigt (geteilte Abbilder nutzen dieselbe Datei).
-            p.fileId?.let { if (feed.countByFile(it) == 0) transfers().delete(it) }
-            // Ebenso die Fotos in hoher Qualität.
-            releasePhotos(Feeds.decodeFiles(p.photoFiles))
+            // Video und Fotos in hoher Qualität gehen erst mit dem letzten Beitrag, der sie zeigt (geteilte Abbilder nutzen
+            // dieselbe Datei).
+            releaseFiles(listOfNotNull(p.fileId) + Feeds.decodeFiles(p.photoFiles))
             if (p.authorKey == myKey) {
                 feed.deleteLikes(p.id)
                 feed.deleteVotes(p.id)

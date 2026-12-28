@@ -7,9 +7,13 @@ import android.security.NetworkSecurityPolicy
 import android.util.Log
 import eu.threedns.meshup.files.OrientedImages
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -20,10 +24,12 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.IDN
+import java.net.InetAddress
 import java.net.URI
 import java.net.URISyntaxException
 import java.net.URLEncoder
 import java.nio.charset.Charset
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.GZIPInputStream
 
 /** Host einer absoluten URL: klein geschrieben, ohne Benutzer, Port und Punkt am Ende. */
@@ -442,12 +448,17 @@ object LinkPreviewParser {
  * Signal macht es ebenso. Sperrt eine Seite trotzdem (401/403/429/503 oder eine Prüfseite), folgt ein zweiter Versuch
  * mit [fallbackUserAgent] (Browser-Kennung, ebenfalls mit MeshUp darin). YouTube-Videos kommen über deren oEmbed
  * ([oEmbedUrl]: Titel, Kanal, Vorschaubild), sonst wie jede Seite.
+ *
+ * Ins eigene Netz geht es nur, wenn schon der eingegebene Link dorthin zeigt: Eine fremde Seite darf den Abruf weder per
+ * Weiterleitung noch über ihr Vorschaubild auf Geräte im WLAN oder auf das Handy selbst lenken ([isLocalTarget]).
  */
 class LinkPreviewFetcher(
     private val userAgent: String = USER_AGENT,
     private val fallbackUserAgent: String? = FALLBACK_USER_AGENT,
     /** oEmbed-Abfrage für eine Seite (nur wenige große Dienste, beim Dienst selbst) oder null. */
     private val oEmbedUrl: (pageUrl: String) -> String? = ::youTubeOEmbedUrl,
+    /** Zeigt der Rechnername ins eigene Netz oder auf dieses Gerät? */
+    private val localTarget: (host: String) -> Boolean = ::isLocalTarget,
 ) {
 
     /**
@@ -458,7 +469,7 @@ class LinkPreviewFetcher(
     suspend fun fetch(url: String): LinkPreview? = withContext(Dispatchers.IO) {
         try {
             val parsed = withTimeoutOrNull(PAGE_TIMEOUT_MS) { loadParsed(url) } ?: throw IOException("Zeitlimit überschritten")
-            val image = parsed.imageUrl?.let { loadImage(it) }
+            val image = parsed.imageUrl?.let { loadImage(it, origin = url) }
             Log.d(TAG, "Vorschau für ${hostOf(url)}: Titel ${yesNo(parsed.title)}, Beschreibung ${yesNo(parsed.description)}, Bild ${image?.let { "${it.size} Bytes" } ?: "nein"}")
             LinkPreview(url, parsed.title, parsed.description, parsed.siteName, image)
         } catch (e: CancellationException) {
@@ -480,7 +491,7 @@ class LinkPreviewFetcher(
     private suspend fun loadParsed(url: String): ParsedPage {
         oEmbedUrl(url)?.let { endpoint ->
             try {
-                LinkPreviewParser.parseOEmbed(loadText(endpoint, userAgent, ACCEPT_JSON, MAX_OEMBED_BYTES).html, url)?.let { return it }
+                LinkPreviewParser.parseOEmbed(loadText(endpoint, url, userAgent, ACCEPT_JSON, MAX_OEMBED_BYTES).html, url)?.let { return it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -515,11 +526,11 @@ class LinkPreviewFetcher(
 
     private fun parsePage(page: Page): ParsedPage = LinkPreviewParser.parse(page.html, page.url)
 
-    private suspend fun loadPage(url: String, agent: String): Page = loadText(url, agent, ACCEPT_HTML, MAX_HTML_BYTES, html = true)
+    private suspend fun loadPage(url: String, agent: String): Page = loadText(url, url, agent, ACCEPT_HTML, MAX_HTML_BYTES, html = true)
 
     /** Text einer Antwort (gzip entpackt, Zeichensatz aus Header bzw. Seite); [html]: nur HTML, nur bis `</head>`. */
-    private suspend fun loadText(url: String, agent: String, accept: String, limit: Int, html: Boolean = false): Page {
-        val (connection, finalUrl) = open(url, accept, agent)
+    private suspend fun loadText(url: String, origin: String, agent: String, accept: String, limit: Int, html: Boolean = false): Page {
+        val (connection, finalUrl) = open(url, origin, accept, agent)
         try {
             val contentType = connection.contentType.orEmpty()
             val mime = contentType.substringBefore(';').trim().lowercase()
@@ -534,8 +545,8 @@ class LinkPreviewFetcher(
     }
 
     /** Vorschaubild als kleines JPEG; jeder Fehler kostet nur das Bild. */
-    private suspend fun loadImage(url: String): ByteArray? = try {
-        withTimeoutOrNull(IMAGE_TIMEOUT_MS) { LinkPreviewImages.fit(download(url)) } ?: throw IOException("Zeitlimit überschritten")
+    private suspend fun loadImage(url: String, origin: String): ByteArray? = try {
+        withTimeoutOrNull(IMAGE_TIMEOUT_MS) { LinkPreviewImages.fit(download(url, origin)) } ?: throw IOException("Zeitlimit überschritten")
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -546,8 +557,8 @@ class LinkPreviewFetcher(
         null
     }
 
-    private suspend fun download(url: String): ByteArray {
-        val (connection, _) = open(url, ACCEPT_IMAGE, userAgent)
+    private suspend fun download(url: String, origin: String): ByteArray {
+        val (connection, _) = open(url, origin, ACCEPT_IMAGE, userAgent)
         try {
             val type = connection.contentType.orEmpty().lowercase()
             if (type.startsWith("text/") || "svg" in type) throw IOException("kein Rasterbild: $type")
@@ -564,13 +575,15 @@ class LinkPreviewFetcher(
     /**
      * Öffnet [url] bis zu einer Antwort 2xx und liefert Verbindung und endgültige
      * URL; der Aufrufer schließt die Verbindung. Weiterleitungen folgt es selbst:
-     * höchstens fünf, auch zwischen http und https, relative Ziele aufgelöst.
+     * höchstens fünf, auch zwischen http und https, relative Ziele aufgelöst. [origin]
+     * = der eingegebene Link: Nur wenn er selbst lokal ist, darf es ins eigene Netz gehen.
      */
-    private suspend fun open(url: String, accept: String, agent: String): Pair<HttpURLConnection, String> {
+    private suspend fun open(url: String, origin: String, accept: String, agent: String): Pair<HttpURLConnection, String> {
         var target = LinkPreviewParser.httpUrl(url) ?: throw IOException("keine http(s)-URL")
         repeat(MAX_REDIRECTS + 1) {
             currentCoroutineContext().ensureActive()
             target = withoutBlockedCleartext(target)
+            if (isLocal(target) && !isLocal(origin)) throw IOException("Ziel im eigenen Netz")
             val connection = NetProxy.open(URI(target).toURL()) as HttpURLConnection
             connection.connectTimeout = CONNECT_TIMEOUT_MS
             connection.readTimeout = READ_TIMEOUT_MS
@@ -582,7 +595,7 @@ class LinkPreviewFetcher(
             // Selbst gesetzt (und selbst entpackt), damit es auf Android und in JVM-Tests gleich läuft.
             if (accept != ACCEPT_IMAGE) connection.setRequestProperty("Accept-Encoding", "gzip")
             val status = try {
-                connection.responseCode
+                connection.untilCancelled { responseCode }
             } catch (e: Exception) {
                 connection.disconnect()
                 throw e
@@ -594,6 +607,29 @@ class LinkPreviewFetcher(
             target = location?.let { LinkPreviewParser.httpUrl(it, base = target) } ?: throw IOException("Weiterleitung ohne http(s)-Ziel")
         }
         throw IOException("mehr als $MAX_REDIRECTS Weiterleitungen")
+    }
+
+    private fun isLocal(url: String): Boolean = hostOf(url)?.let { localTarget(it.removeSurrounding("[", "]")) } ?: false
+
+    /**
+     * Blockierender Aufruf an der Verbindung; läuft das Zeitlimit ab, wird sie geschlossen und er kommt frei – ein Server, der
+     * seine Kopfzeilen Byte für Byte schickt, hielte den Thread sonst trotz [READ_TIMEOUT_MS] fest.
+     */
+    private suspend fun <T> HttpURLConnection.untilCancelled(block: HttpURLConnection.() -> T): T = coroutineScope {
+        val done = AtomicBoolean(false)
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (!done.get()) runCatching { disconnect() }
+            }
+        }
+        try {
+            block()
+        } finally {
+            done.set(true)
+            watcher.cancel()
+        }
     }
 
     /** Android sperrt Klartext-HTTP standardmäßig — dann gleich per https anfragen. */
@@ -668,6 +704,17 @@ class LinkPreviewFetcher(
         private const val ACCEPT_IMAGE = "image/webp,image/jpeg,image/png,image/*;q=0.8"
         private const val ACCEPT_LANGUAGE = "de-DE,de;q=0.9,en;q=0.8"
         private val REDIRECT_STATUS = setOf(301, 302, 303, 307, 308)
+
+        /**
+         * Zeigt [host] ins eigene Netz oder auf dieses Gerät? Ohne Proxy zählt, wohin der Name auflöst (den Namen fragt die
+         * Verbindung gleich danach ohnehin ab); mit Proxy nur die Adresse selbst – aufgelöst wird dann allein dort.
+         */
+        internal fun isLocalTarget(host: String): Boolean {
+            if (NetProxy.isLocalLiteral(host)) return true
+            if (NetProxy.current != null) return false
+            val addresses = runCatching { InetAddress.getAllByName(host) }.getOrNull() ?: return false
+            return addresses.any { it.isAnyLocalAddress || it.isMulticastAddress || NetProxy.isLocalLiteral(it.hostAddress.orEmpty().substringBefore('%')) }
+        }
 
         /** Antworten, nach denen sich ein zweiter Versuch mit anderer Kennung lohnt. */
         private val RETRY_STATUS = setOf(401, 403, 405, 406, 429, 503)

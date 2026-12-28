@@ -698,6 +698,10 @@ class DesktopBridge(
         }
         try {
             withContext(Dispatchers.IO) { block() }
+        } catch (e: CancellationException) {
+            // Kam der Abbruch genau, als [block] fertig war, sähe der Wächter schon „fertig“ – und niemand nähme den Socket.
+            runCatching { socket.close() }
+            throw e
         } finally {
             finished.set(true)
             watcher.cancel()

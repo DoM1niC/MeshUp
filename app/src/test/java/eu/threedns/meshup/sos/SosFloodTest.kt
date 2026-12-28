@@ -263,6 +263,20 @@ class SosFloodTest {
         assertTrue(mesh.shown.values.all { it == 2 })
     }
 
+    @Test
+    fun forgetsDevicesThatPassedByLongAgo() {
+        val flood = flood()
+        repeat(2_000) {
+            flood.receive("peer$it", ByteArray(0))
+            now += SosFlood.LINK_REFILL_MS
+        }
+        assertTrue("gemerkt: ${flood.linkCount}", flood.linkCount <= SosFlood.MAX_ENTRIES + 1)
+        // Wer gerade drosselt, bleibt gedrosselt – das Aufräumen schenkt niemandem einen vollen Eimer.
+        repeat(SosFlood.LINK_BURST) { flood.receive("laut", ByteArray(0)) }
+        repeat(SosFlood.MAX_ENTRIES + 10) { flood.receive("neu$it", ByteArray(0)) }
+        assertEquals(Reason.RATE_LINK, dropped(flood.receive("laut", beacon().encode())))
+    }
+
     private fun assertNotNullBytes(b: ByteArray?): ByteArray {
         assertNotNull(b)
         return b!!

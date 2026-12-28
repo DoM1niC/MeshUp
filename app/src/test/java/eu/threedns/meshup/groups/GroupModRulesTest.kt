@@ -155,6 +155,17 @@ class GroupModRulesTest {
         assertNull(GroupModRules.problem(ok, known.copy(members = known.members - lea.hex)))
     }
 
+    /** Ein Moderator darf mit riesigen Listen nicht minutenlang rechnen lassen (jeder Anonyme gegen jeden Neuen). */
+    @Test(timeout = 20_000)
+    fun hugeListsAreRejectedBeforeComparingThem() {
+        val many = List(12_000) { i -> ByteArray(32) { b -> (i shr (8 * (b % 4))).toByte() } }
+        val m = Payload.GroupModeration(
+            groupId, base = now, version = now + 5, add = many.map { GroupMember(it, "x") }, anonymous = many.reversed(), by = mara.key, sig = ByteArray(64),
+        )
+        assertEquals("zu viele Änderungen", GroupModRules.problem(m, known))
+        assertEquals("zu viele Änderungen", GroupModRules.problem(m.copy(add = many.take(1).map { GroupMember(it, "x") }), known))
+    }
+
     @Test
     fun newMembersApplyTheBaseStatePlusTheAction() {
         val base = Payload.GroupUpdate(

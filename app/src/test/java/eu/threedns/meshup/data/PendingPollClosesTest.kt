@@ -4,6 +4,7 @@ import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.mesh.protocol.PollVoteInfo
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -88,5 +89,33 @@ class PendingPollClosesTest {
         assertEquals(0, PendingPollCloses.decode(null, now).size)
         assertEquals(0, PendingPollCloses.decode("", now).size)
         assertEquals(0, PendingPollCloses.decode("{kaputt", now).size)
+    }
+
+    @Test
+    fun `einer allein verdrängt die anderen nicht`() {
+        val p = PendingPollCloses(maxEntries = 10, maxPerSender = 3)
+        p.add(entry("poll-ben", sender = "ben"), now)
+        for (i in 1..20) p.add(entry("poll-$i", at = now + i), now + i)
+        assertEquals(4, p.size)
+        assertEquals("poll-ben", p.take("poll-ben", "ben", now + 30)?.close?.pollId)
+        assertNull(p.take("poll-17", "anna", now + 30))
+        assertEquals("poll-18", p.take("poll-18", "anna", now + 30)?.close?.pollId)
+    }
+
+    @Test
+    fun `gemerkt werden nur brauchbare Stimmen und zusammen nicht beliebig viele`() {
+        fun votes(n: Int) = List(n) { i -> PollVoteInfo(ByteArray(32) { i.toByte() }, listOf(0), now) }
+        val p = PendingPollCloses(maxVotes = 25)
+        val junk = listOf(PollVoteInfo(ByteArray(100_000), listOf(0), now), PollVoteInfo(ByteArray(32), List(50_000) { it }, now))
+        p.add(PendingPollCloses.Entry("anna", "ich", close("poll-1", votes = votes(2) + junk), now), now)
+        assertTrue("Datei bleibt klein", p.encode().length < 2_000)
+        assertEquals(2, p.take("poll-1", "anna", now)?.close?.votes?.size)
+
+        for (i in 1..4) p.add(PendingPollCloses.Entry("person-$i", "ich", close("poll", votes = votes(10)), now), now)
+        assertEquals(2, p.size)
+        assertNull(p.take("poll", "person-1", now))
+        assertEquals(10, p.take("poll", "person-4", now)?.close?.votes?.size)
+        assertFalse("Gruppen-ID viel zu lang", p.add(PendingPollCloses.Entry("anna", "ich", close("poll-2", group = "g".repeat(10_000)), now), now))
+        assertNull(p.take("poll-2", "anna", now))
     }
 }

@@ -106,11 +106,12 @@ object GroupModRules {
     /** Was an [m] gegenüber [known] nicht erlaubt ist; null = alles erlaubt. */
     fun problem(m: Payload.GroupModeration, known: Known): String? {
         val keys = m.remove + m.unban + m.ban.map { it.key } + m.add.map { it.key }
+        // Zuerst die Menge: Alles Weitere vergleicht die Listen miteinander.
+        if (keys.size > MAX_CHANGES || m.anonymous.size > MAX_CHANGES) return "zu viele Änderungen"
         if (m.anonymous.any { it.size != GroupStateCodec.KEY_SIZE }) return "Schlüssellänge"
         // Anonym nur, wer aufgenommen wird.
         if (m.anonymous.map { it.toHex() }.any { k -> m.add.none { it.key.toHex() == k } }) return "anonym ohne Aufnahme"
         if (keys.isEmpty()) return "leer"
-        if (keys.size > MAX_CHANGES) return "zu viele Änderungen"
         if (keys.any { it.size != GroupStateCodec.KEY_SIZE }) return "Schlüssellänge"
         val by = m.by.toHex()
         val remove = m.remove.map { it.toHex() }

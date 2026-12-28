@@ -289,7 +289,7 @@ class RelayTransport(
                 Log.d(TAG, "Tunnel-Anfrage an ${hostOf(node)}: ${e.message}")
                 null
             } ?: continue
-            val socket = runCatching { runInterruptible(Dispatchers.IO) { RelayControl.openDataSocket(node, token) } }.getOrNull() ?: continue
+            val socket = opening { RelayControl.openDataSocket(node, token) } ?: continue
             return LinkTunnel(socket, node)
         }
         return null
@@ -441,8 +441,13 @@ class RelayTransport(
         while (currentScopeActive()) {
             val epoch = networkEpoch.value
             val wake = wakeups.value
+            val opened = AtomicReference<RelayControl?>(null)
             val link = try {
-                runInterruptible { RelayControl.connect(node, device, guest) }.also { if (!guest) proxyFailed = false }
+                runInterruptible { RelayControl.connect(node, device, guest).also(opened::set) }.also { if (!guest) proxyFailed = false }
+            } catch (e: CancellationException) {
+                // Beendet (stop, Gast nicht mehr gebraucht), nicht „nicht erreichbar“ – und eine eben fertige Verbindung nicht offen lassen.
+                opened.get()?.close()
+                throw e
             } catch (e: Exception) {
                 Log.d(TAG, "Mesh-Node $node${if (guest) " (Gast)" else ""} nicht erreichbar: ${e.message}")
                 if (!guest) proxyFailed = e is ProxyException
@@ -505,6 +510,22 @@ class RelayTransport(
         }
     }
 
+    /**
+     * Datenverbindung öffnen ([block] blockiert); null, wenn es nicht klappt. Endet währenddessen die Steuerverbindung, wird die
+     * eben geöffnete gleich geschlossen – niemand nähme sie sonst noch entgegen.
+     */
+    private suspend fun <T : Closeable> opening(block: () -> T): T? {
+        val opened = AtomicReference<T?>(null)
+        return try {
+            runInterruptible(Dispatchers.IO) { block().also(opened::set) }
+        } catch (e: CancellationException) {
+            runCatching { opened.get()?.close() }
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /** Wartet [ms], außer es gibt einen Anlass (oder gab ihn seit [wake]); true = Anlass. */
     private suspend fun pauseUnlessWoken(wake: Long, ms: Long): Boolean {
         if (wakeups.value != wake) return true
@@ -548,6 +569,8 @@ class RelayTransport(
         val pendingSince = ConcurrentHashMap<String, Long>()
         // Gegenseitig beobachtete Kontakte, die gerade am Node angemeldet sind.
         val online = ConcurrentHashMap.newKeySet<String>()
+        // Angebotene Tunnel, deren Datenverbindung gerade aufgebaut wird ([MAX_INCOMING]).
+        val accepting = AtomicInteger(0)
         val waiting = AtomicReference(emptySet<String>())
 
         // Seit wann eine Anfrage (connect, ping) ohne Antwort (ready/unavailable, pong) ist; 0 = keine offen.
@@ -755,10 +778,12 @@ class RelayTransport(
                 // „gate“ beim Ziel: Der Node hat die Anfrage, „ready“ bzw. „unavailable“ folgt, sobald das Ziel entscheidet.
                 "pending" -> answered()
                 "online" -> {
-                    val (computers, peers) = RelayLinks.split(m["keys"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(), linkKeys.value)
+                    val keys = m["keys"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                    val (computers, reported) = RelayLinks.split(keys, linkKeys.value)
+                    val peers = RelayLinks.reported(reported, relevant, MAX_WATCH)
                     setLinkOnline(node, computers)
                     computers.forEach { _linkAnnounced.tryEmit(it) }
-                    online.retainAll(peers)
+                    online.retainAll(peers.toSet())
                     online += peers
                     peers.forEach { onPeerOnline(it) }
                 }
@@ -773,6 +798,8 @@ class RelayTransport(
                         continue
                     }
                     if (m["online"]?.jsonPrimitive?.contentOrNull == "true") {
+                        // Mehr als die beobachteten kann es nicht geben – was der Node darüber hinaus nennt, zählt nicht.
+                        if (key !in online && online.size >= MAX_WATCH || RelayLinks.reported(listOf(key), relevant, 1).isEmpty()) continue
                         online += key
                         // Neu angemeldet: Anfragen an die alte Steuerverbindung laufen ins Leere.
                         pendingSince.remove(key)
@@ -791,7 +818,7 @@ class RelayTransport(
                     val key = refs.remove(ref) ?: continue
                     val token = m.str("token") ?: continue
                     launch {
-                        val stream = runCatching { runInterruptible { RelayControl.openData(node, token, guest) } }.getOrNull()
+                        val stream = opening { RelayControl.openData(node, token, guest) }
                         if (stream == null) {
                             pendingSince.remove(key)
                             return@launch
@@ -806,13 +833,20 @@ class RelayTransport(
                     // Blockierte: ablehnen – mit „gate“ hört der Anfragende dann nur „unavailable“, wie wenn wir nicht da wären,
                     // und unser Hello (Name, Info) erreicht ihn nicht. Verknüpfte Computer fragen keine Tunnel an – das tut
                     // immer das Handy (openLink).
-                    if (m.str("from").let { it == null || it in linkKeys.value || host.refuses(it) }) {
+                    // Auch zu viele auf einmal: Jedes Angebot kostet hier Thread und Socket, und der Node (auch ein fremder, als Gast)
+                    // könnte beliebig viele melden. Wer es ernst meint, fragt nach einer Weile noch einmal.
+                    if (accepting.get() >= MAX_INCOMING || m.str("from").let { it == null || it in linkKeys.value || host.refuses(it) }) {
                         link.send(obj("t" to "decline", "token" to token))
                         continue
                     }
                     Log.d(TAG, "Tunnel von ${m.str("from")?.take(8)} angeboten")
+                    accepting.incrementAndGet()
                     launch {
-                        val stream = runCatching { runInterruptible { RelayControl.openData(node, token, guest) } }.getOrNull() ?: return@launch
+                        val stream = try {
+                            opening { RelayControl.openData(node, token, guest) }
+                        } finally {
+                            accepting.decrementAndGet()
+                        } ?: return@launch
                         // Annehmen entscheidet die Engine (auch blockierte Geräte, die wir hier noch nicht kannten).
                         host.onStream(stream, TransportKind.RELAY, initiator = false)
                     }
@@ -874,6 +908,9 @@ class RelayTransport(
         /** Wartende Nachrichten: jede Minute erneut anfragen. */
         private const val WANTED_EVERY_TICKS = 4
         private const val MAX_WATCH = 5000
+
+        /** So viele angebotene Tunnel baut eine Steuerverbindung zugleich auf. */
+        private const val MAX_INCOMING = 32
         private const val DIRECTORY_TIMEOUT_MS = 10_000L
 
         /** So lange auf ready bzw. unavailable für einen Tunnel zu einem verknüpften Computer warten. */
@@ -933,6 +970,23 @@ internal object RelayLinks {
     fun split(keys: Collection<String>, links: Set<String>): Pair<Set<String>, Set<String>> {
         val (computers, peers) = keys.partition { it in links }
         return computers.toSet() to peers.toSet()
+    }
+
+    /**
+     * Als erreichbar gemeldete Mesh-Geräte, die zählen: nur MeshUp-Schlüssel, die hier gesucht sind ([relevant]), und höchstens so
+     * viele, wie beobachtet werden ([max]) – der Node könnte sonst beliebig viele nennen, und jeder bliebe im Speicher.
+     */
+    fun reported(keys: Collection<String>, relevant: (String) -> Boolean, max: Int): List<String> =
+        keys.asSequence().filter { eu.threedns.meshup.networks.NetIds.isKey(it) && relevant(it) }.distinct().take(max).toList()
+
+    /**
+     * Nachricht des Nodes lesen. Der Parser ruft sich je Ebene selbst auf: Hunderttausende öffnende Klammern (auch von einem
+     * fremden Node, als Gast) ließen den Stapel überlaufen – das wäre keine Exception, sondern beendete die App.
+     */
+    fun parse(text: String): JsonObject = try {
+        Json.parseToJsonElement(text).jsonObject
+    } catch (e: StackOverflowError) {
+        throw ProtocolException("Nachricht zu tief verschachtelt")
     }
 
     /** Verbundene Nodes, die zuerst, an denen [key] gerade gemeldet ist. */
@@ -1024,7 +1078,7 @@ private class RelayControl private constructor(
             if (buffer.size() > MAX_MESSAGE) throw ProtocolException("Nachricht zu groß")
             if (plain[0].toInt() and 1 == 1) break
         }
-        return Json.parseToJsonElement(buffer.toString(Charsets.UTF_8.name())).jsonObject
+        return RelayLinks.parse(buffer.toString(Charsets.UTF_8.name()))
     }
 
     override fun close() {

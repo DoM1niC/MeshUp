@@ -151,4 +151,21 @@ class MailboxRulesTest {
         assertFalse(MailboxRules.pushAllowed(null, hosts))
         assertFalse(MailboxRules.pushAllowed("https://ntfy.sh/x", emptySet()))
     }
+
+    @Test
+    fun fetchRoundTakesOnlySoMuchAndLeavesTheRest() {
+        val round = MailboxRules.FetchRound(maxItems = 3, maxChars = 100)
+        assertTrue("einer geht immer, auch ein großer", round.take(150))
+        assertFalse(round.cut)
+        assertFalse(round.take(10))
+        assertTrue(round.cut)
+        val many = MailboxRules.FetchRound(maxItems = 3, maxChars = 100)
+        assertEquals(3, (1..10).count { many.take(1) })
+        // Nach dem ersten Ausgelassenen kommt nichts mehr dazwischen – die nächste Runde setzt genau dort fort.
+        val gap = MailboxRules.FetchRound(maxItems = 10, maxChars = 100)
+        assertEquals(listOf(true, false, false), listOf(60, 60, 10).map { gap.take(it) })
+        // Was ein Node in einer Runde schickt (16 Umschläge, 1,5 MiB roh), passt immer.
+        val real = MailboxRules.FetchRound()
+        assertTrue((1..16).all { real.take(1536 * 1024 / 16 * 4 / 3) } && !real.cut)
+    }
 }

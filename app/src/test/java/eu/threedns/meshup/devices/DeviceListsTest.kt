@@ -244,4 +244,19 @@ class DeviceListsTest {
         assertEquals(2L, fresh.targetsFor(ben.id).listVersion)
         assertEquals(2, fresh.targetsFor(ben.id).keys.size)
     }
+
+    @Test
+    fun strangersCannotFillTheMemoryWithLists() = runBlocking {
+        val lists = DeviceLists(store, local, DeviceKind.PHONE, scope, send = { _, _, _ -> true }, clock = { now }, maxLists = 3)
+        repeat(10) {
+            val stranger = TestAccount()
+            lists.receive(stranger.id, stranger.signed())
+        }
+        assertEquals(3, store.lists.size)
+        // Kontakte und schon Bekannte sind davon nicht betroffen.
+        store.contacts[ben.id] = false
+        assertTrue(lists.receive(ben.id, ben.signed()))
+        assertTrue(lists.receive(ben.id, ben.signed(version = 2)))
+        assertFalse(lists.receive(carol.id, carol.signed()))
+    }
 }

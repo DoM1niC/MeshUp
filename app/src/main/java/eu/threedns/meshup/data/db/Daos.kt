@@ -986,10 +986,6 @@ interface MessageDao {
     @Query("SELECT fileId FROM messages WHERE conversationId = :conversationId AND fileId IS NOT NULL")
     suspend fun fileIds(conversationId: String): List<String>
 
-    /** Welche der Dateien [fileIds] noch an einer Nachricht hängen (über den Index auf fileId; höchstens 500 je Aufruf). */
-    @Query("SELECT DISTINCT fileId FROM messages WHERE fileId IN (:fileIds)")
-    suspend fun referencedFiles(fileIds: List<String>): List<String>
-
     /**
      * Lange Sprachnachrichten (als Datei gekommen), deren Tondatei noch fehlt – alle (beim Start). „fileId >= ''“ heißt dasselbe
      * wie IS NOT NULL (IDs sind nie leer), läuft aber über den Index auf fileId statt durch alle Nachrichten.
@@ -2184,6 +2180,9 @@ interface TombstoneDao {
     @Query("SELECT * FROM tombstones WHERE id = :id")
     suspend fun get(id: String): TombstoneEntity?
 
+    @Query("DELETE FROM tombstones WHERE id = :id")
+    suspend fun delete(id: String)
+
     @Query("SELECT * FROM tombstones WHERE createdAt > :since AND expiresAt > :now AND ackSecret IS NOT NULL ORDER BY createdAt DESC LIMIT :limit")
     suspend fun since(since: Long, now: Long, limit: Int): List<TombstoneEntity>
 
@@ -2295,6 +2294,14 @@ interface FileDao {
     /** Prüfsummen nachtragen (Angebot der eigenen Bridge kam ohne; danach ist es eine gewöhnliche Datei – weiterleitbar). */
     @Query("UPDATE files SET hashes = :hashes WHERE fileId = :fileId")
     suspend fun setHashes(fileId: String, hashes: ByteArray)
+
+    /** Welche der Dateien [fileIds] noch gebraucht werden – ohne die Fotos in hoher Qualität im Feed ([feedPhotoFiles]). Höchstens 300 je Aufruf. */
+    @Query(FILES_STILL_USED)
+    suspend fun stillUsed(fileIds: List<String>): List<String>
+
+    /** Foto-Dateien aller Beiträge im Feed, je Beitrag eine Liste (FeedPostEntity.photoFiles, data.Feeds.decodeFiles). */
+    @Query("SELECT photoFiles FROM feed_posts WHERE photoFiles IS NOT NULL")
+    suspend fun feedPhotoFiles(): List<String>
 
     @Query("DELETE FROM files WHERE fileId = :fileId")
     suspend fun delete(fileId: String)

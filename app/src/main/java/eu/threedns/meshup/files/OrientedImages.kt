@@ -428,7 +428,9 @@ internal object HeifTransforms {
                 1L -> 16 to buf.u64(i + 8, to)
                 else -> 8 to size32
             }
-            if (size < header || i + size > to) return
+            // Mit dem Rest verglichen statt addiert: Eine erfundene Größe nahe Long.MAX_VALUE liefe sonst über, und es ginge
+            // rückwärts weiter – endlos.
+            if (size < header || size > to - i) return
             block(type, i + header, (i + size).toInt())
             i += size.toInt()
         }

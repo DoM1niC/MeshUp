@@ -346,14 +346,6 @@ interface FeedDao {
     )
     suspend fun closePoll(author: String, id: String, at: Long): Int
 
-    /** Wie viele Beiträge (auch geteilte Abbilder) die Foto-Datei zeigen; [pattern] = ‘%<fileId>%’ (FeedPostEntity.photoFiles). */
-    @Query("SELECT COUNT(*) FROM feed_posts WHERE photoFiles LIKE :pattern")
-    suspend fun countByPhoto(pattern: String): Int
-
-    /** Wie viele Beiträge (auch geteilte Abbilder) das Video [fileId] zeigen – erst mit dem letzten geht die Datei. */
-    @Query("SELECT COUNT(*) FROM feed_posts WHERE fileId = :fileId")
-    suspend fun countByFile(fileId: String): Int
-
     /** Fremde Beiträge (keine Kommentare unter eigenen), die vor [before] ankamen – zum Aufräumen. */
     @Query("SELECT * FROM feed_posts WHERE authorKey != :me AND (replyAuthor IS NULL OR replyAuthor != :me) AND receivedAt < :before LIMIT 500")
     suspend fun oldForeign(me: String, before: Long): List<FeedPostEntity>
