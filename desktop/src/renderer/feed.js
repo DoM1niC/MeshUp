@@ -219,6 +219,11 @@ function feedRequest(page, loaded = 0) {
   return ['timeline', { limit, ...(FEED.tag ? { tag: FEED.tag } : {}), ...(FEED.query && canUse('feedSearch') ? { query: FEED.query } : {}) }];
 }
 
+/** Geladene Seite aufheben – höchstens MeshFeed.MAX_VIEWS, die offenen und ihre Vorgänger immer. */
+function storeFeedView(key, view) {
+  MeshFeed.storeView(FEED.views, key, view, [FEED_TIMELINE, ...FEED.stack].map(feedPageKey));
+}
+
 /**
  * Die offene Seite vom Handy holen und – nur wenn sich etwas geändert hat – neu zeichnen. quiet: ohne Meldung, wenn es nicht
  * geht (Auffrischen nach einem Ereignis).
@@ -233,13 +238,13 @@ async function loadFeedPage({ quiet = false } = {}) {
     const r = await feedRpc(action, params);
     const sig = JSON.stringify(r);
     const changed = sig !== old?.sig;
-    FEED.views.set(key, { ...r, sig, error: null });
+    storeFeedView(key, { ...r, sig, error: null });
     // Die Zeitleiste ist angesehen, sobald sie hier steht (wie in der App): Der Punkt geht aus, auch am Handy.
     if (page.kind === 'timeline' && S.sideMode === 'feed' && !pageHidden()) markFeedSeen(r.new);
     if (changed && S.sideMode === 'feed' && feedPageKey(feedPage()) === key) renderSidebar();
   } catch (e) {
     if (!old) {
-      FEED.views.set(key, { error: errorText(e) });
+      storeFeedView(key, { error: errorText(e) });
       if (S.sideMode === 'feed' && feedPageKey(feedPage()) === key) renderSidebar();
     } else if (!quiet) {
       toast(errorText(e));

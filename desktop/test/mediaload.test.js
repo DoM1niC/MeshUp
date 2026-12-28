@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { UrlCache, LoadQueue, whenVisible } = require('../src/renderer/mediaload');
+const { UrlCache, LoadQueue, whenVisible, rehome } = require('../src/renderer/mediaload');
 const { MediaCache, CachedRequests, LocalFiles, extOf } = require('../src/main/files');
 const { AvatarStore } = require('../src/web/avatars');
 
@@ -347,4 +347,65 @@ test('Browser: gemerkte Profilbilder gehen, wenn ein anderes Handy gekoppelt wir
   await store.put(id, new Blob([Buffer.from('neu')]));
   assert.equal(Buffer.from(await (await store.get(id)).arrayBuffer()).toString(), 'neu');
   await new AvatarStore(null).clear();
+});
+
+/** Müllabfuhr anstoßen, ohne Node dafür anders zu starten. */
+async function collect() {
+  require('node:v8').setFlagsFromString('--expose-gc');
+  const gc = require('node:vm').runInNewContext('gc');
+  for (let i = 0; i < 3; i++) {
+    await tick();
+    gc();
+  }
+}
+
+test('whenVisible: was nie zu sehen war, bleibt nicht im Speicher; mit einer neuen Liste zieht das Wartende um', async (t) => {
+  // Attrappe des Beobachters: hält seine Ziele wie der Browser nur schwach.
+  const made = [];
+  class Observer {
+    constructor(cb, options) {
+      Object.assign(this, { cb, root: options.root, targets: new WeakSet() });
+      made.push(this);
+    }
+    observe(el) {
+      this.targets.add(el);
+    }
+    unobserve(el) {
+      this.targets.delete(el);
+    }
+    disconnect() {
+      this.targets = new WeakSet();
+    }
+    show(el) {
+      this.cb([{ target: el, isIntersecting: true }]);
+    }
+  }
+  global.IntersectionObserver = Observer;
+  t.after(() => delete global.IntersectionObserver);
+
+  // Im Fenster und in einer Liste: neu gezeichnet, bevor es je zu sehen war.
+  const list = { id: 'liste' };
+  const gone = [null, list].map((root) => {
+    const el = { id: 'weg' };
+    whenVisible(el, () => assert.fail('war nie zu sehen'), root);
+    return new WeakRef(el);
+  });
+  await collect();
+  assert.deepEqual(gone.map((ref) => ref.deref()), [undefined, undefined]);
+
+  const seen = [];
+  const el = { id: 'fenster' };
+  const row = { id: 'zeile' };
+  whenVisible(el, () => seen.push('fenster'));
+  whenVisible(row, () => seen.push('zeile 1'), list);
+  whenVisible(row, () => seen.push('zeile 2'), list);
+  made.find((o) => !o.root).show(el);
+  assert.deepEqual(seen, ['fenster']);
+  const next = { id: 'neu' };
+  rehome(list, next);
+  const io = made.find((o) => o.root === next);
+  assert.ok(io.targets.has(row));
+  io.show(row);
+  assert.deepEqual(seen, ['fenster', 'zeile 1', 'zeile 2']);
+  assert.ok(!io.targets.has(row));
 });

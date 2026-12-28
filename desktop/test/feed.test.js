@@ -1295,3 +1295,18 @@ test('Oberfläche, Stufe 66: Mehrfachauswahl, Umfrage beenden, Stimmen ansehen, 
   assert.match(i18n, /feed_poll_voters_n: \{ one: '\{count\} Person hat abgestimmt', other: '\{count\} Personen haben abgestimmt' \},/);
   assert.match(i18n, /feed_poll_end_text: 'Der Stand jetzt wird zum Endstand\. Danach kann niemand mehr abstimmen oder seine Stimme ändern\.',/);
 });
+
+test('Geladene Seiten: höchstens MAX_VIEWS, die offenen bleiben, die am längsten nicht geladenen gehen', () => {
+  const views = new Map();
+  const open = ['timeline:', 'thread:a/0'];
+  for (const key of open) F.storeView(views, key, { posts: [] }, open);
+  for (let i = 1; i <= 200; i++) F.storeView(views, `thread:a/${i}`, { post: i }, open);
+  assert.equal(views.size, F.MAX_VIEWS);
+  for (const key of open) assert.ok(views.has(key), `${key} ist offen`);
+  assert.ok(views.has('thread:a/200') && !views.has('thread:a/100'));
+  // Neu geladen zählt als neu.
+  const oldest = [...views.keys()].find((k) => !open.includes(k));
+  F.storeView(views, oldest, { post: 'neu' }, open);
+  F.storeView(views, 'thread:b/1', {}, open);
+  assert.equal(views.get(oldest).post, 'neu');
+});
