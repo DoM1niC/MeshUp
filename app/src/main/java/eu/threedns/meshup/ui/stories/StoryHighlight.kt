@@ -6,10 +6,10 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Hervorhebung eines Textes auf einem Foto- bzw. Video-Status, wie das „A“ bei WhatsApp und Instagram: keine, eine
- * Umrandung um die Buchstaben oder ein abgerundeter Kasten hinter jeder Zeile – in Farbe und Deckkraft wählbar, die
- * Umrandung in drei Stärken. Sie wird mit dem Text ins Foto bzw. ins Overlay eingebrannt; Empfänger und Protokoll
- * kennen sie nicht. Der Standard (keine) ist der Text wie bisher, mit leichtem Schatten.
+ * Effekt eines Textes im Status-Editor, wie bei Instagram: keiner, eine Umrandung um die Buchstaben, ein abgerundeter
+ * Kasten hinter jeder Zeile, Neon (Leuchten um die Buchstaben) oder ein harter Schatten mit Tiefe – in Farbe und Deckkraft
+ * wählbar, alle außer dem Kasten in drei Stärken. Er wird mit dem Text ins Foto bzw. ins Overlay eingebrannt; Empfänger und
+ * Protokoll kennen ihn nicht. Der Standard (keiner) ist der Text wie bisher, auf Fotos mit leichtem Schatten.
  */
 data class TextHighlight(
     val kind: Kind = Kind.NONE,
@@ -19,16 +19,25 @@ data class TextHighlight(
     val alpha: Float = StoryHighlight.OUTLINE_ALPHA,
     val weight: Weight = Weight.MEDIUM,
 ) {
-    enum class Kind { NONE, OUTLINE, BOX }
+    enum class Kind { NONE, OUTLINE, BOX, NEON, SHADOW }
 
-    /** Stärke der Umrandung: Strichbreite relativ zur Schriftgröße – die äußere Hälfte ist zu sehen, die innere deckt der Text. */
-    enum class Weight(val stroke: Float) { THIN(0.08f), MEDIUM(0.14f), THICK(0.22f) }
+    /**
+     * Stärke relativ zur Schriftgröße: [stroke] Strichbreite der Umrandung (die äußere Hälfte ist zu sehen, die innere deckt der
+     * Text), [glow] Reichweite des Leuchtens bei Neon, [depth] Tiefe des Schattens nach rechts unten.
+     */
+    enum class Weight(val stroke: Float, val glow: Float, val depth: Float) {
+        THIN(0.08f, 0.18f, 0.05f),
+        MEDIUM(0.14f, 0.32f, 0.09f),
+        THICK(0.22f, 0.5f, 0.15f),
+    }
+
+    /** Hat der Effekt eine Stärke? Der Kasten nicht. */
+    val weighted: Boolean get() = kind != Kind.NONE && kind != Kind.BOX
 }
 
 /**
  * Regeln und Maße der Hervorhebung, ohne Android – für Tests. Alle Maße hängen nur an der Schriftgröße und an Grundlinie
- * und Rändern der Zeilen; die liefern in der Vorschau das Compose-Layout, beim Einbrennen das StaticLayout mit denselben
- * Umbrüchen. So zeichnen beide dasselbe ([drawStoryOverlays], [drawTextHighlight]).
+ * und Rändern der Zeilen. Vorschau und Einbrennen zeichnen mit demselben Code ([drawStoryText]).
  */
 object StoryHighlight {
     /** Deckkraft: kleinste, Schrittweite des Reglers, Standard der Umrandung und des Kastens. */
@@ -49,6 +58,12 @@ object StoryHighlight {
     private const val BLACK = 0xFF000000.toInt()
     private const val WHITE = 0xFFFFFFFF.toInt()
 
+    /** Leuchten um weiße, graue oder schwarze Schrift – farbige leuchtet in ihrer eigenen Farbe. */
+    const val NEON_COLOR = 0xFFFF2D95.toInt()
+
+    /** So viele Schichten hat der Schatten: dicht genug, dass er wie aus einem Stück wirkt. */
+    const val SHADOW_STEPS = 10
+
     /**
      * Ab dieser Leuchtdichte der Schrift ist Schwarz der stärkere Kontrast, darunter Weiß (WCAG: dort ist das
      * Kontrastverhältnis zu beiden gleich, (L + 0,05)² = 1,05 · 0,05).
@@ -61,21 +76,21 @@ object StoryHighlight {
     /** Standardfarbe zur Schrift [textColor]: Schwarz um helle Schrift, Weiß um dunkle – beide aus der Palette. */
     fun autoColor(textColor: Int): Int = if (StoryContrast.luminance(textColor) > CONTRAST_SWITCH) BLACK else WHITE
 
+    /** Standardfarbe des Effekts [kind]: im Kontrast zur Schrift, nur Neon leuchtet in der Farbe der Schrift ([NEON_COLOR] um farblose). */
+    fun autoColor(kind: TextHighlight.Kind, textColor: Int): Int {
+        if (kind != TextHighlight.Kind.NEON) return autoColor(textColor)
+        val channels = listOf(textColor shr 16 and 0xFF, textColor shr 8 and 0xFF, textColor and 0xFF)
+        return if (channels.max() - channels.min() < 48) NEON_COLOR else textColor
+    }
+
     /** Farbe, in der [h] gezeichnet wird (deckend; die Deckkraft kommt über die ganze Ebene). */
-    fun color(h: TextHighlight, textColor: Int): Int = (h.color ?: autoColor(textColor)) or BLACK
+    fun color(h: TextHighlight, textColor: Int): Int = (h.color ?: autoColor(h.kind, textColor)) or BLACK
 
     /** Standard-Deckkraft je Art: Umrandung deckend, Kasten durchscheinend wie bei Instagram. */
     fun defaultAlpha(kind: TextHighlight.Kind): Float = if (kind == TextHighlight.Kind.BOX) BOX_ALPHA else OUTLINE_ALPHA
 
-    /** Knopf „A“: keine → Umrandung → Kasten → keine; die Deckkraft springt auf den Standard der neuen Art. */
-    fun next(h: TextHighlight): TextHighlight {
-        val kind = when (h.kind) {
-            TextHighlight.Kind.NONE -> TextHighlight.Kind.OUTLINE
-            TextHighlight.Kind.OUTLINE -> TextHighlight.Kind.BOX
-            TextHighlight.Kind.BOX -> TextHighlight.Kind.NONE
-        }
-        return h.copy(kind = kind, alpha = defaultAlpha(kind))
-    }
+    /** Anderer Effekt gewählt: die Deckkraft springt auf den Standard der neuen Art, Farbe und Stärke bleiben. */
+    fun with(h: TextHighlight, kind: TextHighlight.Kind): TextHighlight = if (kind == h.kind) h else h.copy(kind = kind, alpha = defaultAlpha(kind))
 
     /** Knopf „Stärke“: dünn → mittel → dick → dünn. */
     fun nextWeight(w: TextHighlight.Weight): TextHighlight.Weight = TextHighlight.Weight.entries[(w.ordinal + 1) % TextHighlight.Weight.entries.size]
@@ -107,22 +122,25 @@ object StoryHighlight {
         TextHighlight.Kind.NONE -> 0
         TextHighlight.Kind.OUTLINE -> ceil(strokePx(h, fontPx) / 2).toInt() + 1
         TextHighlight.Kind.BOX -> ceil(BOX_PAD * fontPx).toInt() + 1
+        // Das Leuchten läuft weich aus, darum etwas mehr als seine Reichweite.
+        TextHighlight.Kind.NEON -> ceil(h.weight.glow * 1.5f * fontPx).toInt() + 1
+        TextHighlight.Kind.SHADOW -> ceil(h.weight.depth * fontPx).toInt() + 1
     }
 
     /** Eine gesetzte Zeile: linker und rechter Rand der Schrift (ohne Leerzeichen am Ende) und Grundlinie, in Pixeln. */
     data class Line(val left: Float, val right: Float, val baseline: Float)
 
     /**
-     * Kästen hinter den Zeilen: je Zeile von [BOX_ASCENT] über bis [BOX_DESCENT] unter der Grundlinie und [BOX_PAD] breiter
-     * als die Schrift, alles mal [fontPx]. Höher als der Zeilenabstand üblicher Schriften (etwa 1,17) – Kästen
+     * Kästen hinter den Zeilen: je Zeile von [ascent] über bis [descent] unter der Grundlinie (je Schrift, [StoryFont]) und
+     * [BOX_PAD] breiter als die Schrift, alles mal [fontPx]. Höher als der Zeilenabstand üblicher Schriften (etwa 1,17) – Kästen
      * untereinander gehen ineinander über. Leere Zeilen bekommen keinen.
      */
-    fun boxes(lines: List<Line>, fontPx: Float): List<Rect> = lines.filter { it.right - it.left > 0.5f }.map {
+    fun boxes(lines: List<Line>, fontPx: Float, ascent: Float = BOX_ASCENT, descent: Float = BOX_DESCENT): List<Rect> = lines.filter { it.right - it.left > 0.5f }.map {
         Rect(
             left = it.left - BOX_PAD * fontPx,
-            top = it.baseline - BOX_ASCENT * fontPx,
+            top = it.baseline - ascent * fontPx,
             right = it.right + BOX_PAD * fontPx,
-            bottom = it.baseline + BOX_DESCENT * fontPx,
+            bottom = it.baseline + descent * fontPx,
         )
     }
 }

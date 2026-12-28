@@ -327,9 +327,12 @@ class AppContainer(val app: Application) {
     /** Dienste auf eigenen Servern (Einstellungen → Erweitert): 3DNS Music und KI-Assistent – je Gerät, Token versiegelt. */
     val integrations = eu.threedns.meshup.integrations.IntegrationSettings(app, appScope, identityStore)
 
+    /** Sprachnachrichten als Text, auf Antippen vom selben Server. */
+    val transcripts = eu.threedns.meshup.integrations.Transcripts(media, integrations.assistant, appScope)
+
     /** KI-Assistent: antwortet in den Chats, in denen ihn der Nutzer eingeschaltet hat. */
     val assistant = eu.threedns.meshup.integrations.Assistant(
-        db, integrations.assistant, settings, repository, networks, { engineRef }, { local.isPrimary }, identities::isMine, appScope,
+        db, integrations.assistant, settings, repository, networks, { engineRef }, { local.isPrimary }, identities::isMine, transcripts, appScope,
     )
 
     /** Kontaktliste des Netzes für „Senden an …“ und „Weiterleiten“ (zwischengespeichert). */
@@ -515,6 +518,9 @@ class AppContainer(val app: Application) {
     /** Immer nur eine Tonquelle: Sprachnachrichten, Musik und Videos halten sich gegenseitig an. */
     val audioSources = AudioSources()
     val voicePlayer = VoicePlayer(app)
+
+    /** Nachrichten vorlesen, gesprochen vom Server des KI-Assistenten. */
+    val readAloud by lazy { eu.threedns.meshup.integrations.ReadAloud(app, integrations.assistant, audioSources, appScope) }
 
     /** Titel, Interpret und Cover von Tondateien – aus der Datei gelesen, nur im Speicher gemerkt. */
     val audioTags = AudioTagReader(transfers)
@@ -875,7 +881,12 @@ class AppContainer(val app: Application) {
             voicePlayer.state.map { it.playing }.distinctUntilChanged().collect { if (it) audioSources.claim(voicePlayer) }
         }
         appScope.launch(Dispatchers.Main) {
-            calls.state.map { it != null && it.phase != CallPhase.ENDED }.distinctUntilChanged().collect { if (it) musicPlayer.pause() }
+            calls.state.map { it != null && it.phase != CallPhase.ENDED }.distinctUntilChanged().collect {
+                if (it) {
+                    musicPlayer.pause()
+                    readAloud.stop()
+                }
+            }
         }
         appScope.launch(Dispatchers.Main) {
             musicPlayer.state.map { it.messageId }.distinctUntilChanged()

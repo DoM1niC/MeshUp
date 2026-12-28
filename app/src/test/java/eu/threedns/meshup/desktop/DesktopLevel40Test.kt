@@ -249,12 +249,12 @@ class DesktopLevel40Test {
         // Foto: auf Weiß wie MediaFiles.loadForStory im Editor, dann wie StoryEditorScreen.send eingebrannt.
         val image = api.substringAfter("private suspend fun storyImage(").substringBefore("\n    }\n")
         assertTrue(image.contains("if (layers.isEmpty) return bitmap"))
-        assertTrue(image.contains("renderStoryImage(bitmap.withWhiteBackground(), layers.overlays, layers.strokes, stickers)"))
+        assertTrue(image.contains("renderStoryImage(bitmap.withWhiteBackground(), layers.overlays, layers.strokes, stickers, "))
         // Video: Overlay im Seitenverhältnis wie der Editor, der Zuschnitt bleibt.
         val overlay = api.substringAfter("private suspend fun videoOverlay(").substringBefore("\n    }\n")
         assertTrue(overlay.contains("if (layers.isEmpty) return null"))
         assertTrue(overlay.contains("?: (9f / 16f)"))
-        assertTrue(overlay.contains("renderVideoOverlay(aspect, layers.overlays, layers.strokes, stickers)"))
+        assertTrue(overlay.contains("renderVideoOverlay(aspect, layers.overlays, layers.strokes, stickers, "))
         val video = api.substringAfter("private suspend fun storyVideo(").substringBefore("\n    }\n")
         assertTrue(video.contains("val overlay = videoOverlay(file, layers)"))
         assertTrue(video.contains("overlay = overlay, caption = caption, alsoNet = alsoNet, fetchLink = true, clip = clip"))
@@ -263,8 +263,8 @@ class DesktopLevel40Test {
         assertTrue(stickers.contains("store.image(id)"))
         assertTrue(stickers.contains("store.markUsed(images.keys)"))
         val editor = File("src/main/java/eu/threedns/meshup/ui/stories/StoryEditorScreen.kt").readText()
-        assertTrue(editor.contains("renderVideoOverlay(aspect ?: (9f / 16f), list, lines, images)"))
-        assertTrue(editor.contains("renderStoryImage(base, list, lines, images)"))
+        assertTrue(editor.contains("renderVideoOverlay(aspect ?: (9f / 16f), list, lines, images, fonts)"))
+        assertTrue(editor.contains("renderStoryImage(base, list, lines, images, fonts)"))
     }
 
     /** Dieselben Zahlen wie storylayers.js – Float der App gegen Double von JavaScript, daher auf 1e-6 genau. */

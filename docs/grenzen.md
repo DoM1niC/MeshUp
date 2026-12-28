@@ -122,6 +122,8 @@ zurück zur [README](../README.md).
 - **Karten:** Kartenausschnitte kommen von den Kachelservern von OpenStreetMap — die sehen,
   welche Gegend angezeigt wird. Abschaltbar unter Datenschutz. Die Kartenbibliothek
   osmdroid (6.1.20) ist die neueste Version, das Projekt wird aber nicht mehr weiterentwickelt.
+- **Wetter im Status:** Ortssuche und Wetter kommen von wetter.3xd.eu. Der Dienst sieht die IP-Adresse und den gesuchten bzw. gewählten
+  Ort, den eigenen Standort nur auf etwa einen Kilometer gerundet und nur, wenn man ihn antippt. Abschaltbar unter Erweitert.
 - **Sticker:** Das genauere Freistellen (MagicTouch, 6,2 MB) lädt die App beim ersten Gebrauch von meshup.3xd.eu – der
   Server sieht dabei die IP-Adresse, sonst nichts; das Freistellen selbst läuft nur auf dem Gerät. Die Sammlung (Favoriten,
   Pakete) gleicht sich zwischen eigenen Geräten nicht ab (nur beim Koppeln kommt sie einmal mit), ein ganzes Paket lässt sich

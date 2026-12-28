@@ -3,7 +3,7 @@
     <!-- Netze über eine eigene Bridge (Plan „MeshUp-Bridges“): bewusst unauffällig, netzneutral; den Namen des Netzes liefert die Bridge (%1$s). -->
     <string name="settings_advanced">Advanced</string>
     <string name="settings_advanced_summary">Networks, away, music, AI assistant</string>
-    <string name="settings_own_servers">Your own servers</string>
+    <string name="settings_own_servers">Services</string>
     <string name="net_title">Connected networks</string>
     <string name="net_settings_summary_none">No bridge paired</string>
     <plurals name="net_settings_summary">

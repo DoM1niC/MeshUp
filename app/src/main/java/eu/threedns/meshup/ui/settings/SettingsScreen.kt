@@ -1190,6 +1190,7 @@ private fun AdvancedPage() {
         AwayRow { nav.open(SettingsPage(SettingsPages.AWAY)) }
     }
     SettingsGroup(stringResource(R.string.settings_own_servers)) {
+        WeatherSwitch()
         MusicRow { nav.open(SettingsPage(SettingsPages.MUSIC)) }
         AssistantRow { nav.open(SettingsPage(SettingsPages.ASSISTANT)) }
     }

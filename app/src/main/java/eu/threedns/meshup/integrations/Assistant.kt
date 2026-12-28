@@ -1,5 +1,7 @@
 package eu.threedns.meshup.integrations
 
+import android.graphics.Bitmap
+import android.util.Base64
 import android.util.Log
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.SettingsRepository
@@ -7,10 +9,13 @@ import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.MessageEntity
+import eu.threedns.meshup.files.OrientedImages
+import eu.threedns.meshup.files.withWhiteBackground
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.networks.Networks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,7 +26,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -46,6 +54,7 @@ class Assistant(
     private val engine: () -> MeshEngine,
     private val isPrimary: () -> Boolean,
     private val isMine: (String) -> Boolean,
+    private val transcripts: Transcripts,
     private val scope: CoroutineScope,
 ) {
     /** Letzter Fehlschlag, für die Einstellungsseite; null = zuletzt ging alles. */
@@ -92,7 +101,7 @@ class Assistant(
         scope.launch {
             try {
                 if (!summoned) delay(AssistantRules.SETTLE_MS)
-                locks.getOrPut(conv.id) { Mutex() }.withLock { withTimeoutOrNull(TOTAL_TIMEOUT_MS) { answer(conv.id, m, summoned) } }
+                locks.getOrPut(conv.id) { Mutex() }.withLock { withTimeoutOrNull(prefs.value.effort.patienceMs + EXTRA_MS) { answer(conv.id, m, summoned) } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ServerException) {
@@ -142,22 +151,48 @@ class Assistant(
 
     private suspend fun ask(p: AssistantPrefs, conv: ConversationEntity, m: MessageEntity): String {
         val owner = settings.profile.value.name.ifBlank { "dem Nutzer" }
-        val messages = db.messages().textsUpTo(conv.id, m.timestamp, m.threadRootId, AssistantRules.HISTORY).asReversed()
-        val names = messages.map { it.senderKey }.distinct().associateWith { key -> if (isMine(key)) owner else repository.displayName(key) }
+        val messages = db.messages().contentUpTo(conv.id, m.timestamp, m.threadRootId, AssistantRules.HISTORY).asReversed()
+            // Gleichzeitig Gekommenes: Die auslösende Nachricht ist die letzte.
+            .filter { it.id != m.id } + m
+        val quoted = m.replyToId?.takeUnless { m.replyFallback }?.let { db.messages().get(it) }?.takeIf { it.conversationId == conv.id }
+        val images = if (p.pictures) AssistantRules.pictures(messages, quoted).mapNotNull { x -> encode(x)?.let { x.id to it } }.toMap() else emptyMap()
+        val names = (messages + listOfNotNull(quoted)).map { it.senderKey }.distinct().associateWith { key -> if (isMine(key)) owner else repository.displayName(key) }
         val chat = conv.title?.takeIf { it.isNotBlank() } ?: conv.peerKey?.let { repository.displayName(it) } ?: "?"
         val time = ZonedDateTime.now().format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.FULL, FormatStyle.SHORT))
-        val request = listOf(LlmMessage("system", AssistantRules.system(owner, chat, !AssistantRules.direct(conv), time, p.instructions, p.web))) +
-            AssistantRules.history(messages) { if (it.outgoing) owner else names[it.senderKey].orEmpty() }
-        val server = LlmServer(p.url, p.token)
+        fun request(images: Map<String, String>) =
+            listOf(LlmMessage("system", AssistantRules.system(owner, chat, !AssistantRules.direct(conv), time, p.instructions, p.web, images.size))) +
+                AssistantRules.history(messages, images, quoted, { transcripts.known(it.mediaPath) }) { if (it.outgoing) owner else names[it.senderKey].orEmpty() }
+        val server = LlmServer(p.url, p.token, p.effort.patienceMs)
         val model = p.model.ifEmpty { server.models().firstOrNull() ?: throw ServerException(ServerFailure.UNEXPECTED, "kein Modell") }
+        suspend fun send(images: Map<String, String>) = server.answer(model, request(images), p.web, p.effort.value)
         return try {
-            server.answer(model, request, p.web)
+            send(images)
         } catch (e: ServerException) {
-            // Gerade ausgelastet: einmal kurz warten, dann noch ein Versuch.
-            if (e.failure != ServerFailure.BUSY || e.retryAfterMs > MAX_RETRY_MS) throw e
-            delay(e.retryAfterMs.coerceAtLeast(3_000))
-            server.answer(model, request, p.web)
+            when {
+                // Das Modell versteht keine Bilder (400, 415, 422 …) oder sie sind dem Server zu groß: ohne sie noch einmal.
+                images.isNotEmpty() && e.failure == ServerFailure.UNEXPECTED && e.status in 400..599 -> {
+                    Log.i(TAG, "Antwort mit ${images.size} Bild(ern) abgelehnt ($e) – ohne sie")
+                    send(emptyMap())
+                }
+                // Gerade ausgelastet: einmal kurz warten, dann noch ein Versuch.
+                e.failure == ServerFailure.BUSY && e.retryAfterMs <= MAX_RETRY_MS -> {
+                    delay(e.retryAfterMs.coerceAtLeast(3_000))
+                    send(images)
+                }
+                else -> throw e
+            }
         }
+    }
+
+    /** Foto von [m] als `data:`-Adresse, verkleinert und ohne Kameradaten; null = nicht lesbar. */
+    private suspend fun encode(m: MessageEntity): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val bitmap = OrientedImages.decode(File(requireNotNull(m.mediaPath)), PICTURE_SIDE)?.withWhiteBackground() ?: return@runCatching null
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, PICTURE_QUALITY, out)
+            bitmap.recycle()
+            "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        }.onFailure { Log.w(TAG, "Bild nicht lesbar", it) }.getOrNull()
     }
 
     private suspend fun settled(m: MessageEntity, summoned: Boolean): Boolean =
@@ -188,6 +223,12 @@ class Assistant(
         const val MAX_CHATS = 500
         const val TYPING_EVERY_MS = 3_000L
         const val MAX_RETRY_MS = 30_000L
-        const val TOTAL_TIMEOUT_MS = 5 * 60_000L
+
+        /** Über die Geduld für eine Antwort hinaus: Modell erfragen, Bilder vorbereiten, einmal warten, wenn der Server ausgelastet ist. */
+        const val EXTRA_MS = 2 * 60_000L
+
+        /** Bilder fürs Modell: längere Seite in Pixeln und JPEG-Qualität – mehr Einzelheiten verarbeitet kaum eins. */
+        const val PICTURE_SIDE = 1280
+        const val PICTURE_QUALITY = 80
     }
 }

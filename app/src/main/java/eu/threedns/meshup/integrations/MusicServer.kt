@@ -124,6 +124,9 @@ class MusicServer(private val base: String, token: String, private val maxOrigin
     }
 
     companion object {
+        /** Steht beim Eintragen schon da und lässt sich ändern. */
+        const val DEFAULT_URL = "https://music.warez.3dns.eu"
+
         private const val MAX_COVER = 3 * 1024 * 1024
         private const val AUDIO = "audio/*"
 

@@ -519,7 +519,7 @@ private fun AppRoot(
                     entry<eu.threedns.meshup.ui.nav.FeedImageViewer> { eu.threedns.meshup.ui.feed.FeedImageViewerScreen(it.paths, it.start, it.title, it.files) }
                     entry<eu.threedns.meshup.ui.nav.StoryCollage> { eu.threedns.meshup.ui.stories.StoryCollageScreen(it.uris) }
                     entry<eu.threedns.meshup.ui.nav.StoryEditor> { eu.threedns.meshup.ui.stories.StoryEditorScreen(it.uri, it.video, it.queue, it.caption) }
-                    entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.TextStoryScreen(it.text) }
+                    entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.StoryEditorScreen(canvasText = it.text) }
                     entry<eu.threedns.meshup.ui.nav.StickerEditor> { eu.threedns.meshup.ui.chat.StickerEditorScreen(it.uri, it.conversationId, it.replyTo, it.thread) }
                     entry<eu.threedns.meshup.ui.nav.StoryPrivacySettings> { eu.threedns.meshup.ui.stories.StoryPrivacyScreen() }
                     entry<Privacy> { PrivacyScreen() }

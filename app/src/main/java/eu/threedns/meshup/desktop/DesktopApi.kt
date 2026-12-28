@@ -4422,7 +4422,7 @@ internal class DesktopApi(
         if (layers.isEmpty) return bitmap
         val stickers = storyStickers(layers)
         return withContext(Dispatchers.Default) {
-            eu.threedns.meshup.ui.stories.renderStoryImage(bitmap.withWhiteBackground(), layers.overlays, layers.strokes, stickers)
+            eu.threedns.meshup.ui.stories.renderStoryImage(bitmap.withWhiteBackground(), layers.overlays, layers.strokes, stickers, androidx.compose.ui.text.font.createFontFamilyResolver(context))
         }
     }
 
@@ -4490,7 +4490,9 @@ internal class DesktopApi(
         val stickers = storyStickers(layers)
         val info = withContext(Dispatchers.IO) { compressor.probe(Uri.fromFile(file)) }
         val aspect = info?.let { if (it.height > 0) it.width.toFloat() / it.height else null } ?: (9f / 16f)
-        return withContext(Dispatchers.Default) { eu.threedns.meshup.ui.stories.renderVideoOverlay(aspect, layers.overlays, layers.strokes, stickers) }
+        return withContext(Dispatchers.Default) {
+            eu.threedns.meshup.ui.stories.renderVideoOverlay(aspect, layers.overlays, layers.strokes, stickers, androidx.compose.ui.text.font.createFontFamilyResolver(context))
+        }
     }
 
     /**

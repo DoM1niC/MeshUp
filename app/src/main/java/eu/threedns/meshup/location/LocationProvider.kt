@@ -122,6 +122,9 @@ class LocationProvider(context: Context) {
         /** Standort senden: schnell und genau, solange der Bildschirm offen ist. */
         val PRECISE = Request(intervalMs = 2_000, minDistanceM = 0f, precise = true)
 
+        /** Einmal ungefähr, für das Wetter: WLAN und Mobilfunk genügen. */
+        val ROUGH = Request(intervalMs = 1_000, minDistanceM = 0f, precise = false)
+
         /** Eigener Punkt auf der Karte. */
         val MAP = Request(intervalMs = 5_000, minDistanceM = 5f, precise = true)
 

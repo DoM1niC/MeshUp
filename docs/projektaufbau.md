@@ -13,7 +13,7 @@ app/src/main/java/eu/threedns/meshup/
   files/       P2P-Dateitransfer, Streaming-DataSource, Video-Kompression, Speichern auf dem Gerät
   location/    Standort (LocationManager), OSM-Kacheln, statische Karten, Live-Standort-Dienst
   net/         Linkvorschauen (Abruf und HTML-Parser)
-  integrations/  Dienste auf eigenen Servern: 3DNS Music (Musik im Status), KI-Assistent (Regeln, Sprachmodell)
+  integrations/  Dienste: 3DNS Music und Wetter (Karten im Status), KI-Assistent (Regeln, Sprachmodell, Sprache)
   call/        Anrufsteuerung, Audio (ADPCM), Anruf-Dienst und -Bildschirm
   radio/       Funkgerät: Kanalvergabe, Ton (Aufnahme/Wiedergabe), Aufnahme als Sprachnachricht
   sos/         Notruf: Flutung, Auslösen/Empfangen, Standort-Dienst, Alarm, Vollbild

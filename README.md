@@ -122,4 +122,5 @@ auf Anfrage (Kontakt siehe [Impressum](https://meshup.3xd.eu/impressum.html)).
 
 Copyright © 2026 Dominic Schubert
 
-Fremde Bibliotheken behalten ihre eigenen Lizenzen.
+Fremde Bibliotheken behalten ihre eigenen Lizenzen. Die Schriften des Status-Editors stehen unter der SIL Open Font License
+(`docs/lizenzen/schriften.txt`).

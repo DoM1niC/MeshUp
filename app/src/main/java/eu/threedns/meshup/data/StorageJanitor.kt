@@ -94,6 +94,11 @@ class StorageJanitor(
                 if (File(emojiDir, name).delete()) deleted++
             }
         }
+        // Texte zu Sprachnachrichten, deren Tondatei es nicht mehr gibt.
+        val voices = File(context.filesDir, "voice")
+        File(context.filesDir, MediaFiles.TRANSCRIPT_DIR).listFiles()
+            ?.filterNot { File(voices, it.name.removeSuffix(MediaFiles.TRANSCRIPT_SUFFIX)).exists() }
+            ?.forEach { if (it.delete()) deleted++ }
         // Blockdateien ohne Eintrag (abgebrochene Vorbereitungen, Reste gelöschter Dateien).
         val known = db.files().allIds().toHashSet()
         transfers().orphanBlockFiles(known, now, StorageRules.ORPHAN_MIN_AGE_MS).take(StorageRules.MAX_DELETES).forEach { if (it.delete()) deleted++ }

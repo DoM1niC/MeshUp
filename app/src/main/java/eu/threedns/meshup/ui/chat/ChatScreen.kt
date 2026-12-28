@@ -1058,6 +1058,7 @@ fun ChatScreen(
     BackHandler(enabled = selection.isEmpty() && searchQuery != null) { vm.searchQuery.value = null }
 
     // Aktionen der Auswahl (Antworten, Bearbeiten, Stern, Kopieren, Weiterleiten, Löschen, ⋮) – in der schwebenden Leiste unten.
+    val canSpeak = container.integrations.assistant.collectAsStateWithLifecycle().value.canSpeak
     val typingShown = header.typing && !inThread
     val typingSpace by androidx.compose.animation.core.animateDpAsState(if (typingShown) 48.dp else 0.dp, label = "typingSpace")
     val selectionActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
@@ -1081,7 +1082,12 @@ fun ChatScreen(
                 selection = emptySet()
             }) { StarIcon(off = allStarred, contentDescription = stringResource(if (allStarred) R.string.star_unmark else R.string.star_mark)) }
         }
-        val texts = selected.mapNotNull { it.message.text?.takeIf { _ -> !it.message.deleted && it.message.kind != MessageKind.LOCATION_REQUEST } }
+        val texts = selected.mapNotNull {
+            val m = it.message
+            // Eine umgewandelte Sprachnachricht: der Text, den die Blase zeigt.
+            if (m.kind == MessageKind.VOICE) return@mapNotNull if (m.deleted || m.viewOnce) null else container.transcripts.shown(m.mediaPath)
+            m.text?.takeIf { _ -> !m.deleted && m.kind != MessageKind.LOCATION_REQUEST }
+        }
         if (texts.isNotEmpty()) {
             IconButton(onClick = {
                 scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(Strings.get(R.string.chat_clip_label), texts.joinToString("\n")))) }
@@ -1119,6 +1125,11 @@ fun ChatScreen(
         val audioFile = selected.singleOrNull()?.message
             ?.takeIf { it.kind == MessageKind.FILE && !it.deleted && !eu.threedns.meshup.data.ChatRepository.isViewOnce(it) }
             ?.fileId?.takeIf { id -> fileStates[id]?.let { (it.complete || it.own) && eu.threedns.meshup.audio.AudioFiles.isAudio(it.mime, it.name) } == true }
+        // Vorlesen (integrations.ReadAloud): eine Nachricht mit Text, wenn es in den KI-Einstellungen an ist.
+        val speakable = selected.singleOrNull()?.message?.takeIf {
+            canSpeak && !it.deleted && !eu.threedns.meshup.data.ChatRepository.isViewOnce(it) && !it.text.isNullOrBlank() &&
+                (it.kind == MessageKind.TEXT || it.kind == MessageKind.IMAGE || it.kind == MessageKind.FILE)
+        }
         // Fotos und Videos als eigener Status (StoryFromChat): alle Ausgewählten, je einer, höchstens wie ein Album.
         val storyMedia = selected.sortedBy { it.message.timestamp }
             .mapNotNull { r -> r.takeIf { it.message.sticker == null }?.let { StoryFromChat.mediaOf(r.message, r.message.fileId?.let { fileStates[it] }) }?.let { r.message to it } }
@@ -1136,7 +1147,7 @@ fun ChatScreen(
                 else -> null
             }
         }
-        if (threadTarget != null || savable.isNotEmpty() || info || starInMenu || pinnable || shareable || storyMedia != null || closable || audioFile != null || stickerItems.any) {
+        if (threadTarget != null || savable.isNotEmpty() || info || starInMenu || pinnable || shareable || storyMedia != null || closable || audioFile != null || stickerItems.any || speakable != null) {
             Box {
                 IconButton(onClick = { selectionMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
                 MeshToolbarMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
@@ -1147,6 +1158,16 @@ fun ChatScreen(
                                 selectionMenu = false
                                 selection = emptySet()
                                 nav.open(eu.threedns.meshup.ui.nav.ChatThread(conversationId, root))
+                            },
+                        )
+                    }
+                    if (speakable != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.speak_action)) },
+                            onClick = {
+                                selectionMenu = false
+                                selection = emptySet()
+                                container.readAloud.start(conversationId, speakable.id, speakable.text.orEmpty())
                             },
                         )
                     }
@@ -1578,6 +1599,7 @@ fun ChatScreen(
                 }
                 if (!inThread) eu.threedns.meshup.ui.settings.AssistantBanner(conversation)
                 if (!inThread) RadioSpeakingBanner(conversationId)
+                ReadAloudBar(conversationId)
                 if (isGroup && !inThread) {
                     ongoingCall?.let { call ->
                         GroupCallBanner(call.participants.size, call.video) {

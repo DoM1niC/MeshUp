@@ -514,16 +514,22 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Hinweis leuchten kurz auf). Ein längeres Video öffnet den Zuschnitt gleich, mit den ersten 90 s;
   die Vorschau im Editor spielt nur den Ausschnitt. Ältere Versionen zeigen 90-s-Status ganz (der
   Betrachter richtet sich nach dem Video selbst)
-- **Textstatus-Größe:** zwei Finger irgendwo auf der Fläche machen die Schrift (samt Emojis)
-  größer oder kleiner, so weit der Text auf die Fläche passt; der Betrachter zeigt genau diese
-  Größe (bei weniger Platz kleiner statt abgeschnitten), ältere Versionen ihre automatische
+- **Textstatus gestalten** wie bei Instagram (Android, `ui/stories/StoryCanvas.kt`): Der Textstatus öffnet denselben Editor wie
+  ein Foto, nur auf einer Farbfläche – Schreiben, zeichnen, Emojis, Sticker, Fotos und Musik als Ebenen, beliebig viele Texte.
+  Hintergrund sind Farben und Verläufe (Palette). Ein Tipp auf eine freie Stelle schreibt einen weiteren Text
+  - **Schlichter Text auf einer Farbe** (eine der drei Grundschriften, nichts dazu) geht weiter als echter Textstatus hinaus: Links
+    bleiben antippbar, mit Linkvorschau, auch als WhatsApp-Status ist es dort ein Textstatus
+  - **Alles andere** wird ein Bild, mit Musik ein Video. Das sehen Empfänger, ältere Versionen, Computer, iPhone und andere Netze ohne
+    Neues genau wie in der Vorschau. Stehen Links oder Erwähnungen darin, kommt der Text zusätzlich als Bildunterschrift mit
+  - ✕ und Zurück fragen nach, bevor ein begonnener Status verworfen wird
+  - Der Betrachter zeigt die Größe älterer Textstatus wie gewählt (bei weniger Platz kleiner statt abgeschnitten)
 - **Textstatus am Computer und im Browser** wie in der App: statt eines kleinen Dialogs der Status in voller Größe im
   Rahmen des Betrachters – getippt wird auf der Farbe, die Schrift so groß wie später (automatisch nach Länge, kleiner
   statt abgeschnitten). Oben ✕, „A“ kleiner/größer (auch Strg+Mausrad bzw. zwei Finger; Stufe 61, `textScale` an
   „storyPost“), „T“ für die Schrift und die Palette für die Farbe; unten wer ihn sieht, „Auch als …-Status“ und der runde
   Senden-Knopf (Strg+Enter). Erwähnungen und die Linkvorschau als Entwurf gibt es dort noch nicht – die Vorschau holt
   das Handy beim Posten (`desktop/src/renderer/panels.js` textStatusDialog)
-- **Sticker im Status:** Das Emoji-Werkzeug im Editor (Fotos und Videos) hat die Reiter „Emoji | Sticker“ wie das
+- **Sticker im Status:** Das Emoji-Werkzeug im Editor hat die Reiter „Emoji | Sticker“ wie das
   Emoji-Fach im Chat (der zuletzt gewählte bleibt). Antippen legt einen Sticker aus „Zuletzt benutzt“, Favoriten oder
   eigenen Paketen als Ebene aufs Bild (längste Seite 40 % der Bildbreite); er lässt sich wie ein Emoji verschieben, drehen,
   vergrößern und wegziehen und wird beim Senden eingebrannt – Empfänger, ältere Versionen, der Computer und ein
@@ -533,21 +539,18 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - Editor: Text, Emojis und Sticker verschieben, zoomen, drehen und auf den Papierkorb ziehen – **wie bei
   Instagram** reicht ein Finger auf der Ebene, der zweite darf irgendwo liegen (beide daneben:
   die zuletzt berührte Ebene); kleine Ebenen mit großzügiger Trefferfläche, leichtes Einrasten
-  mit Hilfslinien in der Mitte und bei 0°/90°, Schriftgröße beim Schreiben per Regler. Zeichnen
-  mit Farben, Bildunterschrift – beim Senden genau wie in der Vorschau ins Foto bzw. ins Video
-  eingebrannt
-- **Text hervorheben** (Status-Editor für Fotos und Videos): Beim Schreiben schaltet das „A“ oben
-  wie bei WhatsApp zwischen keiner Hervorhebung (Text mit leichtem Schatten wie bisher),
-  **Umrandung** um die Buchstaben (Stärke dünn/mittel/dick per Knopf daneben) und **Hintergrund**
-  – ein abgerundeter Kasten hinter jeder Zeile. Mit Hervorhebung wählt man unten, ob die Farben für
-  den Text oder für Umrandung bzw. Hintergrund gelten, und stellt deren **Deckkraft** per Regler ein
-  (10–100 %, Umrandung anfangs 100 %, Hintergrund 60 %). Die Farbe steht anfangs im Kontrast zur
-  Schrift (Schwarz um helle, Weiß um dunkle) und folgt ihr, bis man selbst eine wählt. Maße relativ
-  zur Schriftgröße, gedreht und vergrößert mit der Ebene; Vorschau und Einbrennen zeichnen dasselbe
-  (`ui/stories/StoryHighlight.kt`). Wie der Text selbst wird sie eingebrannt – Empfänger, ältere
-  Versionen und der Computer sehen sie ohne Neues. Emojis bekommen keine. Den Textstatus betrifft
-  sie nicht: Er wird nicht eingebrannt, sondern bei jedem Empfänger aus Text, Farbe und Schrift
-  gesetzt (eine Hervorhebung bräuchte dort ein neues Feld im Protokoll)
+  mit Hilfslinien in der Mitte und bei 0°/90°. Bildunterschrift – beim Senden genau wie in der Vorschau ins Foto bzw.
+  ins Video eingebrannt (Vorschau und Einbrennen nutzen denselben Zeichencode, `ui/stories/StoryOverlays.kt`)
+- **Zeichnen:** Stift, Marker (durchscheinend), Neon und Radierer, Strichbreite per Regler links, Farben samt eigener, Rückgängig.
+  Zeichnungen liegen unter Text und Stickern
+- **Text formatieren** (Status-Editor, Reiter über der Tastatur):
+  - **Schrift:** Klassisch, Serifen, Handschrift und sieben beigelegte (Plakat, Schreibmaschine, Pinsel, Comic, Elegant, Rund, Pixel;
+    SIL Open Font License, siehe [`lizenzen/schriften.txt`](lizenzen/schriften.txt))
+  - **Schnitt und Ausrichtung:** links, mittig, rechts; fett, kursiv, unterstrichen, durchgestrichen
+  - **Farbe:** 27 Farben und eine eigene über zwei Leisten (Farbton, hell bis dunkel)
+  - **Effekt:** Umrandung, Hintergrund (abgerundeter Kasten hinter jeder Zeile), Neon oder Schatten, jeweils mit Farbe, Stärke und
+    Deckkraft. Die Farbe passt sich der Schrift an, bis man selbst eine wählt (`ui/stories/StoryHighlight.kt`)
+  - **Größe** per Regler links oder mit zwei Fingern
 - Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten – wie bei WhatsApp und Instagram läuft der Status
   beim Loslassen nur weiter, ohne zu blättern (`ui/stories/StoryTaps.kt`); Antworten landen mit
   Status-Zitat im Chat, bei eigenen Status die Aufrufe. Im Querformat stehen neben „Antworten“ wie bei
@@ -642,17 +645,24 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Videos, bei langem Text und wenig Höhe ist die Karte klein mit dem Bild daneben. Am Computer und im
   Browser steht sie unter dem Text bzw. über der Bildunterschrift; ältere Versionen zeigen nur den Text
 - **Musik im Status (3DNS Music, freiwillig):** Ist unter Einstellungen > Erweitert > 3DNS Music ein
-  Server eingetragen, steht im Editor von Text-, Foto- und Video-Status ein Noten-Knopf. Die Auswahl
+  Server eingetragen (`https://music.warez.3dns.eu` steht schon da und lässt sich ändern), hat der Status-Editor einen Noten-Knopf. Die Auswahl
   zeigt „Läuft gerade“ und die Lieblingssongs, mit Suche nach Titel, Künstler und Album. Danach wählt
   man den **Ausschnitt** wie beim Zuschneiden eines Videos: Wellenform des Liedes mit zwei Griffen,
   Verschieben im Ganzen oder sekundenweise, die Auswahl läuft in Schleife (Vorschlag 30 Sekunden,
   höchstens 90, unter einem Video höchstens dessen Länge). Aus Text bzw. Foto wird damit ein **Video mit
   Ton** (H.264/AAC, MP4), bei einem Video ersetzt die Musik den Ton – so hören sie alle, auch mit
   älteren Versionen, am Computer, unter iOS und in WhatsApp. Cover, Titel und Künstler sind als Karte ins
-  Bild eingebrannt: auf Fotos und Videos eine Ebene wie ein Sticker (verschieben, vergrößern, drehen; im
-  Papierkorb ist auch die Musik weg), im Textstatus unter dem Text, ohne Text das Cover groß. Links
-  und Erwähnungen im Text stehen zusätzlich antippbar darunter, ohne Linkvorschau. Verschickt wird nur
+  Bild eingebrannt, eine Ebene wie ein Sticker (verschieben, vergrößern, drehen; im Papierkorb ist auch die
+  Musik weg). **Ein Tipp auf die Karte wechselt zwischen breit und dem Cover im Format 1:1**, hin und zurück.
+  Links und Erwähnungen im Text stehen zusätzlich antippbar darunter, ohne Linkvorschau. Verschickt wird nur
   der Ausschnitt, nie die Adresse des Servers. Auswählen geht nur in der Android-App
+- **Wetter im Status:** Der Sonnen-Knopf im Status-Editor legt eine Karte mit Ort, Temperatur, Wetterlage und Höchst- und
+  Tiefstwert aufs Bild, wie die Musikkarte breit oder im Format 1:1 (Tipp wechselt) und ebenso eingebrannt. Den Ort sucht man, nimmt
+  einen der letzten vier oder den aktuellen Standort (einmalig, ungefähr). Grad Celsius oder Fahrenheit je nach Gerät. Die Daten
+  kommen von [wetter.3xd.eu](https://wetter.3xd.eu) (Deutscher Wetterdienst, Open-Meteo; Orte OpenStreetMap), ohne Konto und
+  Schlüssel. Gefragt wird erst, wenn man einen Ort sucht oder antippt; der Standort geht auf etwa einen Kilometer gerundet hin. Ab
+  Werk an, abschaltbar unter Einstellungen > Erweitert („Wetter im Status“; das vergisst auch die letzten Orte)
+  (`integrations/WeatherServer.kt`, `ui/stories/WeatherCard.kt`)
 - Wer den Status sieht: Meine Kontakte, außer …, nur teilen mit …; Videos kommen P2P in Blöcken
 - Neue Kontakte sehen auch laufende Status von vor dem Hinzufügen (mit ihrer Restlaufzeit);
   gelöschte oder blockierte Kontakte verschwinden aus „Aktuelles"
@@ -1291,8 +1301,8 @@ dabei (aktuell Stufe 57); mit älterer App ist es gesperrt und sagt warum.
 
 ## Musik und KI-Assistent
 
-Beides ist freiwillig, aus und unter Einstellungen > Erweitert zu finden. Man trägt die Adresse des eigenen
-Servers und ein API-Token ein; „Verbindung testen“ sagt, ob beides stimmt. Adresse und Token bleiben auf
+Beides ist freiwillig, aus und unter Einstellungen > Erweitert zu finden. Man trägt die Adresse des Servers (die von 3DNS steht
+schon da) und ein API-Token ein; „Verbindung testen“ sagt, ob beides stimmt. Adresse und Token bleiben auf
 diesem Gerät (das Token mit dem Schlüssel des Android Keystore verschlüsselt), nicht im Backup und nicht
 auf den anderen eigenen Geräten. Nur https; Weiterleitungen folgt die App nicht, damit das Token nie an
 einen anderen Server geht. Ist ein Proxy eingeschaltet, gehen die Anfragen darüber.
@@ -1300,7 +1310,7 @@ einen anderen Server geht. Ist ein Proxy eingeschaltet, gehen die Anfragen darü
 - **3DNS Music:** Musik im Status, siehe [Status](#status-stories)
 - **KI-Assistent:** antwortet in Chats, in denen man ihn einschaltet (Zeile „KI-Assistent“ in der Info von
   Kontakt, Gruppe oder Netz-Chat) – auch in WhatsApp, Signal, Matrix und den anderen verbundenen Netzen.
-  Server ist 3DNS LLM oder jeder mit OpenAI-Schnittstelle (`/v1/chat/completions`)
+  Server ist 3DNS LLM (`https://llm.3dns.eu/v1`, voreingetragen) oder jeder mit OpenAI-Schnittstelle (`/v1/chat/completions`)
   - **Nur auf Zuruf:** Jemand im Chat schreibt „@ki“ (auch „@ai“, „@llm“) oder antwortet auf eine
     Nachricht des Assistenten. Das gilt auch für eigene Nachrichten, auch vom Computer
   - **Auf jede Nachricht:** nur in Einzelchats. Kommen mehrere kurz nacheinander, gibt es eine Antwort;
@@ -1309,11 +1319,22 @@ einen anderen Server geht. Ist ein Proxy eingeschaltet, gehen die Anfragen darü
     antwortet er nie, damit sich zwei Assistenten nicht endlos schreiben; höchstens 20 Antworten je Chat
     und Stunde. Auf Nachrichten, die älter als 15 Minuten sind oder vor dem Einschalten kamen, antwortet
     er nicht
-  - Ans Modell gehen die letzten 24 Textnachrichten des Chats bzw. Threads mit Namen, keine Bilder und nichts zum
-    einmaligen Ansehen, dazu feste Regeln (keine Zusagen, nicht als Mensch ausgeben) und eigene
-    Anweisungen. „Websuche erlauben“ nutzt die öffentlichen Werkzeuge eines 3DNS-LLM-Servers
+  - Ans Modell gehen die letzten 24 Nachrichten des Chats bzw. Threads mit Namen, nichts zum einmaligen Ansehen, dazu feste
+    Regeln (keine Zusagen, nicht als Mensch ausgeben) und eigene Anweisungen. Antwortet jemand auf eine Nachricht, steht sie als
+    Zitat dabei. „Websuche erlauben“ nutzt die öffentlichen Werkzeuge eines 3DNS-LLM-Servers
+  - **Bilder ansehen** (an, abschaltbar): Wer ihn nach einem Bild fragt – als Antwort darauf, in der Bildunterschrift oder kurz
+    danach – bekommt eine Antwort dazu. Auf ein Bild ohne Text antwortet er nie. Höchstens drei Bilder je Antwort, verkleinert auf
+    1280 Pixel und ohne Kameradaten; Sticker und Einmal-Fotos nie. Versteht das Modell keine Bilder, antwortet er ohne sie
+  - **Nachdenken (Effort):** Automatisch, Aus, Niedrig, Mittel, Hoch, Sehr hoch (`reasoning_effort`); bei den hohen Stufen wartet die
+    App länger auf die Antwort
   - Nicht in anonymen Gruppen, Broadcast-Listen, Communitys, Kanälen und ohne Schreibrecht. Er läuft nur auf
     dem Hauptgerät; im Hintergrund hält eine laufende Antwort die App wach (`integrations/`)
+- **Sprachnachrichten in Text** (unter KI-Assistent, aus): Sprachnachrichten bekommen den Knopf „In Text umwandeln“. Erst beim Antippen
+  geht die Aufnahme an den Server (`/v1/audio/transcriptions`); der Text steht dann in der Blase, lässt sich kopieren, bleibt auf diesem
+  Gerät und verschwindet mit der Nachricht. Nicht für Einmal-Sprachnachrichten
+- **Nachrichten vorlesen** (unter KI-Assistent, aus): Nachricht gedrückt halten, ⋮ → „Vorlesen“ (`/v1/audio/speech`). Lange Texte kommen in
+  Stücken, damit es bald losgeht; Emojis und Formatierungszeichen fallen weg. Oben im Chat steht eine Leiste zum Beenden, die Stimme
+  wählt man aus der Liste des Servers. Beides geht auch mit ausgeschaltetem Assistenten und auf jedem Gerät
 
 ## Sprache
 

@@ -31,6 +31,9 @@ data class MusicPrefs(val enabled: Boolean = false, val url: String = "", val to
     val active: Boolean get() = enabled && complete
 }
 
+/** Wetterkarte im Status ([WeatherServer]); ab Werk an, denn gefragt wird erst, wenn jemand einen Ort wählt. */
+data class WeatherPrefs(val enabled: Boolean = true, val places: List<WeatherPlace> = emptyList())
+
 /** Wann der Assistent in einem Chat antwortet. */
 enum class AssistantMode(val id: String) {
     OFF("aus"),
@@ -42,7 +45,25 @@ enum class AssistantMode(val id: String) {
     EVERY("alle"),
 }
 
-/** Zugang zum Sprachmodell und wie der Assistent antwortet. */
+/**
+ * Wie gründlich das Modell vor der Antwort nachdenkt (`reasoning_effort`). [value] = Wert der Schnittstelle, null = der Server
+ * entscheidet; [patienceMs] = so lange darf eine Antwort dann dauern.
+ */
+enum class AssistantEffort(val id: String, val value: String?, val patienceMs: Int) {
+    AUTO("auto", null, 150_000),
+    OFF("off", "none", 150_000),
+    LOW("low", "low", 150_000),
+    MEDIUM("medium", "medium", 150_000),
+    HIGH("high", "high", 300_000),
+    XHIGH("xhigh", "xhigh", 480_000),
+    ;
+
+    companion object {
+        fun of(id: String?): AssistantEffort = entries.firstOrNull { it.id == id } ?: AUTO
+    }
+}
+
+/** Zugang zum Sprachmodell, wie der Assistent antwortet und was der Server sonst noch tut (Sprachnachrichten in Text, Vorlesen). */
 data class AssistantPrefs(
     val enabled: Boolean = false,
     val url: String = "",
@@ -52,6 +73,15 @@ data class AssistantPrefs(
     val instructions: String = "",
     /** Websuche und andere öffentliche Werkzeuge des Servers erlauben (`werkzeuge` von 3DNS LLM; andere Server überlesen es). */
     val web: Boolean = false,
+    val effort: AssistantEffort = AssistantEffort.AUTO,
+    /** Bilder im Chat mitschicken, wenn er antwortet ([AssistantRules.pictures]). */
+    val pictures: Boolean = true,
+    /** Knopf an Sprachnachrichten, der sie in Text umwandelt ([Transcripts]). */
+    val transcribe: Boolean = false,
+    /** „Vorlesen“ bei Nachrichten ([ReadAloud]). */
+    val speak: Boolean = false,
+    /** Stimme zum Vorlesen; leer = die erste des Servers. */
+    val voice: String = "",
     /** Seit wann er eingeschaltet ist – auf Nachrichten davor antwortet er nicht. */
     val since: Long = 0,
     /** Chats mit Assistent (nach Kennung); alle anderen sind aus. */
@@ -61,6 +91,10 @@ data class AssistantPrefs(
     val complete: Boolean get() = url.isNotEmpty()
     val active: Boolean get() = enabled && complete
 
+    /** Beides braucht nur den Server, nicht den Assistenten – und geht auf jedem Gerät. */
+    val canTranscribe: Boolean get() = complete && transcribe
+    val canSpeak: Boolean get() = complete && speak
+
     /** Der Assistent in diesem Chat; null = aus. */
     fun chat(conversationId: String): AssistantChat? =
         if (active) chats[conversationId]?.let { it.copy(since = maxOf(it.since, since)) } else null
@@ -69,13 +103,15 @@ data class AssistantPrefs(
 }
 
 /**
- * Dienste auf eigenen Servern unter Einstellungen → Erweitert: 3DNS Music (Musik im Status) und der KI-Assistent. Je Gerät, ohne
+ * Dienste unter Einstellungen → Erweitert: Wetter und 3DNS Music (beides im Status) und der KI-Assistent. Je Gerät, ohne
  * Abgleich und nicht im Backup; die Token liegen mit dem Keystore-Schlüssel versiegelt ([IdentityStore.encrypt]).
  */
 class IntegrationSettings(context: Context, scope: CoroutineScope, private val vault: IdentityStore) {
     private val store = context.integrationStore
 
     private object Keys {
+        val weatherOn = booleanPreferencesKey("weather_on")
+        val weatherPlaces = stringPreferencesKey("weather_places")
         val musicOn = booleanPreferencesKey("music_on")
         val musicUrl = stringPreferencesKey("music_url")
         val musicToken = stringPreferencesKey("music_token")
@@ -85,8 +121,29 @@ class IntegrationSettings(context: Context, scope: CoroutineScope, private val v
         val aiModel = stringPreferencesKey("ai_model")
         val aiInstructions = stringPreferencesKey("ai_instructions")
         val aiWeb = booleanPreferencesKey("ai_web")
+        val aiEffort = stringPreferencesKey("ai_effort")
+        val aiPictures = booleanPreferencesKey("ai_pictures")
+        val aiTranscribe = booleanPreferencesKey("ai_transcribe")
+        val aiSpeak = booleanPreferencesKey("ai_speak")
+        val aiVoice = stringPreferencesKey("ai_voice")
         val aiChats = stringPreferencesKey("ai_chats")
         val aiSince = longPreferencesKey("ai_since")
+    }
+
+    val weather: StateFlow<WeatherPrefs> = store.data
+        .map { WeatherPrefs(it[Keys.weatherOn] ?: true, WeatherPlaces.decode(it[Keys.weatherPlaces])) }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.IO)
+        .stateIn(scope, SharingStarted.Eagerly, WeatherPrefs())
+
+    /** Ausschalten vergisst auch die zuletzt gewählten Orte. */
+    suspend fun setWeatherEnabled(on: Boolean) = edit {
+        it[Keys.weatherOn] = on
+        if (!on) it.remove(Keys.weatherPlaces)
+    }
+
+    suspend fun addWeatherPlace(place: WeatherPlace) = edit {
+        it[Keys.weatherPlaces] = WeatherPlaces.encode(WeatherPlaces.add(WeatherPlaces.decode(it[Keys.weatherPlaces]), place))
     }
 
     // Erst nach dem Start gelesen (Keystore): Bis dahin gelten beide als aus.
@@ -106,6 +163,11 @@ class IntegrationSettings(context: Context, scope: CoroutineScope, private val v
                 model = it[Keys.aiModel].orEmpty(),
                 instructions = it[Keys.aiInstructions].orEmpty(),
                 web = it[Keys.aiWeb] ?: false,
+                effort = AssistantEffort.of(it[Keys.aiEffort]),
+                pictures = it[Keys.aiPictures] ?: true,
+                transcribe = it[Keys.aiTranscribe] ?: false,
+                speak = it[Keys.aiSpeak] ?: false,
+                voice = it[Keys.aiVoice].orEmpty(),
                 since = it[Keys.aiSince] ?: 0,
                 chats = AssistantChats.decode(it[Keys.aiChats]),
             )
@@ -124,13 +186,16 @@ class IntegrationSettings(context: Context, scope: CoroutineScope, private val v
 
     suspend fun setMusicEnabled(on: Boolean) = edit { it[Keys.musicOn] = on }
 
-    /** Zugang speichern; leere Adresse entfernt ihn samt Token, Modell und Chats und schaltet aus. */
+    /** Zugang speichern; leere Adresse entfernt ihn samt Token, Modell und Chats und schaltet alles aus, was ihn braucht. */
     suspend fun saveAssistant(url: String, token: String, model: String, enabled: Boolean) = edit {
+        val before = it[Keys.aiUrl].orEmpty()
         switchAssistant(it, enabled && url.isNotEmpty())
         it[Keys.aiUrl] = url
         it[Keys.aiToken] = seal(token)
         it[Keys.aiModel] = model
-        if (url.isEmpty()) it.remove(Keys.aiChats)
+        // Stimmen gehören zum Server.
+        if (url != before) it.remove(Keys.aiVoice)
+        if (url.isEmpty()) listOf(Keys.aiChats, Keys.aiTranscribe, Keys.aiSpeak).forEach { key -> it.remove(key) }
     }
 
     suspend fun setAssistantEnabled(on: Boolean) = edit { switchAssistant(it, on) }
@@ -143,6 +208,11 @@ class IntegrationSettings(context: Context, scope: CoroutineScope, private val v
     suspend fun setAssistantModel(model: String) = edit { it[Keys.aiModel] = model }
     suspend fun setAssistantInstructions(text: String) = edit { it[Keys.aiInstructions] = text.trim().take(AssistantRules.MAX_INSTRUCTIONS) }
     suspend fun setAssistantWeb(on: Boolean) = edit { it[Keys.aiWeb] = on }
+    suspend fun setAssistantEffort(effort: AssistantEffort) = edit { it[Keys.aiEffort] = effort.id }
+    suspend fun setAssistantPictures(on: Boolean) = edit { it[Keys.aiPictures] = on }
+    suspend fun setTranscribe(on: Boolean) = edit { it[Keys.aiTranscribe] = on }
+    suspend fun setSpeak(on: Boolean) = edit { it[Keys.aiSpeak] = on }
+    suspend fun setVoice(voice: String) = edit { it[Keys.aiVoice] = voice }
 
     suspend fun setAssistantMode(conversationId: String, mode: AssistantMode) = edit {
         val chats = AssistantChats.decode(it[Keys.aiChats])

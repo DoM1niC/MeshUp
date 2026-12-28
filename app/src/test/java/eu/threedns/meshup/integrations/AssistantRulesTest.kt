@@ -52,7 +52,7 @@ class AssistantRulesTest {
     fun `nur auf echte Textnachrichten`() {
         val mode = AssistantMode.EVERY
         assertFalse(AssistantRules.triggers(m("Hallo").copy(kind = MessageKind.SYSTEM), mode, false))
-        assertFalse(AssistantRules.triggers(m("Hallo").copy(kind = MessageKind.IMAGE), mode, false))
+        assertFalse(AssistantRules.triggers(m("Hallo").copy(kind = MessageKind.VOICE), mode, false))
         assertFalse(AssistantRules.triggers(m("Hallo").copy(deleted = true), mode, false))
         assertFalse(AssistantRules.triggers(m("  "), mode, false))
         assertFalse(AssistantRules.triggers(m("Hallo").copy(forwarded = true), mode, false))
@@ -141,6 +141,73 @@ class AssistantRulesTest {
             ),
             history,
         )
+    }
+
+    private fun photo(id: String, text: String? = null, at: Long = now) = m(text, id, at = at).copy(kind = MessageKind.IMAGE, mediaPath = "/m/$id.jpg")
+
+    @Test
+    fun `auf ein Bild antwortet er nur mit Worten dazu`() {
+        assertFalse(AssistantRules.triggers(photo("b"), AssistantMode.EVERY, false))
+        assertTrue(AssistantRules.triggers(photo("b", "Was ist das?"), AssistantMode.EVERY, false))
+        assertFalse(AssistantRules.triggers(photo("b", "Was ist das?"), AssistantMode.CALLED, false))
+        assertTrue(AssistantRules.triggers(photo("b", "@ki was ist das?"), AssistantMode.CALLED, false))
+        assertFalse(AssistantRules.triggers(photo("b", "@ki was ist das?").copy(viewOnce = true), AssistantMode.CALLED, false))
+    }
+
+    @Test
+    fun `welche Bilder er sieht`() {
+        val old = photo("alt")
+        val texts = (1..12).map { m("$it", "t$it") }
+        val question = m("@ki was ist das?", "q")
+        // Zu weit oben: nur, wenn die Frage darauf antwortet.
+        assertEquals(emptyList<MessageEntity>(), AssistantRules.pictures(listOf(old) + texts + question, null))
+        assertEquals(listOf(old), AssistantRules.pictures(listOf(old) + texts + question, old))
+        // Das eigene zuerst, dann das zitierte, dann die neuesten – höchstens drei, jedes einmal.
+        val own = photo("own", "@ki und das?")
+        val chat = listOf(photo("a"), photo("b"), photo("c"), own)
+        assertEquals(listOf("own", "a", "c"), AssistantRules.pictures(chat, chat[0]).map { it.id })
+        // Sticker, Gelöschtes, Einmaliges und Fehlendes nie.
+        val hidden = listOf(photo("1").copy(sticker = "{}"), photo("2").copy(deleted = true), photo("3").copy(viewOnce = true), photo("4").copy(mediaPath = null))
+        assertEquals(emptyList<MessageEntity>(), AssistantRules.pictures(hidden + question, hidden[2]))
+    }
+
+    @Test
+    fun `Bilder stehen nummeriert im Verlauf und hängen in dieser Reihenfolge an`() {
+        val images = mapOf("b1" to "data:1", "b3" to "data:3")
+        val history = AssistantRules.history(
+            listOf(photo("b1", "Schau"), m("🤖 Schön", "a", outgoing = true), photo("b2"), photo("b3", "@ki und das?")),
+            images,
+        ) { "Anna" }
+        assertEquals(
+            listOf(
+                LlmMessage("user", "Anna: [Bild 1] Schau", listOf("data:1")),
+                LlmMessage("assistant", "Schön"),
+                LlmMessage("user", "Anna: [Bild]\nAnna: [Bild 2] @ki und das?", listOf("data:3")),
+            ),
+            history,
+        )
+    }
+
+    @Test
+    fun `worauf die Frage antwortet, steht dabei`() {
+        val old = photo("alt", "Urlaub")
+        val near = photo("b", at = now - 5)
+        val question = m("@ki was ist das?", "q").copy(replyToId = "alt")
+        val history = AssistantRules.history(listOf(near, question), mapOf("alt" to "data:alt", "b" to "data:b"), quoted = old) { "Anna" }
+        assertEquals(
+            listOf(LlmMessage("user", "Anna: [Bild 1]\nAnna (Antwort auf Anna: „[Bild 2] Urlaub“): @ki was ist das?", listOf("data:b", "data:alt"))),
+            history,
+        )
+        // Steht das Zitierte im Verlauf, hängt sein Bild nur dort an.
+        val inside = AssistantRules.history(listOf(near, question.copy(replyToId = "b")), mapOf("b" to "data:b"), quoted = near) { "Anna" }
+        assertEquals(listOf(LlmMessage("user", "Anna: [Bild 1]\nAnna (Antwort auf Anna: „[Bild 1]“): @ki was ist das?", listOf("data:b"))), inside)
+    }
+
+    @Test
+    fun `Sprachnachrichten nur mit schon umgewandeltem Text`() {
+        val voices = listOf(m(null, "v1").copy(kind = MessageKind.VOICE), m(null, "v2").copy(kind = MessageKind.VOICE), m("@ki?", "q"))
+        val history = AssistantRules.history(voices, transcript = { if (it.id == "v1") "Ich komme später" else null }) { "Anna" }
+        assertEquals("Anna: [Sprachnachricht] Ich komme später\nAnna: [Sprachnachricht]\nAnna: @ki?", history.single().text)
     }
 
     @Test

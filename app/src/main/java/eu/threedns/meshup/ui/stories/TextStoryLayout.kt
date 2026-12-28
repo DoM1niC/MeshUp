@@ -6,6 +6,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.data.Stories
@@ -24,10 +25,12 @@ object TextStoryLayout {
     /** Text neben einer Linkvorschau: höchstens so groß – die Karte ist der Blickfang, der Text steht darunter (wie WhatsApp). */
     private val WITH_CARD = 22.sp
 
+    /** Automatische Größe nach Länge; [card]: mit Linkvorschau. */
+    fun autoSize(text: String, card: Boolean): TextUnit = textStorySize(text).let { if (card && it > WITH_CARD) WITH_CARD else it }
+
     /** Bewusst ohne LocalTextStyle (dort stünde die Laufweite aus dem Theme, die das Eingabefeld nicht hat). */
     fun style(text: String, font: Int, scale: Float, color: Color = Color.White, card: Boolean = false): TextStyle {
-        val auto = textStorySize(text)
-        val size = (if (card && auto > WITH_CARD) WITH_CARD else auto) * scale
+        val size = autoSize(text, card) * scale
         return TextStyle(
             color = color,
             fontSize = size,

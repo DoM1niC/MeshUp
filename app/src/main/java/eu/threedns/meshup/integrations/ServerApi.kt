@@ -6,6 +6,9 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -13,6 +16,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URISyntaxException
+import java.util.UUID
 
 /** Adresse eines eigenen Servers (3DNS Music, KI), wie sie jemand eintippt oder aus dem Browser kopiert. */
 object ServerUrl {
@@ -67,8 +71,8 @@ enum class ServerFailure {
     UNEXPECTED,
 }
 
-/** [detail]: Status, Ziel der Weiterleitung bzw. Text des Servers – nie das Token. */
-class ServerException(val failure: ServerFailure, val detail: String = "", val retryAfterMs: Long = 0) :
+/** [detail]: Status, Ziel der Weiterleitung bzw. Text des Servers – nie das Token. [status]: HTTP-Status, 0 = keiner. */
+class ServerException(val failure: ServerFailure, val detail: String = "", val retryAfterMs: Long = 0, val status: Int = 0) :
     IOException("$failure${if (detail.isEmpty()) "" else ": $detail"}")
 
 /**
@@ -82,7 +86,11 @@ class ServerApi(private val base: String, private val token: String, private val
 
     suspend fun get(path: String, accept: String = "application/json", limit: Int = MAX_JSON): Answer = request("GET", path, null, accept, limit)
 
-    suspend fun postJson(path: String, body: String): Answer = request("POST", path, body.encodeToByteArray(), "application/json", MAX_JSON)
+    suspend fun postJson(path: String, body: String, accept: String = "application/json", limit: Int = MAX_JSON): Answer =
+        request("POST", path, body.encodeToByteArray(), accept, limit)
+
+    /** Formular mit einer Datei (Erkennung von Sprache); Antwort als JSON. */
+    suspend fun postForm(path: String, form: MultipartForm): Answer = request("POST", path, form.bytes(), "application/json", MAX_JSON, form.contentType)
 
     /**
      * Datei nach [target] laden, höchstens [limit] Bytes. [wanted] entscheidet nach den Kopfzeilen (Länge in Bytes, −1 = unbekannt),
@@ -118,8 +126,8 @@ class ServerApi(private val base: String, private val token: String, private val
         true
     }
 
-    private suspend fun request(method: String, path: String, body: ByteArray?, accept: String, limit: Int): Answer =
-        exchange(method, path, body, accept) { connection ->
+    private suspend fun request(method: String, path: String, body: ByteArray?, accept: String, limit: Int, type: String = JSON): Answer =
+        exchange(method, path, body, accept, type) { connection ->
             Answer(connection.inputStream.use { it.readUpTo(limit) }, connection.contentType.orEmpty().lowercase())
         }
 
@@ -129,6 +137,7 @@ class ServerApi(private val base: String, private val token: String, private val
         path: String,
         body: ByteArray?,
         accept: String,
+        type: String = JSON,
         read: (HttpURLConnection) -> T,
     ): T = withContext(Dispatchers.IO) {
         val connection = try {
@@ -156,7 +165,7 @@ class ServerApi(private val base: String, private val token: String, private val
             if (body != null) {
                 connection.doOutput = true
                 connection.setFixedLengthStreamingMode(body.size)
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                connection.setRequestProperty("Content-Type", type)
                 connection.outputStream.use { it.write(body) }
             }
             val status = connection.responseCode
@@ -176,12 +185,17 @@ class ServerApi(private val base: String, private val token: String, private val
     private fun failure(connection: HttpURLConnection, status: Int): ServerException {
         val retry = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(0, 3600)?.times(1000) ?: 0
         return when (status) {
-            in 300..399 -> ServerException(ServerFailure.MOVED, connection.getHeaderField("Location").orEmpty().take(200))
-            401, 403 -> ServerException(ServerFailure.DENIED, "HTTP $status")
-            429, 503 -> ServerException(ServerFailure.BUSY, "HTTP $status", retry)
-            else -> ServerException(ServerFailure.UNEXPECTED, "HTTP $status")
+            in 300..399 -> ServerException(ServerFailure.MOVED, connection.getHeaderField("Location").orEmpty().take(200), status = status)
+            401, 403 -> ServerException(ServerFailure.DENIED, "HTTP $status", status = status)
+            429, 503 -> ServerException(ServerFailure.BUSY, "HTTP $status", retry, status)
+            else -> ServerException(ServerFailure.UNEXPECTED, listOfNotNull("HTTP $status", reason(connection)).joinToString(": "), status = status)
         }
     }
+
+    /** Was der Server als Grund nennt (falsches Modell, unbekannte Stimme …), kurz und ohne das Token. */
+    private fun reason(connection: HttpURLConnection): String? = runCatching {
+        ServerErrors.message(connection.errorStream?.use { it.readUpTo(MAX_ERROR) }?.decodeToString().orEmpty(), token)
+    }.getOrNull()
 
     private fun InputStream.readUpTo(limit: Int): ByteArray {
         val out = ByteArrayOutputStream()
@@ -197,5 +211,57 @@ class ServerApi(private val base: String, private val token: String, private val
     companion object {
         private const val CONNECT_TIMEOUT_MS = 10_000
         const val MAX_JSON = 2 * 1024 * 1024
+        private const val MAX_ERROR = 64 * 1024
+        private const val JSON = "application/json; charset=utf-8"
+    }
+}
+
+/** Fehlertexte der OpenAI-Schnittstelle (`{"error": {"message": …}}`) und ihrer Verwandten – rein, für Tests. */
+object ServerErrors {
+    private const val MAX = 160
+
+    fun message(body: String, token: String = ""): String? {
+        val root = try {
+            Json.parseToJsonElement(body) as? JsonObject
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        val error = root["error"]
+        val text = listOf((error as? JsonObject)?.get("message"), error, root["message"], root["detail"])
+            .firstNotNullOfOrNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim()?.takeIf(String::isNotEmpty) } ?: return null
+        val clean = (if (token.length >= 4) text.replace(token, "…") else text).replace(Regex("\\s+"), " ")
+        return if (clean.length > MAX) clean.take(MAX).trimEnd() + "…" else clean
+    }
+}
+
+/** Formular für das Hochladen einer Datei (multipart/form-data) – rein, für Tests. */
+class MultipartForm(private val boundary: String = "meshup-" + UUID.randomUUID().toString().replace("-", "")) {
+    private val out = ByteArrayOutputStream()
+
+    val contentType: String get() = "multipart/form-data; boundary=$boundary"
+
+    /** [name] kommt nur aus dem Code, [value] darf alles sein. */
+    fun field(name: String, value: String) = apply {
+        head("name=\"$name\"", null)
+        out.write(value.encodeToByteArray())
+        out.write(END)
+    }
+
+    fun file(name: String, fileName: String, type: String, bytes: ByteArray) = apply {
+        head("name=\"$name\"; filename=\"$fileName\"", type)
+        out.write(bytes)
+        out.write(END)
+    }
+
+    fun bytes(): ByteArray = out.toByteArray() + "--$boundary--\r\n".encodeToByteArray()
+
+    private fun head(disposition: String, type: String?) {
+        out.write("--$boundary\r\nContent-Disposition: form-data; $disposition\r\n".encodeToByteArray())
+        if (type != null) out.write("Content-Type: $type\r\n".encodeToByteArray())
+        out.write(END)
+    }
+
+    private companion object {
+        val END = "\r\n".encodeToByteArray()
     }
 }

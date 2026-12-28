@@ -1,77 +1,68 @@
 package eu.threedns.meshup.ui.stories
 
-import androidx.compose.foundation.layout.width
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import eu.threedns.meshup.ui.components.rememberWindowShape
-import eu.threedns.meshup.ui.components.KeepPortrait
-import eu.threedns.meshup.ui.components.keepScreenOnWhile
-import eu.threedns.meshup.ui.components.rememberPlayerRunning
-import eu.threedns.meshup.ui.components.safeSides
-import eu.threedns.meshup.ui.components.safeTop
-import eu.threedns.meshup.ui.components.safeBottom
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.WindowInsets
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Opacity
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -88,7 +79,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -97,17 +87,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -119,27 +104,24 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.MediaItem
@@ -155,20 +137,28 @@ import eu.threedns.meshup.data.Stories
 import eu.threedns.meshup.data.StoryPrivacy
 import eu.threedns.meshup.files.ClipRange
 import eu.threedns.meshup.files.VideoTrim
+import eu.threedns.meshup.integrations.Weather
 import eu.threedns.meshup.ui.chat.EmojiPickerSheet
 import eu.threedns.meshup.ui.chat.StickerTabActions
 import eu.threedns.meshup.ui.chat.VideoTrimDialog
+import eu.threedns.meshup.ui.components.KeepPortrait
+import eu.threedns.meshup.ui.components.keepScreenOnWhile
 import eu.threedns.meshup.ui.components.rememberEmoticonTyping
+import eu.threedns.meshup.ui.components.rememberPlayerRunning
+import eu.threedns.meshup.ui.components.rememberWindowShape
+import eu.threedns.meshup.ui.components.safeBottom
+import eu.threedns.meshup.ui.components.safeSides
+import eu.threedns.meshup.ui.components.safeTop
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.StickerEditor
 import eu.threedns.meshup.ui.nav.StoryPrivacySettings
 import eu.threedns.meshup.ui.theme.LightSystemBarIcons
 import eu.threedns.meshup.ui.theme.MeshTheme
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 private enum class EditMode { NONE, TEXT, DRAW }
 
@@ -188,12 +178,38 @@ internal class StoryDraft : ViewModel() {
     var creatingSince: Long? = null
     /** Zuletzt gewählter Reiter im Fach (0 Emoji, 1 Sticker). */
     var pickerTab = 0
+    /** Hintergrund ohne Foto ([StoryCanvas]). */
+    var fill by mutableStateOf(StoryCanvas.FILLS.first())
+    val musicCard = CardShape()
+    val weatherCard = CardShape()
+    /** Wetter auf der Karte ([WeatherCard]) – zum Neuzeichnen beim Formatwechsel. */
+    var weather: Weather? = null
 }
 
+/** Format einer Karte (Musik, Wetter) auf dem Status. */
+internal class CardShape {
+    /** 1:1 statt breit; null = noch keine Karte da gewesen. */
+    var square by mutableStateOf<Boolean?>(null)
+    /** Höhe der Karte vor und nach dem Verschieben beim letzten Formatwechsel; null = nicht verschoben. */
+    var moved: Pair<Float, Float>? = null
+}
+
+/** Fotos als Ebene: Kennung ihrer Bilder in [StoryDraft.stickers] – sie gehören nicht zur Sticker-Sammlung. */
+private const val PHOTO_LAYER = "photo:"
+
+/** Längste Seite eines Fotos als Ebene (Pixel) und sein Maßstab am Anfang – rund zwei Drittel der Bildbreite. */
+private const val PHOTO_MAX_SIDE = 1280
+private const val PHOTO_SCALE = 1.6f
+
 /**
- * Status-Editor wie bei WhatsApp: Foto oder Video, darauf Text, Emojis und Sticker (verschieben, mit zwei Fingern
- * vergrößern und drehen – der zweite Finger darf irgendwo liegen –, zum Löschen auf den Papierkorb ziehen),
- * Zeichnen mit Farben. Beim Senden wird alles ins Foto bzw. ins Video eingebrannt, genau wie in der Vorschau.
+ * Status-Editor wie bei Instagram: Foto, Video oder eine Farbfläche, darauf Text ([StoryTextEditor]), Emojis, Sticker und
+ * weitere Fotos (verschieben, mit zwei Fingern vergrößern und drehen – der zweite Finger darf irgendwo liegen –, zum Löschen auf
+ * den Papierkorb ziehen), Zeichnen mit mehreren Pinseln. Beim Senden wird alles ins Foto bzw. ins Video eingebrannt, genau wie in
+ * der Vorschau.
+ *
+ * [canvasText] nicht null: Textstatus – statt eines Fotos eine Farbfläche ([StoryCanvas]), das Schreiben beginnt gleich, vorbelegt
+ * mit diesem Text (etwa ein an MeshUp geteilter Link). Schlichter Text geht als echter Textstatus mit Linkvorschau raus, alles
+ * andere als Bild, mit Musik als Video.
  *
  * Videos lassen sich zuschneiden (Schere oben, [VideoTrimDialog]): Anfang und Ende, höchstens [Stories.MAX_VIDEO_MS]. Ist
  * das Video länger, öffnet sich der Zuschnitt gleich – mit den ersten 90 s, verschieben und ändern geht, länger nie. Die
@@ -202,12 +218,14 @@ internal class StoryDraft : ViewModel() {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StoryEditorScreen(
-    uriString: String,
-    video: Boolean,
+    uriString: String = "",
+    video: Boolean = false,
     /** Weitere Fotos/Videos, die danach je in einem eigenen Editor folgen (mehrere geteilte). */
     queue: List<eu.threedns.meshup.ui.nav.StoryQueueItem> = emptyList(),
     initialCaption: String = "",
+    canvasText: String? = null,
 ) {
+    val canvas = canvasText != null
     // Schwarzer Bildschirm: helle Symbole in den Systemleisten, auch im hellen Design.
     LightSystemBarIcons()
     val container = LocalContainer.current
@@ -231,7 +249,7 @@ fun StoryEditorScreen(
     var trimOffered by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(uri) {
         // Zurück aus „Sticker erstellen“: schon geladen (ein gedrehtes Foto bliebe sonst nicht gedreht).
-        if (aspect != null) return@LaunchedEffect
+        if (canvas || aspect != null) return@LaunchedEffect
         if (video) {
             val info = withContext(Dispatchers.IO) { container.compressor.probe(uri) }
             aspect = info?.let { if (it.height > 0) it.width.toFloat() / it.height else null } ?: (9f / 16f)
@@ -256,10 +274,15 @@ fun StoryEditorScreen(
     val overlays = work.overlays
     val strokes = work.strokes
     var drawing by remember { mutableStateOf<List<Offset>?>(null) }
-    var mode by remember { mutableStateOf(EditMode.NONE) }
-    var editingId by remember { mutableStateOf<Int?>(null) }
+    var mode by rememberSaveable { mutableStateOf(if (canvas) EditMode.TEXT else EditMode.NONE) }
+    var editingId by rememberSaveable { mutableStateOf<Int?>(null) }
+    // Vorbelegter Text der Farbfläche – nur für die erste Textebene.
+    var firstText by rememberSaveable { mutableStateOf(canvasText.orEmpty()) }
     var nextId by work::nextId
     var drawColor by remember { mutableIntStateOf(StoryOverlayStyle.COLORS[2]) }
+    var brush by remember { mutableStateOf(StoryBrush.PEN) }
+    var strokeWidth by remember { mutableFloatStateOf(StoryOverlayStyle.STROKE_WIDTH) }
+    var pickFill by remember { mutableStateOf(false) }
     // Bildunterschrift: Emoticons wie „:)“ beim Tippen zu Emojis wie im Eingabefeld des Chats; geteilter Text bleibt.
     val caption = rememberEmoticonTyping(settings.emoticons, initialCaption, maxLength = Stories.MAX_TEXT)
     // „@“ in der Bildunterschrift: wer den Status sehen darf (StoryMentions.kt).
@@ -268,12 +291,13 @@ fun StoryEditorScreen(
     // Linkvorschau zur Bildunterschrift wie im Eingabefeld des Chats (geht mit dem Status mit, „×“ verwirft sie). Der Text
     // wird nur im Effekt gelesen – sonst setzte jeder Tastendruck den ganzen Editor neu zusammen.
     val draft by vm.linkDraft.state.collectAsStateWithLifecycle()
-    LaunchedEffect(caption) { snapshotFlow { caption.state.text.toString() }.collect { vm.linkDraft.update(it) } }
     // Musik aus 3DNS Music (Einstellungen → Erweitert): Karte als Ebene auf dem Bild, der Ausschnitt läuft im Editor mit.
     val musicPrefs by container.integrations.music.collectAsStateWithLifecycle()
     val music by vm.music.collectAsStateWithLifecycle()
     var pickMusic by remember { mutableStateOf(false) }
     var trimMusic by remember { mutableStateOf(false) }
+    val weatherPrefs by container.integrations.weather.collectAsStateWithLifecycle()
+    var pickWeather by remember { mutableStateOf(false) }
     var emojiPicker by remember { mutableStateOf(false) }
     var mediaSize by remember { mutableStateOf(IntSize.Zero) }
     // Wo das Bild auf der Editorfläche liegt – die Ebenen-Geste rechnet von dort in Bildkoordinaten um.
@@ -287,6 +311,22 @@ fun StoryEditorScreen(
     // Ungedrehte Größe jeder Ebene bei Maßstab 1 (Pixel) für den Treffer-Test.
     val layerSizes = remember { HashMap<Int, Size>() }
     val haptics = LocalHapticFeedback.current
+    val fonts = LocalFontFamilyResolver.current
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // Textstatus sind so groß wie im Betrachter, also gemessen an der Breite des Bildschirms (Tablet: wie auf einem großen Handy).
+    val screenWidth = LocalWindowInfo.current.containerSize.let { minOf(it.width, it.height) }.toFloat().coerceIn(1f, with(density) { 480.dp.toPx() })
+    // Schlichter Text auf einer Farbe: geht als echter Textstatus raus, mit Linkvorschau – sonst alles als Bild.
+    val plain = if (canvas) StoryCanvas.plain(overlays.toList(), strokes.toList(), work.fill, music != null) else null
+    val card = plain != null && draft?.preview != null
+    LaunchedEffect(caption) {
+        if (canvas) {
+            snapshotFlow { StoryCanvas.plain(overlays.toList(), strokes.toList(), work.fill, vm.music.value != null)?.text.orEmpty() }.collect { vm.linkDraft.update(it) }
+        } else {
+            snapshotFlow { caption.state.text.toString() }.collect { vm.linkDraft.update(it) }
+        }
+    }
+    val autoSize: (String) -> Float = { text -> with(density) { TextStoryLayout.autoSize(text, card).toPx() } / screenWidth / StoryOverlayStyle.TEXT_SIZE }
     val controlsAlpha by animateFloatAsState(if (movingId != null) 0f else 1f, label = "controls")
 
     fun replaceLayer(o: StoryOverlay) {
@@ -302,15 +342,84 @@ fun StoryEditorScreen(
         if (overlays.none { it.sticker == MusicCard.ID }) vm.music.value = null
     }
 
-    /** Musik gewählt bzw. geändert: neue Karte an der bisherigen Stelle, sonst unten auf dem Bild. */
-    fun setMusic(chosen: StoryMusic) {
-        vm.music.value = chosen
-        work.stickers[MusicCard.ID] = MusicCard.render(chosen.loaded.track, chosen.loaded.cover)
-        if (overlays.none { it.sticker == MusicCard.ID }) {
-            overlays.add(StoryOverlay(nextId, "", android.graphics.Color.WHITE, emoji = false, y = MusicCard.LAYER_Y, scale = MusicCard.LAYER_SCALE, sticker = MusicCard.ID))
+    fun frameAspect(): Float = mediaFrame?.takeIf { it.height > 0 }?.let { it.width / it.height } ?: StoryCanvas.ASPECT
+
+    /** Wo auf der Höhe des Bilds schon Ebenen liegen, ohne die Ebene [except]. */
+    fun taken(except: Int? = null): List<ClosedFloatingPointRange<Float>> {
+        val height = mediaFrame?.height?.takeIf { it > 0 } ?: return emptyList()
+        return overlays.filter { it.id != except }.mapNotNull { o -> layerSizes[o.id]?.let { (it.height * o.scale / height / 2).let { half -> o.y - half..o.y + half } } }
+    }
+
+    /**
+     * Karte [id] (Musik, Wetter) gewählt bzw. geändert: neues Bild an der bisherigen Stelle, sonst dort, wo auf dem Bild Platz ist –
+     * auf einer leeren Farbfläche gleich im Format 1:1 in der Mitte.
+     */
+    fun placeCard(id: String, shape: CardShape, render: (square: Boolean) -> Bitmap) {
+        val alone = canvas && overlays.isEmpty()
+        val square = shape.square ?: alone
+        shape.square = square
+        work.stickers[id] = render(square)
+        if (overlays.none { it.sticker == id }) {
+            val half = MusicCard.half(MusicCard.LAYER_SCALE, square, frameAspect())
+            val y = if (alone) 0.45f else MusicCard.inside(StoryCanvas.freeSpot(taken(), half, MusicCard.SPOTS), half)
+            overlays.add(StoryOverlay(nextId, "", null, emoji = false, y = y, scale = MusicCard.LAYER_SCALE, sticker = id))
             selectedId = nextId++
         }
     }
+
+    fun setMusic(chosen: StoryMusic) {
+        vm.music.value = chosen
+        placeCard(MusicCard.ID, work.musicCard) { MusicCard.render(chosen.loaded.track, chosen.loaded.cover, it) }
+    }
+
+    fun setWeather(chosen: Weather) {
+        work.weather = chosen
+        placeCard(WeatherCard.ID, work.weatherCard) { WeatherCard.render(chosen, it) }
+    }
+
+    /**
+     * Karte zwischen breit und 1:1 wechseln; Größe und Drehung bleiben. Im Format 1:1 rückt sie so weit, dass es ganz zu sehen ist – wieder
+     * breit geht die Karte an ihre alte Stelle zurück, wenn sie seitdem niemand bewegt hat.
+     */
+    fun switchCard(id: String, shape: CardShape, render: (square: Boolean) -> Bitmap) {
+        val square = shape.square != true
+        shape.square = square
+        work.stickers[id] = render(square)
+        val card = overlays.firstOrNull { it.sticker == id } ?: return
+        val back = shape.moved?.takeIf { it.second == card.y }?.first
+        val y = back ?: MusicCard.reshaped(card.y, card.scale, square, frameAspect(), taken(card.id))
+        shape.moved = if (back == null && y != card.y) card.y to y else null
+        replaceLayer(card.copy(y = y))
+    }
+
+    fun toggleMusicShape() {
+        val loaded = vm.music.value?.loaded ?: return
+        switchCard(MusicCard.ID, work.musicCard) { MusicCard.render(loaded.track, loaded.cover, it) }
+    }
+
+    fun toggleWeatherShape() {
+        val weather = work.weather ?: return
+        switchCard(WeatherCard.ID, work.weatherCard) { WeatherCard.render(weather, it) }
+    }
+
+    /** Weiteres Foto als Ebene, mit runden Ecken. */
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
+        if (picked == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val photo = withContext(Dispatchers.IO) { container.media.loadForCrop(picked)?.asPhotoLayer(PHOTO_MAX_SIDE) }
+            if (photo == null) {
+                Toast.makeText(context, R.string.sticker_error_unavailable, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val id = "$PHOTO_LAYER$nextId"
+            work.stickers[id] = photo
+            overlays.add(StoryOverlay(nextId, "", null, emoji = false, y = 0.4f, scale = PHOTO_SCALE, sticker = id))
+            selectedId = nextId++
+        }
+    }
+
+    /** Eine Ebene so, wie sie gezeichnet und eingebrannt wird. */
+    fun shown(o: StoryOverlay): StoryOverlay = StoryCanvas.shown(o, work.fill, autoSize, measurer)
 
     /** Sticker [id] aus der eigenen Sammlung als neue Ebene – wie ein Emoji, nur größer. */
     fun addSticker(id: String) {
@@ -321,7 +430,7 @@ fun StoryEditorScreen(
                 return@launch
             }
             work.stickers[id] = image
-            overlays.add(StoryOverlay(nextId, "", android.graphics.Color.WHITE, emoji = false, y = 0.4f, sticker = id))
+            overlays.add(StoryOverlay(nextId, "", null, emoji = false, y = 0.4f, sticker = id))
             selectedId = nextId++
         }
     }
@@ -337,27 +446,46 @@ fun StoryEditorScreen(
         mode = EditMode.NONE
         editingId = null
     }
+    // Ein gestalteter Status ist schnell mit einer Wischgeste weg – sobald etwas darauf ist, wird deshalb nachgefragt.
+    var askDiscard by rememberSaveable { mutableStateOf(false) }
+    val started = overlays.isNotEmpty() || strokes.isNotEmpty() || music != null ||
+        caption.state.text.toString().let { it.isNotBlank() && it != initialCaption }
+    BackHandler(enabled = mode == EditMode.NONE && started) { askDiscard = true }
     // Zeichnen und Text setzen nur im Hochformat: Der Status ist hochkant, quer bliebe dafür nur ein schmaler Streifen
     // in der Mitte (Striche und Text liegen relativ zum Bild, sie passen danach in jedem Format). Danach dreht die
     // App wieder frei.
     KeepPortrait(mode != EditMode.NONE)
 
     fun send() {
-        val list = overlays.toList()
+        val net = alsoNet && netTarget != null
+        val simple = if (canvas) StoryCanvas.plain(overlays.toList(), strokes.toList(), work.fill, music != null) else null
+        if (simple != null) {
+            vm.postText(simple.text, simple.background, simple.font, 1f, alsoNet = net, mentions = simple.mentions)
+            nav.back()
+            return
+        }
+        val list = overlays.map { shown(it) }
         val lines = strokes.toList()
         val stickers = list.mapNotNull { it.sticker }.distinct()
         val images = stickers.mapNotNull { id -> work.stickers[id]?.let { id to it } }.toMap()
         // Wie gesendete Sticker: nach vorn in „Zuletzt benutzt“ (auch wenn der Editor gleich zu ist).
-        container.appScope.launch { container.stickers.markUsed(stickers - MusicCard.ID) }
+        container.appScope.launch { container.stickers.markUsed(stickers.filter { it != MusicCard.ID && it != WeatherCard.ID && !it.startsWith(PHOTO_LAYER) }) }
+        if (canvas) {
+            // Links und Erwähnungen lassen sich im Bild nicht antippen – solche Texte kommen auch darunter. Ohne Linkvorschau: Sie läge darüber.
+            val (below, mentioned) = StoryCanvas.caption(list)
+            val image = renderStoryImage(StoryCanvas.background(work.fill), list, lines, images, fonts)
+            vm.postImage(image, below.takeIf { it.isNotBlank() }, alsoNet = net, mentions = mentioned, linkCard = false)
+            nav.back()
+            return
+        }
         // Ungekürzt samt Erwähnungen – das Repository kürzt den Text und rückt die Bereiche mit (Stories.outgoingMentions).
         val text = caption.finish().takeIf { it.isNotBlank() }
         val mentions = caption.mentions
-        val net = alsoNet && netTarget != null
         if (video) {
-            vm.postVideo(uri, renderVideoOverlay(aspect ?: (9f / 16f), list, lines, images), text, alsoNet = net, clip = clip, mentions = mentions)
+            vm.postVideo(uri, renderVideoOverlay(aspect ?: (9f / 16f), list, lines, images, fonts), text, alsoNet = net, clip = clip, mentions = mentions)
         } else {
             val base = bitmap ?: return
-            vm.postImage(renderStoryImage(base, list, lines, images), text, alsoNet = net, mentions = mentions)
+            vm.postImage(renderStoryImage(base, list, lines, images, fonts), text, alsoNet = net, mentions = mentions)
         }
         // Mehrere geteilte Fotos/Videos: das nächste im eigenen Editor, sonst zurück.
         val next = queue.firstOrNull()
@@ -415,8 +543,20 @@ fun StoryEditorScreen(
                                 snapped = null
                             },
                             onTap = { id ->
-                                if (overlays.firstOrNull { it.id == id }?.isText == true) {
+                                val o = overlays.firstOrNull { it.id == id }
+                                if (o?.isText == true) {
                                     editingId = id
+                                    mode = EditMode.TEXT
+                                } else if (o?.sticker == MusicCard.ID) {
+                                    toggleMusicShape()
+                                } else if (o?.sticker == WeatherCard.ID) {
+                                    toggleWeatherShape()
+                                }
+                            },
+                            onTapEmpty = {
+                                // Auf der Farbfläche schreibt ein Tipp daneben einen neuen Text.
+                                if (canvas) {
+                                    editingId = null
                                     mode = EditMode.TEXT
                                 }
                             },
@@ -427,7 +567,7 @@ fun StoryEditorScreen(
                 },
             ),
     ) {
-        val ratio = aspect
+        val ratio = if (canvas) StoryCanvas.ASPECT else aspect
         if (ratio == null) {
             LoadingIndicator(color = Color.White, modifier = Modifier.align(Alignment.Center))
         } else {
@@ -444,27 +584,41 @@ fun StoryEditorScreen(
                         mediaFrame = StoryLayers.Frame(p.x, p.y, c.size.width.toFloat(), c.size.height.toFloat())
                     },
             ) {
-                if (video) {
+                if (canvas) {
+                    Box(Modifier.fillMaxSize().drawBehind { drawRect(work.fill.brush(size)) })
+                    if (overlays.isEmpty() && strokes.isEmpty() && mode == EditMode.NONE) {
+                        Text(
+                            stringResource(R.string.story_canvas_hint),
+                            color = Color(StoryContrast.textColor(work.fill.average)).copy(alpha = 0.7f),
+                            fontSize = 24.sp,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    }
+                } else if (video) {
                     LocalVideoPreview(uri, clip, paused = trimming || pickMusic || trimMusic, muted = music != null)
                 } else {
                     bitmap?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize()) }
                 }
-                StrokesLayer(strokes, drawing, drawColor)
+                Canvas(Modifier.fillMaxSize()) { drawStoryStrokes(strokes + listOfNotNull(drawing?.let { StoryStroke(drawColor, strokeWidth, it, brush) })) }
                 if (mode == EditMode.DRAW) {
                     Box(
                         Modifier
                             .fillMaxSize()
                             .pointerInput(Unit) {
-                                detectDragGestures(
-                                    onDragStart = { p -> drawing = listOf(Offset(p.x / size.width, p.y / size.height)) },
-                                    onDragEnd = {
-                                        drawing?.let { strokes.add(StoryStroke(drawColor, StoryOverlayStyle.STROKE_WIDTH, it)) }
-                                        drawing = null
-                                    },
-                                    onDragCancel = { drawing = null },
-                                ) { change, _ ->
-                                    val p = change.position
-                                    drawing = drawing.orEmpty() + Offset(p.x / size.width, p.y / size.height)
+                                // Schon das Aufsetzen zeichnet (ein Punkt); ein zweiter Finger ändert nichts.
+                                awaitEachGesture {
+                                    val down = awaitFirstDown()
+                                    fun at(p: Offset) = Offset(p.x / size.width, p.y / size.height)
+                                    down.consume()
+                                    drawing = listOf(at(down.position))
+                                    while (true) {
+                                        val finger = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!finger.pressed) break
+                                        if (finger.position != finger.previousPosition) drawing = drawing.orEmpty() + at(finger.position)
+                                        finger.consume()
+                                    }
+                                    drawing?.let { strokes.add(StoryStroke(drawColor, strokeWidth, it, brush)) }
+                                    drawing = null
                                 }
                             },
                     )
@@ -473,8 +627,12 @@ fun StoryEditorScreen(
                     overlays.forEach { o ->
                         if (o.id != editingId) {
                             key(o.id) {
+                                // Beim Verschieben und Drehen ändert sich nur die Lage – neu gesetzt wird der Text dann nicht.
+                                val fixed = o.copy(x = 0f, y = 0f, scale = 1f, rotation = 0f)
+                                val look = remember(fixed, work.fill, card, screenWidth, density.fontScale) { shown(fixed) }
                                 OverlayItem(
-                                    overlay = o,
+                                    overlay = look.copy(x = o.x, y = o.y, scale = o.scale, rotation = o.rotation),
+                                    measurer = measurer,
                                     sticker = o.sticker?.let { work.stickers[it] },
                                     mediaSize = mediaSize,
                                     // Über dem Papierkorb blass: Loslassen löscht.
@@ -520,40 +678,70 @@ fun StoryEditorScreen(
                     TextButton(onClick = { mode = EditMode.NONE }) { Text(stringResource(R.string.story_done), color = Color.White) }
                 }
                 EditMode.NONE -> {
-                    ToolButton(Icons.Filled.Close, stringResource(R.string.story_close)) { nav.back() }
-                    Spacer(Modifier.weight(1f))
-                    if (!video && overlays.isEmpty() && strokes.isEmpty()) {
-                        ToolButton(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.story_rotate)) {
-                            bitmap?.let { b ->
-                                val rotated = Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postRotate(90f) }, true)
-                                bitmap = rotated
-                                aspect = rotated.width.toFloat() / rotated.height
+                    StoryToolButton(Icons.Filled.Close, stringResource(R.string.story_close)) { if (started) askDiscard = true else nav.back() }
+                    // Auf schmalen Bildschirmen lassen sich die Werkzeuge schieben; zu sehen sind zuerst die rechten.
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState(), reverseScrolling = true), horizontalArrangement = Arrangement.End) {
+                        if (canvas) StoryToolButton(Icons.Filled.Palette, stringResource(R.string.story_background)) { pickFill = !pickFill }
+                        if (!video && !canvas && overlays.isEmpty() && strokes.isEmpty()) {
+                            StoryToolButton(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.story_rotate)) {
+                                bitmap?.let { b ->
+                                    val rotated = Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postRotate(90f) }, true)
+                                    bitmap = rotated
+                                    aspect = rotated.width.toFloat() / rotated.height
+                                }
                             }
                         }
+                        if (video && videoMs > 0) {
+                            StoryToolButton(Icons.Filled.ContentCut, stringResource(R.string.video_trim_open)) { trimming = true }
+                        }
+                        if (musicPrefs.active) StoryToolButton(Icons.Filled.MusicNote, stringResource(R.string.dnsmusic_pick)) { pickMusic = true }
+                        if (weatherPrefs.enabled) StoryToolButton(Icons.Filled.WbSunny, stringResource(R.string.weather_pick)) { pickWeather = true }
+                        StoryToolButton(Icons.Filled.AddPhotoAlternate, stringResource(R.string.story_photo_tool)) {
+                            pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                        StoryToolButton(Icons.Filled.EmojiEmotions, stringResource(R.string.story_emoji_tool)) { emojiPicker = true }
+                        StoryToolButton(Icons.Filled.TextFields, stringResource(R.string.story_text_tool)) {
+                            editingId = null
+                            mode = EditMode.TEXT
+                        }
+                        StoryToolButton(Icons.Filled.Edit, stringResource(R.string.story_draw_tool)) { mode = EditMode.DRAW }
                     }
-                    if (video && videoMs > 0) {
-                        ToolButton(Icons.Filled.ContentCut, stringResource(R.string.video_trim_open)) { trimming = true }
-                    }
-                    if (musicPrefs.active) ToolButton(Icons.Filled.MusicNote, stringResource(R.string.dnsmusic_pick)) { pickMusic = true }
-                    ToolButton(Icons.Filled.EmojiEmotions, stringResource(R.string.story_emoji_tool)) { emojiPicker = true }
-                    ToolButton(Icons.Filled.TextFields, stringResource(R.string.story_text_tool)) {
-                        editingId = null
-                        mode = EditMode.TEXT
-                    }
-                    ToolButton(Icons.Filled.Edit, stringResource(R.string.story_draw_tool)) { mode = EditMode.DRAW }
                 }
                 EditMode.TEXT -> Unit
             }
         }
 
         if (mode == EditMode.DRAW) {
-            ColorColumn(drawColor, onPick = { drawColor = it }, modifier = Modifier.align(Alignment.CenterEnd).windowInsetsPadding(WindowInsets.safeSides).padding(end = 10.dp))
+            WedgeSlider(
+                stringResource(R.string.story_brush_width),
+                fraction = (strokeWidth - StoryPalette.WIDTH_MIN) / (StoryPalette.WIDTH_MAX - StoryPalette.WIDTH_MIN),
+                onChange = { strokeWidth = StoryPalette.WIDTH_MIN + it * (StoryPalette.WIDTH_MAX - StoryPalette.WIDTH_MIN) },
+                modifier = Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.safeSides).padding(start = 2.dp),
+            )
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .windowInsetsPadding(WindowInsets.safeBottom)
+                    .padding(vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Der Radierer hat keine Farbe.
+                if (brush != StoryBrush.ERASER) StoryColorRow(drawColor, onPick = { drawColor = it })
+                LazyRow(contentPadding = STORY_ROW_PADDING, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(StoryBrush.entries) { b -> StoryChoiceChip(b.label, selected = b == brush) { brush = b } }
+                }
+            }
         }
 
         // Unten: Bildunterschrift, Empfänger, Senden – im Querformat (niedrig) alles in einer Zeile, sonst deckte die
         // Leiste das halbe Bild zu.
         if (mode == EditMode.NONE) {
             val oneRow = rememberWindowShape().compactHeight
+            // Eine leere Farbfläche ist kein Status.
+            val sendable = !canvas || overlays.isNotEmpty() || strokes.any { it.brush != StoryBrush.ERASER }
             val privacy: @Composable () -> Unit = { PrivacyChip(settings.storyPrivacy) { nav.open(StoryPrivacySettings) } }
             val sendButton: @Composable () -> Unit = {
                 FloatingActionButton(
@@ -567,11 +755,13 @@ fun StoryEditorScreen(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .graphicsLayer { alpha = controlsAlpha }
-                    .background(Color.Black.copy(alpha = 0.35f))
+                    // Auf der Farbfläche steht hier keine Bildunterschrift – ein Schleier wäre nur ein dunkler Streifen über der Farbe.
+                    .then(if (canvas) Modifier else Modifier.background(Color.Black.copy(alpha = 0.35f)))
                     .windowInsetsPadding(WindowInsets.safeBottom)
                     .imePadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
+                if (canvas && pickFill) StoryFillRow(work.fill, onPick = { work.fill = it }, modifier = Modifier.padding(bottom = 10.dp))
                 clip?.takeIf { video }?.let { c ->
                     Text(
                         stringResource(R.string.video_trim_clip, VideoTrim.label(c)),
@@ -586,6 +776,8 @@ fun StoryEditorScreen(
                 music?.let { m ->
                     MusicChip(
                         m,
+                        square = work.musicCard.square == true,
+                        onShape = { toggleMusicShape() },
                         onEdit = { trimMusic = true },
                         onRemove = { overlays.firstOrNull { it.sticker == MusicCard.ID }?.let { removeLayer(it.id) } ?: run { vm.music.value = null } },
                         modifier = Modifier.padding(bottom = 8.dp),
@@ -611,7 +803,7 @@ fun StoryEditorScreen(
                         )
                     }
                 }
-                StoryMentionSuggestions(caption, mentionPeople, Modifier.fillMaxWidth().padding(bottom = 8.dp))
+                if (!canvas) StoryMentionSuggestions(caption, mentionPeople, Modifier.fillMaxWidth().padding(bottom = 8.dp))
                 draft?.let { p ->
                     // Wie später über der Bildunterschrift im Status (StoryLinkCard über Foto bzw. Video).
                     StoryLinkDraftCard(p, StoryChrome.OnMedia, onClose = { vm.linkDraft.dismiss() }, modifier = Modifier.padding(bottom = 8.dp))
@@ -623,20 +815,22 @@ fun StoryEditorScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         privacy()
                         Spacer(Modifier.width(10.dp))
-                        captionField(Modifier.weight(1f))
+                        if (canvas) Spacer(Modifier.weight(1f)) else captionField(Modifier.weight(1f))
                         Spacer(Modifier.width(10.dp))
-                        sendButton()
+                        if (sendable) sendButton()
                     }
                 } else {
-                    captionField(Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(10.dp))
+                    if (!canvas) {
+                        captionField(Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(10.dp))
+                    }
                     netTarget?.let { target ->
                         NetStatusToggle(target.displayName, alsoNet, { alsoNet = it }, Modifier.padding(bottom = 10.dp))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         privacy()
                         Spacer(Modifier.weight(1f))
-                        sendButton()
+                        if (sendable) sendButton()
                     }
                 }
             }
@@ -644,27 +838,55 @@ fun StoryEditorScreen(
 
         if (mode == EditMode.TEXT) {
             val editing = overlays.firstOrNull { it.id == editingId }
-            TextInputLayer(
-                initial = editing?.text.orEmpty(),
-                initialColor = editing?.color ?: StoryOverlayStyle.COLORS[0],
-                initialSize = editing?.size ?: 1f,
-                initialHighlight = editing?.highlight ?: TextHighlight(),
+            val empty = overlays.isEmpty() && strokes.isEmpty()
+            val initial = editing ?: if (canvas) {
+                StoryOverlay(
+                    nextId, firstText, color = null, emoji = false, y = StoryCanvas.freeSpot(overlays), format = StoryTextFormat.CANVAS, canvas = true,
+                    // Ränder wie im Textstatus, damit die Zeilen dort an denselben Stellen umbrechen.
+                    wrap = 1f - with(density) { TextStoryLayout.PADDING_H.toPx() } * 2 / screenWidth,
+                )
+            } else {
+                StoryOverlay(nextId, "", color = null, emoji = false)
+            }
+            StoryTextEditor(
+                initial = initial,
                 mediaWidth = mediaSize.width,
-                onDone = { text, color, size, highlight ->
-                    val trimmed = text.trim()
+                fill = work.fill.takeIf { canvas },
+                onFill = { work.fill = it },
+                autoSize = autoSize,
+                // Auf der leeren Farbfläche schreibt man direkt auf der Farbe.
+                dim = !canvas || overlays.any { it.id != editingId } || strokes.isNotEmpty(),
+                emoticons = settings.emoticons,
+                people = mentionPeople,
+                onClose = if (canvas && empty) ({ written -> if (written || started) askDiscard = true else nav.back() }) else null,
+                onDone = { done ->
                     when {
-                        editing != null && trimmed.isEmpty() -> removeLayer(editing.id)
-                        editing != null -> replaceLayer(editing.copy(text = trimmed, color = color, size = size, highlight = highlight))
-                        trimmed.isNotEmpty() -> {
-                            overlays.add(StoryOverlay(nextId, trimmed, color, emoji = false, size = size, highlight = highlight))
+                        editing != null && done.text.isEmpty() -> removeLayer(editing.id)
+                        editing != null -> replaceLayer(done)
+                        done.text.isNotEmpty() -> {
+                            overlays.add(done)
                             selectedId = nextId++
                         }
                     }
+                    firstText = ""
                     editingId = null
                     mode = EditMode.NONE
                 },
             )
         }
+    }
+
+    if (askDiscard) {
+        AlertDialog(
+            onDismissRequest = { askDiscard = false },
+            title = { Text(stringResource(R.string.story_discard_title)) },
+            confirmButton = {
+                TextButton(onClick = { askDiscard = false; nav.back() }) {
+                    Text(stringResource(R.string.story_discard), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { askDiscard = false }) { Text(stringResource(R.string.story_discard_keep)) } },
+        )
     }
 
     if (trimming && video) {
@@ -695,6 +917,16 @@ fun StoryEditorScreen(
             onDismiss = { pickMusic = false },
         )
     }
+    if (pickWeather) {
+        WeatherPickerSheet(
+            weatherPrefs.places,
+            onPick = {
+                setWeather(it)
+                pickWeather = false
+            },
+            onDismiss = { pickWeather = false },
+        )
+    }
     music?.let { m ->
         MusicLoop(m, paused = trimming || pickMusic || trimMusic)
         if (trimMusic) {
@@ -717,7 +949,7 @@ fun StoryEditorScreen(
         val lightSheet = MaterialTheme.colorScheme.surface.luminance() > 0.5f
         EmojiPickerSheet(
             onPick = { emoji ->
-                overlays.add(StoryOverlay(nextId, emoji, android.graphics.Color.WHITE, emoji = true, y = 0.4f))
+                overlays.add(StoryOverlay(nextId, emoji, null, emoji = true, y = 0.4f))
                 selectedId = nextId++
                 emojiPicker = false
             },
@@ -743,37 +975,25 @@ fun StoryEditorScreen(
     }
 }
 
-@Composable
-private fun ToolButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    ToolButton(onClick) { Icon(icon, label, tint = Color.White) }
-}
-
-/** Runder Werkzeugknopf auf dunklem Grund – lesbar auf hellen wie dunklen Bildern. */
-@Composable
-private fun ToolButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        modifier = modifier
-            .padding(horizontal = 2.dp)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.35f)),
-        content = content,
-    )
-}
-
-@Composable
-private fun StrokesLayer(strokes: List<StoryStroke>, drawing: List<Offset>?, drawColor: Int) {
-    Canvas(Modifier.fillMaxSize()) {
-        fun draw(points: List<Offset>, color: Int, width: Float) {
-            if (points.isEmpty()) return
-            val path = Path()
-            points.forEachIndexed { i, p -> if (i == 0) path.moveTo(p.x * size.width, p.y * size.height) else path.lineTo(p.x * size.width, p.y * size.height) }
-            if (points.size == 1) path.lineTo(points[0].x * size.width + 0.1f, points[0].y * size.height)
-            drawPath(path, Color(color), style = Stroke(width = width * size.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-        strokes.forEach { draw(it.points, it.color, it.width) }
-        drawing?.let { draw(it, drawColor, StoryOverlayStyle.STROKE_WIDTH) }
+@get:StringRes
+private val StoryBrush.label: Int
+    get() = when (this) {
+        StoryBrush.PEN -> R.string.story_brush_pen
+        StoryBrush.MARKER -> R.string.story_brush_marker
+        StoryBrush.NEON -> R.string.story_brush_neon
+        StoryBrush.ERASER -> R.string.story_brush_eraser
     }
+
+/** Foto als Ebene: höchstens [maxSide] groß, runde Ecken. */
+private fun Bitmap.asPhotoLayer(maxSide: Int): Bitmap {
+    val scale = minOf(1f, maxSide.toFloat() / maxOf(width, height))
+    val out = Bitmap.createBitmap((width * scale).roundToInt().coerceAtLeast(1), (height * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+    val box = android.graphics.RectF(0f, 0f, out.width.toFloat(), out.height.toFloat())
+    val radius = minOf(out.width, out.height) * 0.05f
+    val target = android.graphics.Canvas(out)
+    target.clipPath(android.graphics.Path().apply { addRoundRect(box, radius, radius, android.graphics.Path.Direction.CW) })
+    target.drawBitmap(this, null, box, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG))
+    return out
 }
 
 /** Lage der gerade bewegten Ebene ohne Einrasten – ändert sich bei jedem Schritt der Geste, ohne neu zu zeichnen. */
@@ -793,25 +1013,18 @@ private val SNAP_DISTANCE = 8.dp
  * Bild einer Sticker-Ebene (noch nicht geladen: nichts).
  */
 @Composable
-private fun OverlayItem(overlay: StoryOverlay, sticker: Bitmap?, mediaSize: IntSize, faded: Boolean, onMeasured: (IntSize) -> Unit) {
+private fun OverlayItem(overlay: StoryOverlay, measurer: TextMeasurer, sticker: Bitmap?, mediaSize: IntSize, faded: Boolean, onMeasured: (IntSize) -> Unit) {
     if (overlay.sticker != null) {
         if (sticker != null) StickerLayer(overlay, sticker, mediaSize, faded, onMeasured)
         return
     }
     val density = LocalDensity.current
-    val fontPx = StoryOverlayStyle.fontPx(overlay.emoji, mediaSize.width, overlay.size)
-    val wrap = StoryOverlayStyle.wrapPx(mediaSize.width)
-    val highlight = StoryHighlight.of(overlay)
-    val margin = StoryHighlight.marginPx(highlight, fontPx)
-    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    BasicText(
-        overlay.text,
-        style = StoryOverlayStyle.textStyle(overlay.emoji, overlay.color, fontPx, density, highlight.kind),
-        onTextLayout = { textLayout = it },
-        modifier = Modifier
+    val fixed = overlay.copy(x = 0f, y = 0f, scale = 1f, rotation = 0f)
+    val layout = remember(fixed, mediaSize.width, density) { layoutStoryText(measurer, density, fixed, mediaSize.width) }
+    Box(
+        Modifier
             .layout { measurable, constraints ->
-                // Höhe unbegrenzt: Ein langer Text auf einem Querformat wird wie beim Einbrennen ganz gesetzt.
-                val placeable = measurable.measure(Constraints(maxWidth = wrap + 2 * margin))
+                val placeable = measurable.measure(Constraints.fixed(layout.width, layout.height))
                 layout(constraints.maxWidth, constraints.maxHeight) {
                     placeable.placeWithLayer(
                         (overlay.x * constraints.maxWidth - placeable.width / 2f).roundToInt(),
@@ -825,12 +1038,8 @@ private fun OverlayItem(overlay: StoryOverlay, sticker: Bitmap?, mediaSize: IntS
                 }
             }
             .onSizeChanged(onMeasured)
-            .drawBehind { textLayout?.let { drawTextHighlight(it, highlight, overlay.color, fontPx, Offset(margin.toFloat(), margin.toFloat())) } }
-            // Rand für die Hervorhebung: Der Text bricht weiter bei der vollen Zeilenbreite um, die Mitte bleibt.
-            .layout { measurable, constraints ->
-                val placeable = measurable.measure(Constraints(maxWidth = (constraints.maxWidth - 2 * margin).coerceAtLeast(0)))
-                layout(placeable.width + 2 * margin, placeable.height + 2 * margin) { placeable.place(margin, margin) }
-            },
+            .semantics { text = AnnotatedString(overlay.text) }
+            .drawBehind { drawStoryText(layout) },
     )
 }
 
@@ -841,7 +1050,13 @@ private fun StickerLayer(overlay: StoryOverlay, sticker: Bitmap, mediaSize: IntS
     val image = remember(sticker) { sticker.asImageBitmap() }
     Image(
         image,
-        stringResource(if (overlay.sticker == MusicCard.ID) R.string.dnsmusic_title else R.string.sticker_label),
+        stringResource(
+            when (overlay.sticker) {
+                MusicCard.ID -> R.string.dnsmusic_title
+                WeatherCard.ID -> R.string.weather_layer
+                else -> R.string.sticker_label
+            },
+        ),
         contentScale = ContentScale.Fit,
         modifier = Modifier
             .layout { measurable, constraints ->
@@ -882,343 +1097,6 @@ private fun SnapGuides(vertical: Boolean, horizontal: Boolean) {
             drawLine(line, Offset(0f, y), Offset(size.width, y), strokeWidth = w)
         }
     }
-}
-
-/**
- * Text eingeben: abgedunkelt, Schrift wie auf dem Bild bei Maßstab 1 – gleiche Zeilenbreite, gleiche Umbrüche. Links
- * der Regler für die Schriftgröße wie bei Instagram: größer heißt weniger Wörter je Zeile, der Text bleibt auf dem
- * Bildschirm. Was per Pinch vergrößert oder gedreht wurde, behält die Ebene danach; unten die Farben.
- *
- * Oben das „A“ wie bei WhatsApp: keine Hervorhebung, Umrandung oder Hintergrund hinter den Zeilen, bei der Umrandung
- * daneben ihre Stärke. Mit Hervorhebung wählt man unten, wofür die Farben gelten (Text oder Umrandung bzw. Hintergrund),
- * und stellt ihre Deckkraft ein. Ihre Farbe steht anfangs im Kontrast zur Schrift und folgt ihr, bis man selbst eine wählt.
- */
-@Composable
-private fun TextInputLayer(
-    initial: String,
-    initialColor: Int,
-    initialSize: Float,
-    initialHighlight: TextHighlight,
-    mediaWidth: Int,
-    onDone: (String, Int, Float, TextHighlight) -> Unit,
-) {
-    var text by remember { mutableStateOf(initial) }
-    var color by remember { mutableIntStateOf(initialColor) }
-    var size by remember { mutableFloatStateOf(initialSize) }
-    var highlight by remember { mutableStateOf(initialHighlight) }
-    // Wofür die Farben unten gelten: Text (false) oder Hervorhebung (true).
-    var paintHighlight by remember { mutableStateOf(false) }
-    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val focus = remember { FocusRequester() }
-    val density = LocalDensity.current
-    val width = mediaWidth.takeIf { it > 0 } ?: LocalWindowInfo.current.containerSize.width
-    val fontPx = StoryOverlayStyle.fontPx(false, width, size)
-    val wrap = StoryOverlayStyle.wrapPx(width)
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    BackHandler { onDone(text, color, size, highlight) }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.6f))
-            .imePadding(),
-    ) {
-        Row(
-            Modifier
-                .align(Alignment.TopEnd)
-                .windowInsetsPadding(WindowInsets.safeTop)
-                .padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HighlightButton(highlight.kind) {
-                highlight = StoryHighlight.next(highlight)
-                if (highlight.kind == TextHighlight.Kind.NONE) paintHighlight = false
-            }
-            if (highlight.kind == TextHighlight.Kind.OUTLINE) {
-                WeightButton(highlight.weight) { highlight = highlight.copy(weight = StoryHighlight.nextWeight(highlight.weight)) }
-            }
-            TextButton(onClick = { onDone(text, color, size, highlight) }) { Text(stringResource(R.string.story_done), color = Color.White, fontSize = 17.sp) }
-        }
-        BasicTextField(
-            value = text,
-            onValueChange = { text = it.take(300) },
-            textStyle = StoryOverlayStyle.textStyle(false, color, fontPx, density, highlight.kind),
-            // Auf einem weißen Kasten verschwände ein weißer Cursor – dort in der Farbe der Schrift.
-            cursorBrush = SolidColor(if (highlight.kind == TextHighlight.Kind.BOX) Color(color) else Color.White),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            onTextLayout = { textLayout = it },
-            modifier = Modifier
-                .align(Alignment.Center)
-                .layout { measurable, _ ->
-                    val placeable = measurable.measure(Constraints.fixedWidth(wrap))
-                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                }
-                .drawBehind { textLayout?.let { drawTextHighlight(it, highlight, color, fontPx) } }
-                .focusRequester(focus),
-        )
-        TextSizeSlider(
-            textSize = size,
-            onChange = { size = it },
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 6.dp),
-        )
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (highlight.kind != TextHighlight.Kind.NONE) {
-                HighlightPanel(
-                    highlight = highlight,
-                    textColor = color,
-                    paintHighlight = paintHighlight,
-                    onTarget = { paintHighlight = it },
-                    onAlpha = { highlight = highlight.copy(alpha = it) },
-                )
-            }
-            ColorRow(
-                selected = if (paintHighlight) StoryHighlight.color(highlight, color) else color,
-                onPick = { c -> if (paintHighlight) highlight = highlight.copy(color = c) else color = c },
-            )
-        }
-    }
-}
-
-/** Knopf „A“ wie bei WhatsApp: zeigt die gewählte Hervorhebung (keine, Umrandung, Hintergrund) und schaltet weiter. */
-@Composable
-private fun HighlightButton(kind: TextHighlight.Kind, onClick: () -> Unit) {
-    val label = stringResource(R.string.story_highlight)
-    val state = stringResource(
-        when (kind) {
-            TextHighlight.Kind.NONE -> R.string.story_highlight_none
-            TextHighlight.Kind.OUTLINE -> R.string.story_highlight_outline
-            TextHighlight.Kind.BOX -> R.string.story_highlight_box
-        },
-    )
-    val letter = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    val outline = with(LocalDensity.current) { 1.5.dp.toPx() }
-    ToolButton(
-        onClick,
-        Modifier.semantics {
-            contentDescription = label
-            stateDescription = state
-        },
-    ) {
-        val hidden = Modifier.clearAndSetSemantics {}
-        when (kind) {
-            TextHighlight.Kind.NONE -> Text("A", color = Color.White, style = letter, modifier = hidden)
-            TextHighlight.Kind.OUTLINE -> Text("A", color = Color.White, style = letter.copy(drawStyle = Stroke(outline, join = StrokeJoin.Round)), modifier = hidden)
-            TextHighlight.Kind.BOX -> Box(
-                Modifier
-                    .size(24.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.White),
-                contentAlignment = Alignment.Center,
-            ) { Text("A", color = Color.Black, style = letter, modifier = hidden) }
-        }
-    }
-}
-
-/** Stärke der Umrandung: ein Strich in der gewählten Dicke, antippen schaltet dünn → mittel → dick. */
-@Composable
-private fun WeightButton(weight: TextHighlight.Weight, onClick: () -> Unit) {
-    val label = stringResource(R.string.story_highlight_weight)
-    val state = stringResource(
-        when (weight) {
-            TextHighlight.Weight.THIN -> R.string.story_highlight_thin
-            TextHighlight.Weight.MEDIUM -> R.string.story_highlight_medium
-            TextHighlight.Weight.THICK -> R.string.story_highlight_thick
-        },
-    )
-    val thickness = when (weight) {
-        TextHighlight.Weight.THIN -> 2.dp
-        TextHighlight.Weight.MEDIUM -> 4.dp
-        TextHighlight.Weight.THICK -> 7.dp
-    }
-    ToolButton(
-        onClick,
-        Modifier.semantics {
-            contentDescription = label
-            stateDescription = state
-        },
-    ) {
-        Canvas(Modifier.size(22.dp)) {
-            val w = thickness.toPx()
-            drawLine(Color.White, Offset(w / 2, center.y), Offset(size.width - w / 2, center.y), strokeWidth = w, cap = StrokeCap.Round)
-        }
-    }
-}
-
-/**
- * Über den Farben, solange eine Hervorhebung gewählt ist: wofür die Farben gelten – Text oder Umrandung bzw. Hintergrund,
- * je mit einem Punkt in seiner Farbe – und darunter die Deckkraft der Hervorhebung (10 … 100 %).
- */
-@Composable
-private fun HighlightPanel(
-    highlight: TextHighlight,
-    textColor: Int,
-    paintHighlight: Boolean,
-    onTarget: (Boolean) -> Unit,
-    onAlpha: (Float) -> Unit,
-) {
-    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TargetChip(stringResource(R.string.story_highlight_text), textColor, selected = !paintHighlight) { onTarget(false) }
-        TargetChip(
-            stringResource(if (highlight.kind == TextHighlight.Kind.BOX) R.string.story_highlight_box else R.string.story_highlight_outline),
-            StoryHighlight.color(highlight, textColor),
-            selected = paintHighlight,
-        ) { onTarget(true) }
-    }
-    val label = stringResource(R.string.story_highlight_opacity)
-    // Außer dem Regler ändert nur das „A“ die Deckkraft (Standard der neuen Art) – dann beginnt er neu.
-    val slider = remember(highlight.kind) {
-        SliderState(highlight.alpha, steps = StoryHighlight.ALPHA_STEPS, trackRange = StoryHighlight.ALPHA_MIN..1f)
-    }
-    Row(
-        Modifier
-            .widthIn(max = 360.dp)
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Filled.Opacity, null, tint = Color.White, modifier = Modifier.size(20.dp))
-        Slider(
-            state = slider,
-            onValueChange = {
-                slider.value = it
-                onAlpha(StoryHighlight.snapAlpha(it))
-            },
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
-                inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-                activeTickColor = Color.Transparent,
-                inactiveTickColor = Color.Transparent,
-            ),
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 8.dp)
-                .semantics { contentDescription = label },
-        )
-        Text(
-            stringResource(R.string.story_highlight_percent, StoryHighlight.percent(highlight.alpha)),
-            color = Color.White,
-            style = MaterialTheme.typography.labelLarge,
-            textAlign = TextAlign.End,
-            modifier = Modifier.width(44.dp),
-        )
-    }
-}
-
-/** Wahl, wofür die Farben gelten: Material-Chip hell auf dem dunklen Schleier, vorn ein Punkt in der jeweiligen Farbe. */
-@Composable
-private fun TargetChip(label: String, color: Int, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label) },
-        leadingIcon = {
-            Box(
-                Modifier
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(Color(color))
-                    .border(1.5.dp, if (selected) Color.Black.copy(alpha = 0.3f) else Color.White, CircleShape),
-            )
-        },
-        shape = RoundedCornerShape(50),
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = Color.White.copy(alpha = 0.18f),
-            labelColor = Color.White,
-            selectedContainerColor = Color.White,
-            selectedLabelColor = Color.Black,
-        ),
-        border = null,
-    )
-}
-
-/**
- * Senkrechter Regler für die Schriftgröße wie bei Instagram: oben groß, unten klein, als Keil gezeichnet; logarithmisch
- * zwischen [StoryLayers.SIZE_MIN] und [StoryLayers.SIZE_MAX]. Mit Bedienungshilfen per Fortschritt einstellbar.
- */
-@Composable
-private fun TextSizeSlider(textSize: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier) {
-    val label = stringResource(R.string.story_text_size)
-    val change by rememberUpdatedState(onChange)
-    val fraction = StoryLayers.sliderFraction(textSize)
-    Box(
-        modifier
-            .size(width = 44.dp, height = 240.dp)
-            .semantics {
-                contentDescription = label
-                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                setProgress { change(StoryLayers.sliderSize(it)); true }
-            }
-            .pointerInput(Unit) {
-                val inset = SLIDER_INSET.toPx()
-                fun set(y: Float) = change(StoryLayers.sliderSize(1f - (y - inset) / (size.height - 2 * inset)))
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    set(down.position.y)
-                    down.consume()
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val finger = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!finger.pressed) break
-                        set(finger.position.y)
-                        event.changes.forEach { it.consume() }
-                    }
-                }
-            }
-            .drawBehind {
-                val inset = SLIDER_INSET.toPx()
-                val top = inset
-                val bottom = size.height - inset
-                val cx = size.width / 2
-                val wide = 8.dp.toPx()
-                val narrow = 1.5.dp.toPx()
-                val wedge = Path().apply {
-                    moveTo(cx - wide, top)
-                    lineTo(cx + wide, top)
-                    lineTo(cx + narrow, bottom)
-                    lineTo(cx - narrow, bottom)
-                    close()
-                }
-                drawPath(wedge, Color.White.copy(alpha = 0.45f))
-                drawCircle(Color.White, radius = 11.dp.toPx(), center = Offset(cx, bottom - fraction * (bottom - top)))
-            },
-    )
-}
-
-/** Platz über und unter dem Keil, damit der Knopf an den Enden ganz zu sehen ist. */
-private val SLIDER_INSET = 14.dp
-
-@Composable
-private fun ColorRow(selected: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StoryOverlayStyle.COLORS.forEach { c -> ColorDot(c, c == selected) { onPick(c) } }
-    }
-}
-
-@Composable
-private fun ColorColumn(selected: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        StoryOverlayStyle.COLORS.forEach { c -> ColorDot(c, c == selected) { onPick(c) } }
-    }
-}
-
-@Composable
-private fun ColorDot(color: Int, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(if (selected) 30.dp else 26.dp)
-            .clip(CircleShape)
-            .background(Color(color))
-            .border(if (selected) 3.dp else 1.5.dp, Color.White, CircleShape)
-            .clickable(onClick = onClick),
-    )
 }
 
 /** Wer den Status bekommt – antippen öffnet die Einstellung. */

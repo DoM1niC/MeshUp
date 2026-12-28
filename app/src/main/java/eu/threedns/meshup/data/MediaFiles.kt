@@ -132,6 +132,15 @@ class MediaFiles(private val context: Context) {
         return file.absolutePath
     }
 
+    /** Text der Sprachnachricht in der Datei [voicePath] (integrations.Transcripts); null = noch keiner. */
+    fun transcript(voicePath: String): String? = runCatching { transcriptFile(voicePath).takeIf { it.isFile }?.readText() }.getOrNull()
+
+    fun saveTranscript(voicePath: String, text: String) {
+        transcriptFile(voicePath).apply { parentFile?.mkdirs() }.writeText(text)
+    }
+
+    private fun transcriptFile(voicePath: String) = File(File(context.filesDir, TRANSCRIPT_DIR), File(voicePath).name + TRANSCRIPT_SUFFIX)
+
     /** vCard ([contact]) bzw. iCalendar einer Karten-Nachricht (siehe cards.Cards) als Datei; liefert den Pfad. */
     fun saveCard(messageId: String, text: String, contact: Boolean): String {
         val file = File(cardDir, "${unique(messageId)}.${if (contact) "vcf" else "ics"}")
@@ -195,7 +204,9 @@ class MediaFiles(private val context: Context) {
         if (path == null) return
         val file = File(path)
         // Nur eigene Dateien löschen.
-        if (file.canonicalPath.startsWith(context.filesDir.canonicalPath)) file.delete()
+        if (!file.canonicalPath.startsWith(context.filesDir.canonicalPath)) return
+        file.delete()
+        if (file.parentFile?.name == voiceDir.name) transcriptFile(path).delete()
     }
 
     fun read(path: String?): ByteArray? = path?.let { runCatching { File(it).readBytes() }.getOrNull() }
@@ -368,6 +379,10 @@ class MediaFiles(private val context: Context) {
     private fun safeFileName(name: String) = name.filter { it.isLetterOrDigit() || it in "-_ ." }.trim().take(80)
 
     companion object {
+        /** Texte zu Sprachnachrichten: „<Name der Tondatei>.txt“. Eigener Ordner, damit ihn Backup, Umzug und Speicheranzeige nicht mitnehmen. */
+        const val TRANSCRIPT_DIR = "transcripts"
+        const val TRANSCRIPT_SUFFIX = ".txt"
+
         private val _avatarStored = MutableSharedFlow<String>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
         /**

@@ -27,6 +27,13 @@ object AssistantRules {
     const val MAX_PER_HOUR = 20
     const val HISTORY = 24
     const val MAX_INSTRUCTIONS = 2_000
+
+    /** Höchstens so viele Bilder sieht er je Antwort, … */
+    const val MAX_PICTURES = 3
+
+    /** … und von selbst nur solche unter den letzten so vielen Nachrichten. */
+    private const val PICTURE_REACH = 12
+    private const val MAX_QUOTE = 300
     private const val MAX_MESSAGE = 1_500
     private const val MAX_CONTEXT = 12_000
     const val MAX_ANSWER = 4_000
@@ -75,9 +82,13 @@ object AssistantRules {
     /** Text ohne den Zuruf; nur „@ki“ allein bleibt leer – dann bezieht sich die Frage auf das Gesagte davor. */
     fun withoutCall(text: String): String = CALL.replace(text, " ").replace(Regex(" {2,}"), " ").trim()
 
-    /** Löst [m] eine Antwort aus? [toAssistant] = [m] antwortet auf eine Nachricht des Assistenten. */
+    /**
+     * Löst [m] eine Antwort aus? [toAssistant] = [m] antwortet auf eine Nachricht des Assistenten. Ein Bild zählt nur mit seiner
+     * Bildunterschrift – auf ein Bild ohne Worte antwortet er nie.
+     */
     fun triggers(m: MessageEntity, mode: AssistantMode, toAssistant: Boolean): Boolean {
-        if (mode == AssistantMode.OFF || m.kind != MessageKind.TEXT || m.deleted || m.text.isNullOrBlank() || isAnswer(m.text)) return false
+        if (m.kind != MessageKind.TEXT && (m.kind != MessageKind.IMAGE || m.sticker != null || m.viewOnce)) return false
+        if (mode == AssistantMode.OFF || m.deleted || m.text.isNullOrBlank() || isAnswer(m.text)) return false
         if (called(m.text) || toAssistant) return true
         // Von selbst nur auf die Gegenseite, nicht auf Weitergeleitetes, Antworten auf einen Status und Einladungen.
         return mode == AssistantMode.EVERY && !m.outgoing && !m.forwarded && m.storyId == null && m.netInvite == null && !m.netViewOnceElsewhere
@@ -104,37 +115,87 @@ object AssistantRules {
             later.any { triggers(it, AssistantMode.EVERY, toAssistant = false) }
     }
 
+    /** Ein Bild, das er sehen darf: ein Foto des Chats, das hier liegt – kein Sticker, nichts Gelöschtes oder zum einmaligen Ansehen. */
+    fun visible(m: MessageEntity): Boolean =
+        m.kind == MessageKind.IMAGE && !m.deleted && !m.viewOnce && m.sticker == null && m.mediaPath != null
+
+    /**
+     * Welche Bilder er sich für die Antwort auf die letzte der [messages] (älteste zuerst) ansieht, wichtigste zuerst: das der
+     * Nachricht selbst, das, worauf sie antwortet ([quoted]), dann die neuesten davor.
+     */
+    fun pictures(messages: List<MessageEntity>, quoted: MessageEntity?): List<MessageEntity> {
+        val trigger = messages.lastOrNull() ?: return emptyList()
+        return (listOfNotNull(trigger, quoted) + messages.takeLast(PICTURE_REACH).asReversed()).filter(::visible).distinctBy { it.id }.take(MAX_PICTURES)
+    }
+
     /**
      * Der Verlauf fürs Modell, [messages] älteste zuerst bis zur auslösenden Nachricht: eigene Antworten des Assistenten als
-     * „assistant“, alles andere als „user“ mit Namen davor, Aufeinanderfolgendes zusammengefasst. Nur Text – keine Bilder,
-     * nichts Gelöschtes und nichts zum einmaligen Ansehen.
+     * „assistant“, alles andere als „user“ mit Namen davor, Aufeinanderfolgendes zusammengefasst. Nichts Gelöschtes und nichts zum
+     * einmaligen Ansehen.
+     *
+     * [images]: Bilder nach Kennung der Nachricht, als `data:`-Adresse – sie stehen als „[Bild 1]“ im Text und hängen an, andere nur
+     * als „[Bild]“. [quoted]: worauf die letzte Nachricht antwortet; steht als Zitat dabei. [transcript]: Text einer Sprachnachricht,
+     * falls sie schon umgewandelt ist.
      */
-    fun history(messages: List<MessageEntity>, name: (MessageEntity) -> String): List<LlmMessage> {
-        val parts = ArrayList<LlmMessage>()
+    fun history(
+        messages: List<MessageEntity>,
+        images: Map<String, String> = emptyMap(),
+        quoted: MessageEntity? = null,
+        transcript: (MessageEntity) -> String? = { null },
+        name: (MessageEntity) -> String,
+    ): List<LlmMessage> {
+        val trigger = messages.lastOrNull() ?: return emptyList()
+        fun content(m: MessageEntity, picture: (MessageEntity) -> String): String? {
+            if (m.deleted || m.viewOnce) return null
+            val text = m.text?.trim().orEmpty()
+            return when (m.kind) {
+                MessageKind.TEXT -> text
+                MessageKind.IMAGE -> if (m.sticker != null) "[Sticker]" else "${picture(m)} $text"
+                MessageKind.VOICE -> "[Sprachnachricht] " + transcript(m).orEmpty()
+                else -> null
+            }?.trim()?.ifEmpty { null }?.take(MAX_MESSAGE)
+        }
+        // Von hinten, bis der Platz voll ist.
+        val kept = ArrayDeque<MessageEntity>()
         var room = MAX_CONTEXT
         for (m in messages.asReversed()) {
-            if (m.deleted || m.viewOnce || m.kind != MessageKind.TEXT) continue
-            val raw = m.text?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-            val own = m.outgoing && isAnswer(raw)
-            val text = (if (own) raw.removePrefix(MARK).trim() else "${name(m)}: ${raw}").take(MAX_MESSAGE)
-            if (text.length > room) break
-            room -= text.length
-            parts += LlmMessage(if (own) "assistant" else "user", text)
+            val length = content(m) { "[Bild 0]" }?.let { it.length + name(m).length } ?: continue
+            if (length > room) break
+            room -= length
+            kept.addFirst(m)
         }
+        // Nummern in der Reihenfolge, in der die Bilder anhängen; ein zitiertes von weiter oben hängt an der Nachricht, die es zitiert.
+        val older = quoted?.takeIf { q -> kept.none { it.id == q.id } }
+        val shown = (kept.filter { it.id != trigger.id } + listOfNotNull(older) + trigger).filter { it.id in images }
+        fun picture(m: MessageEntity) = shown.indexOfFirst { it.id == m.id }.let { if (it < 0) "[Bild]" else "[Bild ${it + 1}]" }
+
         val merged = ArrayList<LlmMessage>()
-        for (p in parts.asReversed()) {
+        for (m in kept) {
+            val raw = content(m, ::picture) ?: continue
+            val own = m.outgoing && isAnswer(raw)
+            val quote = quoted?.takeIf { m.id == trigger.id }?.let { q -> content(q, ::picture)?.let { " (Antwort auf ${name(q)}: „${it.take(MAX_QUOTE)}“)" } }.orEmpty()
+            val part = LlmMessage(
+                role = if (own) "assistant" else "user",
+                text = if (own) raw.removePrefix(MARK).trim() else "${name(m)}$quote: $raw",
+                images = listOfNotNull(older?.takeIf { m.id == trigger.id }?.let { images[it.id] }, images[m.id]),
+            )
             val last = merged.lastOrNull()
-            if (last?.role == p.role) merged[merged.lastIndex] = last.copy(text = last.text + "\n" + p.text) else merged += p
+            if (last?.role == part.role) merged[merged.lastIndex] = last.copy(text = last.text + "\n" + part.text, images = last.images + part.images) else merged += part
         }
         // Manche Modelle verlangen, dass der Verlauf mit „user“ beginnt.
         return merged.dropWhile { it.role == "assistant" }
     }
 
-    /** Anweisung ans Modell. [owner] = Name des Nutzers, [chat] = Name des Chats, [time] = Datum und Uhrzeit als Text. */
-    fun system(owner: String, chat: String, group: Boolean, time: String, instructions: String, web: Boolean): String = buildString {
+    /**
+     * Anweisung ans Modell. [owner] = Name des Nutzers, [chat] = Name des Chats, [time] = Datum und Uhrzeit als Text, [images] = so
+     * viele Bilder hängen am Verlauf.
+     */
+    fun system(owner: String, chat: String, group: Boolean, time: String, instructions: String, web: Boolean, images: Int = 0): String = buildString {
         append("Du bist der KI-Assistent von $owner im Messenger MeshUp und schreibst in ")
         append(if (group) "der Gruppe „$chat“" else "dem Einzelchat mit $chat").append(". Es ist $time.\n")
         append("Vor jeder Nachricht steht, wer sie geschrieben hat. Beantworte die letzte Nachricht; mit „@ki“, „@ai“ oder „@llm“ bist du gemeint.\n")
+        if (images > 0) append("Was als „[Bild 1]“ im Verlauf steht, ist angehängt, in dieser Reihenfolge: Du siehst es. ")
+        append("Was nur als „[Bild]“ oder „[Sprachnachricht]“ dasteht, kennst du nicht – sag das, wenn danach gefragt wird.\n")
         append("Regeln:\n")
         append("- Antworte in der Sprache der letzten Nachricht, kurz und freundlich, als einfacher Text ohne Überschriften und Tabellen.\n")
         append("- Du bist eine KI und nicht $owner. Gib dich nie als Mensch aus.\n")

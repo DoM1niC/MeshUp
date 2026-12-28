@@ -13,15 +13,21 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.NetworkCheck
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -54,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.integrations.AssistantEffort
 import eu.threedns.meshup.integrations.AssistantMode
 import eu.threedns.meshup.integrations.AssistantRules
 import eu.threedns.meshup.integrations.LlmServer
@@ -69,6 +76,17 @@ import eu.threedns.meshup.ui.contacts.InfoRow
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
+
+/** Schalter „Wetter im Status“ auf „Erweitert“. */
+@Composable
+internal fun WeatherSwitch() {
+    val store = LocalContainer.current.integrations
+    val prefs by store.weather.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    SettingsSwitch(stringResource(R.string.weather_title), stringResource(R.string.weather_summary), prefs.enabled, icon = Icons.Outlined.WbSunny) { on ->
+        scope.launch { store.setWeatherEnabled(on) }
+    }
+}
 
 /** Zeile „3DNS Music“ auf „Erweitert“; öffnet [MusicPage]. */
 @Composable
@@ -168,7 +186,7 @@ internal fun MusicPage() {
     if (editing) {
         ServerDialog(
             title = stringResource(R.string.dnsmusic_title),
-            url = prefs.url,
+            url = prefs.url.ifEmpty { MusicServer.DEFAULT_URL },
             token = prefs.token,
             tokenHint = stringResource(R.string.dnsmusic_token_hint),
             tokenRequired = true,
@@ -183,10 +201,25 @@ internal fun MusicPage() {
     }
 }
 
+/** So nennen die Server ihre Adresse; gespeichert ist sie ohne ([ServerUrl.normalize]). */
+private const val API_PATH = "/v1"
+
+@Composable
+private fun effortLabel(effort: AssistantEffort): String = stringResource(
+    when (effort) {
+        AssistantEffort.AUTO -> R.string.assistant_effort_auto
+        AssistantEffort.OFF -> R.string.assistant_effort_off
+        AssistantEffort.LOW -> R.string.assistant_effort_low
+        AssistantEffort.MEDIUM -> R.string.assistant_effort_medium
+        AssistantEffort.HIGH -> R.string.assistant_effort_high
+        AssistantEffort.XHIGH -> R.string.assistant_effort_xhigh
+    },
+)
+
 /**
  * Einstellungen → Erweitert → KI-Assistent: Zugang zu einem Sprachmodell (3DNS LLM oder jeder Server mit OpenAI-Schnittstelle),
- * Modell, eigene Anweisungen, Websuche und die Chats, in denen er antwortet. Eingeschaltet wird er je Chat in dessen Info
- * ([AssistantChatRow]).
+ * Modell, eigene Anweisungen, Nachdenken, Bilder, Websuche, Sprachnachrichten als Text, Vorlesen und die Chats, in denen er
+ * antwortet. Eingeschaltet wird er je Chat in dessen Info ([AssistantChatRow]).
  */
 @Composable
 internal fun AssistantPage() {
@@ -201,6 +234,10 @@ internal fun AssistantPage() {
     var models by remember { mutableStateOf<List<String>?>(null) }
     var writing by remember { mutableStateOf(false) }
     var modeFor by remember { mutableStateOf<ConversationEntity?>(null) }
+    var choosingEffort by remember { mutableStateOf(false) }
+    var voices by remember { mutableStateOf<List<String>?>(null) }
+    var loadingVoices by remember { mutableStateOf(false) }
+    var voiceProblem by remember { mutableStateOf<String?>(null) }
     val primary = container.local.isPrimary
 
     SettingsGroup {
@@ -223,7 +260,7 @@ internal fun AssistantPage() {
     SettingsGroup(stringResource(R.string.server_group)) {
         SettingsRow(
             stringResource(R.string.server_access),
-            if (prefs.url.isEmpty()) stringResource(R.string.server_none) else prefs.url,
+            if (prefs.url.isEmpty()) stringResource(R.string.server_none) else prefs.url + API_PATH,
             Icons.Outlined.Dns,
             onClick = { editing = true },
         )
@@ -271,12 +308,65 @@ internal fun AssistantPage() {
             Icons.Outlined.EditNote,
             onClick = { writing = true },
         )
+        SettingsRow(
+            stringResource(R.string.assistant_effort),
+            effortLabel(prefs.effort),
+            Icons.Outlined.Psychology,
+            onClick = { choosingEffort = true },
+        )
+        SettingsSwitch(
+            stringResource(R.string.assistant_pictures),
+            stringResource(R.string.assistant_pictures_summary),
+            prefs.pictures,
+            icon = Icons.Outlined.Image,
+        ) { scope.launch { store.setAssistantPictures(it) } }
         SettingsSwitch(
             stringResource(R.string.assistant_web),
             stringResource(R.string.assistant_web_summary),
             prefs.web,
             icon = Icons.Outlined.TravelExplore,
         ) { scope.launch { store.setAssistantWeb(it) } }
+    }
+    SettingsGroup(stringResource(R.string.speech_group)) {
+        // Braucht nur den Server: geht auch mit ausgeschaltetem Assistenten und auf jedem Gerät.
+        SettingsSwitch(
+            stringResource(R.string.transcribe_use),
+            stringResource(if (prefs.complete) R.string.transcribe_use_summary else R.string.server_missing),
+            prefs.canTranscribe,
+            icon = Icons.Outlined.Subtitles,
+        ) { on -> if (on && !prefs.complete) editing = true else scope.launch { store.setTranscribe(on) } }
+        SettingsSwitch(
+            stringResource(R.string.speak_use),
+            stringResource(if (prefs.complete) R.string.speak_use_summary else R.string.server_missing),
+            prefs.canSpeak,
+            icon = Icons.AutoMirrored.Outlined.VolumeUp,
+        ) { on -> if (on && !prefs.complete) editing = true else scope.launch { store.setSpeak(on) } }
+        if (prefs.canSpeak) {
+            SettingsRow(
+                stringResource(R.string.speak_voice),
+                when {
+                    loadingVoices -> stringResource(R.string.server_testing)
+                    voiceProblem != null -> voiceProblem.orEmpty()
+                    else -> prefs.voice.ifEmpty { stringResource(R.string.speak_voice_default) }.replaceFirstChar { it.uppercase() }
+                },
+                Icons.Outlined.RecordVoiceOver,
+                subtitleColor = if (voiceProblem != null && !loadingVoices) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                enabled = !loadingVoices,
+                onClick = {
+                    loadingVoices = true
+                    voiceProblem = null
+                    scope.launch {
+                        try {
+                            voices = LlmServer(prefs.url, prefs.token).voices().names
+                        } catch (e: ServerException) {
+                            voiceProblem = serverProblem(e.failure, e.detail)
+                        }
+                        loadingVoices = false
+                    }
+                },
+            )
+        }
+        SettingsNote(stringResource(R.string.speech_note), indent = false)
     }
     SettingsGroup(stringResource(R.string.assistant_chats_group)) {
         if (prefs.chats.isEmpty()) SettingsNote(stringResource(R.string.assistant_chats_none), indent = false)
@@ -305,7 +395,7 @@ internal fun AssistantPage() {
     if (editing) {
         ServerDialog(
             title = stringResource(R.string.assistant_title),
-            url = prefs.url,
+            url = if (prefs.url.isEmpty()) LlmServer.DEFAULT_URL else prefs.url + API_PATH,
             token = prefs.token,
             tokenHint = stringResource(R.string.assistant_token_hint),
             tokenRequired = false,
@@ -324,6 +414,25 @@ internal fun AssistantPage() {
             selected = prefs.model,
             onPick = { scope.launch { store.setAssistantModel(it) } },
             onDismiss = { models = null },
+        )
+    }
+    if (choosingEffort) {
+        ChoiceDialog(
+            title = stringResource(R.string.assistant_effort),
+            options = AssistantEffort.entries.map { it to effortLabel(it) },
+            selected = prefs.effort,
+            note = stringResource(R.string.assistant_effort_note),
+            onPick = { scope.launch { store.setAssistantEffort(it) } },
+            onDismiss = { choosingEffort = false },
+        )
+    }
+    voices?.let { found ->
+        ChoiceDialog(
+            title = stringResource(R.string.speak_voice),
+            options = listOf("" to stringResource(R.string.speak_voice_default)) + found.map { it to it.replaceFirstChar(Char::uppercase) },
+            selected = prefs.voice,
+            onPick = { scope.launch { store.setVoice(it) } },
+            onDismiss = { voices = null },
         )
     }
     if (writing) {

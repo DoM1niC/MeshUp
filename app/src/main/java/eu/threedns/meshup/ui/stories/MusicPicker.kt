@@ -226,7 +226,7 @@ fun MusicPickerSheet(prefs: MusicPrefs, videoMs: Long, onPick: (StoryMusic) -> U
 }
 
 @Composable
-private fun PickerTitle(text: String) {
+internal fun PickerTitle(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.titleSmall,

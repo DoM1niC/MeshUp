@@ -247,4 +247,115 @@ class ServersTest {
             assertTrue((System.nanoTime() - start) / 1_000_000 < 10_000)
         }
     }
+
+    @Test
+    fun `Bilder und Nachdenken stehen nur auf Wunsch in der Anfrage`() {
+        val plain = LlmJson.request("m", listOf(LlmMessage("user", "Hi")), web = false)
+        assertFalse("reasoning_effort" in plain)
+        val body = LlmJson.request("m", listOf(LlmMessage("user", "Was ist das?", listOf("data:image/jpeg;base64,AA"))), web = false, effort = "high")
+        assertEquals(
+            """{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"Was ist das?"},""" +
+                """{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,AA"}}]}],"stream":false,"reasoning_effort":"high"}""",
+            body,
+        )
+        assertEquals(AssistantEffort.AUTO, AssistantEffort.of(null))
+        for (e in AssistantEffort.entries) assertEquals(e, AssistantEffort.of(e.id))
+    }
+
+    @Test
+    fun `Sprachnachricht in Text`() = runBlocking {
+        val s = serve { ok("""{"text":" Bis gleich! "}""") }
+        assertEquals("Bis gleich!", LlmServer(s.url, "gk").transcribe("OggS-Ton".encodeToByteArray()))
+        val request = s.requests.single()
+        assertTrue(request.startsWith("POST /v1/audio/transcriptions "))
+        val boundary = Regex("multipart/form-data; boundary=(\\S+)").find(request)!!.groupValues[1]
+        val body = request.substringAfter("\r\n\r\n")
+        assertEquals(
+            "--$boundary\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-1\r\n" +
+                "--$boundary\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\njson\r\n" +
+                "--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sprache.ogg\"\r\nContent-Type: audio/ogg\r\n\r\nOggS-Ton\r\n" +
+                "--$boundary--\r\n",
+            body,
+        )
+        try {
+            LlmJson.transcript("{}")
+            fail("ohne Text")
+        } catch (e: ServerException) {
+            assertEquals(ServerFailure.UNEXPECTED, e.failure)
+        }
+    }
+
+    @Test
+    fun `Tonart am Inhalt erkannt`() {
+        fun of(vararg b: Int) = SoundType.of(ByteArray(b.size) { b[it].toByte() })
+        assertEquals(SoundType.OGG, SoundType.of("OggS".encodeToByteArray()))
+        assertEquals(SoundType.M4A, SoundType.of("\u0000\u0000\u0000 ftypM4A ".encodeToByteArray()))
+        assertEquals(SoundType.WAV, SoundType.of("RIFF1234WAVE".encodeToByteArray()))
+        assertEquals(SoundType.MP3, SoundType.of("ID3".encodeToByteArray()))
+        assertEquals(SoundType.MP3, of(0xFF, 0xFB, 0x90))
+        assertEquals(SoundType.AAC, of(0xFF, 0xF1, 0x50))
+        assertEquals(SoundType.WEBM, of(0x1A, 0x45, 0xDF, 0xA3))
+        assertEquals(SoundType.OGG, SoundType.of(ByteArray(0)))
+    }
+
+    @Test
+    fun `Stimmen und Vorlesen`() = runBlocking {
+        val s = serve { request ->
+            when {
+                "/v1/audio/voices" in request -> ok("""{"schema":"gufo.audio-tts-api.v1","voices":["lena","thorsten","voice-clone"]}""")
+                "Kaputt" in request -> ok("""{"x":1}""")
+                else -> ok("RIFF", "audio/wav")
+            }
+        }
+        val llm = LlmServer(s.url, "gk")
+        assertEquals(LlmVoices(listOf("lena", "thorsten"), prepares = true), llm.voices())
+        assertEquals("RIFF", llm.speak("Guten Morgen", "lena", prepare = true).decodeToString())
+        assertEquals(
+            """{"model":"tts-1","voice":"lena","input":"Guten Morgen","response_format":"wav","aufbereiten":true}""",
+            s.requests.last().substringAfter("\r\n\r\n"),
+        )
+        try {
+            llm.speak("Kaputt", "lena", prepare = false)
+            fail("kein Ton")
+        } catch (e: ServerException) {
+            assertEquals(ServerFailure.UNEXPECTED, e.failure)
+        }
+        assertEquals(LlmVoices(listOf("a", "b"), prepares = false), LlmJson.voices("""{"data":[{"id":"a"},{"name":"b"},{"x":1}]}"""))
+        // OpenAI selbst hat keine Liste: dann gelten seine bekannten Stimmen.
+        Server { status(404) }.use { assertTrue("alloy" in LlmServer(it.url, "").voices().names) }
+    }
+
+    @Test
+    fun `der Grund des Servers steht dabei, das Token nie`() = runBlocking {
+        val body = """{"error":{"message":"unknown  voice for gk-geheim","code":"x"}}"""
+        Server { "HTTP/1.1 400 X\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body" }.use { s ->
+            try {
+                LlmServer(s.url, "gk-geheim").speak("Hallo", "x", prepare = false)
+                fail("400")
+            } catch (e: ServerException) {
+                assertEquals("HTTP 400: unknown voice for …", e.detail)
+                assertEquals(400, e.status)
+            }
+        }
+        assertEquals("weg", ServerErrors.message("""{"detail":"weg"}"""))
+        assertEquals("nö", ServerErrors.message("""{"error":"nö"}"""))
+        assertNull(ServerErrors.message("<html>"))
+        assertNull(ServerErrors.message("{}"))
+    }
+
+    @Test
+    fun `Text zum Vorlesen`() {
+        assertEquals("Hallo Welt, siehe example.org", SpeechText.clean("🤖 *Hallo* _Welt_, siehe https://www.example.org/a/b?c=1 😀"))
+        assertEquals("2 * 3 und a_b_c, 20 °C", SpeechText.clean("2 * 3 und a_b_c, 20 °C"))
+        assertEquals(emptyList<String>(), SpeechText.parts(" 😀 … "))
+        assertEquals(listOf("Kurz. Und gut!"), SpeechText.parts("Kurz.\n\nUnd gut!"))
+        val long = (1..60).joinToString(" ") { "Das ist der Satz mit der Nummer $it." }
+        val parts = SpeechText.parts(long)
+        assertEquals(long, parts.joinToString(" "))
+        assertTrue(parts.first().length <= 160)
+        assertTrue(parts.drop(1).all { it.length <= 400 && it.endsWith(".") })
+        // Ohne Satzzeichen und ganz ohne Leerzeichen geht nichts verloren.
+        assertEquals("wort ".repeat(300).trim(), SpeechText.parts("wort ".repeat(300)).joinToString(" "))
+        assertEquals("x".repeat(1_000), SpeechText.parts("x".repeat(1_000)).joinToString(""))
+    }
 }

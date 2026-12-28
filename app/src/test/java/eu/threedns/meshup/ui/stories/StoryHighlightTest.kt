@@ -79,20 +79,37 @@ class StoryHighlightTest {
     // ---------------------------------------------------------------- Umschalten und Deckkraft
 
     @Test
-    fun `A schaltet keine - Umrandung - Hintergrund - keine, mit Standard-Deckkraft`() {
+    fun `anderer Effekt mit seiner Standard-Deckkraft, Farbe und Staerke bleiben`() {
         val red = 0xFFE53935.toInt()
-        var h = TextHighlight(color = red, weight = TextHighlight.Weight.THICK)
-        h = StoryHighlight.next(h)
-        assertEquals(TextHighlight.Kind.OUTLINE, h.kind)
-        assertEquals(1f, h.alpha, 0f)
-        h = StoryHighlight.next(h.copy(alpha = 0.3f))
-        assertEquals(TextHighlight.Kind.BOX, h.kind)
-        assertEquals(0.6f, h.alpha, 0f)
-        h = StoryHighlight.next(h)
-        assertEquals(TextHighlight.Kind.NONE, h.kind)
-        // Farbe und Stärke bleiben beim Umschalten.
-        assertEquals(red, h.color)
-        assertEquals(TextHighlight.Weight.THICK, h.weight)
+        val start = TextHighlight(color = red, weight = TextHighlight.Weight.THICK)
+        val alphas = mapOf(TextHighlight.Kind.OUTLINE to 1f, TextHighlight.Kind.BOX to 0.6f, TextHighlight.Kind.NEON to 1f, TextHighlight.Kind.SHADOW to 1f)
+        for ((kind, alpha) in alphas) {
+            val h = StoryHighlight.with(start.copy(alpha = 0.3f), kind)
+            assertEquals(TextHighlight(kind, red, alpha, TextHighlight.Weight.THICK), h)
+        }
+        // Dieselbe Art noch einmal: Die eingestellte Deckkraft bleibt.
+        val dim = outline.copy(alpha = 0.3f)
+        assertEquals(dim, StoryHighlight.with(dim, TextHighlight.Kind.OUTLINE))
+    }
+
+    @Test
+    fun `Neon leuchtet in der Farbe der Schrift, um Farbloses pink`() {
+        val neon = TextHighlight(TextHighlight.Kind.NEON)
+        val green = 0xFF43A047.toInt()
+        assertEquals(green, StoryHighlight.color(neon, green))
+        for (c in listOf(white, black, 0xFF9E9E9E.toInt())) assertEquals(StoryHighlight.NEON_COLOR, StoryHighlight.color(neon, c))
+        assertEquals(green, StoryHighlight.color(neon.copy(color = green), white))
+    }
+
+    @Test
+    fun `Rand reicht fuer Leuchten und Schatten, der Kasten hat keine Staerke`() {
+        for (w in TextHighlight.Weight.entries) {
+            assertTrue(StoryHighlight.marginPx(TextHighlight(TextHighlight.Kind.NEON, weight = w), 100f) > w.glow * 100f)
+            assertTrue(StoryHighlight.marginPx(TextHighlight(TextHighlight.Kind.SHADOW, weight = w), 100f) > w.depth * 100f)
+        }
+        assertFalse(box.weighted)
+        assertFalse(TextHighlight().weighted)
+        assertTrue(outline.weighted)
     }
 
     @Test

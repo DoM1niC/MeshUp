@@ -2,10 +2,12 @@ package eu.threedns.meshup.ui.stories
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
 import android.text.Layout
@@ -31,6 +33,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CropLandscape
+import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -79,6 +83,7 @@ import eu.threedns.meshup.ui.components.keepScreenOnWhile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.min
 
 /** Geladener Titel aus 3DNS Music: Tondatei, Länge laut Datei und Cover (null = keins). */
@@ -100,20 +105,52 @@ object StoryMusicRules {
 
 /**
  * Karte mit Cover, Titel und Künstler, die ins Bild bzw. Video eingebrannt wird – so sehen sie alle, auch in älteren Versionen und
- * in anderen Netzen. In Foto- und Video-Status ist sie eine Ebene wie ein Sticker ([ID]): verschieben, vergrößern, drehen.
+ * in anderen Netzen. Im Editor ist sie eine Ebene wie ein Sticker ([ID]): verschieben, vergrößern, drehen; ein Tipp wechselt
+ * zwischen der breiten Karte und dem Cover im Format 1:1.
  */
 object MusicCard {
     const val ID = "3dns-music"
 
     /** Maßstab der Ebene: rund drei Viertel der Bildbreite (ein Sticker hat bei 1 vier Zehntel). */
     const val LAYER_SCALE = 1.9f
-    const val LAYER_Y = 0.72f
+
+    /** Wohin die Karte zuerst kommt, beste Stelle zuerst ([StoryCanvas.freeSpot]). */
+    val SPOTS = listOf(0.72f, 0.82f, 0.58f, 0.42f, 0.3f, 0.18f)
+
+    /** Tiefer reicht sie im Editor nicht von selbst – darunter liegt die Zeile mit dem Ausschnitt. */
+    private const val LOWEST = 0.9f
+
+    /** Halbe Höhe der Karte im Verhältnis zur Bildhöhe; [aspect] = Breite durch Höhe des Bilds. */
+    fun half(scale: Float, square: Boolean, aspect: Float): Float =
+        StoryOverlayStyle.STICKER_SIZE * scale * aspect / 2 / if (square) 1f else WIDTH.toFloat() / HEIGHT
+
+    /** Höhe [y] so verschoben, dass eine Karte mit halber Höhe [half] ganz im Bild und über der Zeile darunter liegt. */
+    fun inside(y: Float, half: Float): Float = if (2 * half >= LOWEST) LOWEST / 2 else y.coerceIn(half, LOWEST - half)
+
+    /**
+     * Höhe der Karte nach dem Wechsel auf [square]: ganz im Bild, und lag sie vorher frei, möglichst nicht auf anderen Ebenen
+     * ([taken]). Wer sie bewusst auf etwas gelegt hat, findet sie dort wieder.
+     */
+    fun reshaped(y: Float, scale: Float, square: Boolean, aspect: Float, taken: List<ClosedFloatingPointRange<Float>>): Float {
+        val half = half(scale, square, aspect)
+        val here = inside(y, half)
+        val before = half(scale, !square, aspect)
+        if (taken.any { it.start < y + before && it.endInclusive > y - before }) return here
+        return StoryCanvas.freeSpot(taken, half, (listOf(here) + SQUARE_SPOTS.sortedBy { abs(it - here) }).map { inside(it, half) })
+    }
+
+    private val SQUARE_SPOTS = listOf(0.05f, 0.25f, 0.35f, 0.45f, 0.55f, 0.65f, 0.75f, 0.9f)
 
     private const val WIDTH = 960
     private const val HEIGHT = 240
     private const val PAD = 24f
+    private const val SQUARE_PAD = 56f
+    private const val SQUARE_RADIUS = 56f
 
-    fun render(track: MusicTrack, cover: Bitmap?): Bitmap {
+    /** [square]: Cover im Format 1:1 mit Titel und Künstler darin, sonst die breite Karte mit kleinem Cover daneben. */
+    fun render(track: MusicTrack, cover: Bitmap?, square: Boolean): Bitmap = if (square) renderSquare(track, cover) else renderWide(track, cover)
+
+    private fun renderWide(track: MusicTrack, cover: Bitmap?): Bitmap {
         val out = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawRoundRect(RectF(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()), 52f, 52f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE614171C.toInt() })
@@ -122,7 +159,7 @@ object MusicCard {
         val left = PAD + side + 32f
         val room = (WIDTH - left - PAD - 8f).toInt()
         // Lange Titel („… (Extended Mix)“) kleiner auf zwei Zeilen statt abgeschnitten.
-        val short = TextPaint().apply { textSize = 60f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }.measureText(track.title) <= room
+        val short = width(track.title, 60f, bold = true) <= room
         val title = line(track.title, if (short) 60f else 48f, bold = true, color = android.graphics.Color.WHITE, room, if (short) 1 else 2, Layout.Alignment.ALIGN_NORMAL)
         val artist = track.artist.takeIf { it.isNotBlank() }?.let { line(it, if (short) 46f else 40f, bold = false, color = 0xCCFFFFFF.toInt(), room, 1, Layout.Alignment.ALIGN_NORMAL) }
         val height = title.height + (artist?.let { it.height + 6 } ?: 0)
@@ -134,19 +171,27 @@ object MusicCard {
         return out
     }
 
-    /** Ohne eigenen Text im Textstatus: großes Cover, darunter Titel und Künstler, [width] Pixel breit. */
-    fun renderLarge(track: MusicTrack, cover: Bitmap?, width: Int, textColor: Int): Bitmap {
-        val side = width * 0.82f
-        val title = line(track.title, width * 0.072f, bold = true, color = textColor, width, 2, Layout.Alignment.ALIGN_CENTER)
-        val artist = track.artist.takeIf { it.isNotBlank() }
-            ?.let { line(it, width * 0.054f, bold = false, color = (textColor and 0xFFFFFF) or (0xCC shl 24), width, 1, Layout.Alignment.ALIGN_CENTER) }
-        val gap = width * 0.06f
-        val out = Bitmap.createBitmap(width, (side + gap + title.height + (artist?.let { it.height + gap / 4 } ?: 0f)).toInt(), Bitmap.Config.ARGB_8888)
+    private fun renderSquare(track: MusicTrack, cover: Bitmap?): Bitmap {
+        val out = Bitmap.createBitmap(WIDTH, WIDTH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val x = (width - side) / 2
-        drawCover(canvas, cover, RectF(x, 0f, x + side, side), side * 0.06f)
-        title.drawAt(canvas, 0f, side + gap)
-        artist?.drawAt(canvas, 0f, side + gap + title.height + gap / 4)
+        val side = WIDTH.toFloat()
+        val box = RectF(0f, 0f, side, side)
+        drawCover(canvas, cover, box, SQUARE_RADIUS)
+        val room = (side - 2 * SQUARE_PAD).toInt()
+        val title = line(track.title, 72f, bold = true, color = android.graphics.Color.WHITE, room, 2, Layout.Alignment.ALIGN_NORMAL)
+        val artist = track.artist.takeIf { it.isNotBlank() }?.let { line(it, 50f, bold = false, color = 0xD9FFFFFF.toInt(), room, 1, Layout.Alignment.ALIGN_NORMAL) }
+        val height = title.height + (artist?.let { it.height + 8 } ?: 0)
+        val top = side - SQUARE_PAD - height
+        // Unten dunkel auslaufend, damit der Titel auf jedem Cover lesbar ist.
+        val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, top - 160f, 0f, side, intArrayOf(0, 0xB3000000.toInt(), 0xE6000000.toInt()), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        }
+        canvas.save()
+        canvas.clipPath(Path().apply { addRoundRect(box, SQUARE_RADIUS, SQUARE_RADIUS, Path.Direction.CW) })
+        canvas.drawRect(0f, top - 160f, side, side, shade)
+        canvas.restore()
+        title.drawAt(canvas, SQUARE_PAD, top)
+        artist?.drawAt(canvas, SQUARE_PAD, top + title.height + 8)
         return out
     }
 
@@ -166,13 +211,17 @@ object MusicCard {
         canvas.restore()
     }
 
-    private fun line(text: String, size: Float, bold: Boolean, color: Int, width: Int, lines: Int, align: Layout.Alignment): StaticLayout {
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            textSize = size
-            typeface = Typeface.create(Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
-        }
-        return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+    /** Breite einer Zeile in dieser Schrift. */
+    fun width(text: String, size: Float, bold: Boolean): Float = paint(size, bold, 0).measureText(text)
+
+    private fun paint(size: Float, bold: Boolean, color: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        textSize = size
+        typeface = Typeface.create(Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
+    }
+
+    fun line(text: String, size: Float, bold: Boolean, color: Int, width: Int, lines: Int, align: Layout.Alignment): StaticLayout {
+        return StaticLayout.Builder.obtain(text, 0, text.length, paint(size, bold, color), width)
             .setAlignment(align)
             .setIncludePad(false)
             .setMaxLines(lines)
@@ -284,14 +333,18 @@ private fun MusicStrip(music: LoadedMusic, modifier: Modifier) {
     }
 }
 
-/** Zeile im Editor zur gewählten Musik: Titel und Ausschnitt; Antippen ändert den Ausschnitt, „×“ nimmt die Musik weg. */
+/**
+ * Zeile im Editor zur gewählten Musik: Titel und Ausschnitt; Antippen ändert den Ausschnitt, „×“ nimmt die Musik weg. Der Knopf davor
+ * wechselt die Karte auf dem Bild zwischen breit und 1:1 ([square]) – wie ein Tipp auf die Karte selbst.
+ */
 @Composable
-fun MusicChip(music: StoryMusic, onEdit: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+fun MusicChip(music: StoryMusic, square: Boolean, onShape: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.18f))
+            // Dunkel statt hell: Darunter kann eine helle Farbfläche oder die Karte selbst liegen.
+            .background(Color(0xCC1C2026))
             .clickable(onClickLabel = stringResource(R.string.dnsmusic_trim_title), onClick = onEdit)
             .padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -308,6 +361,9 @@ fun MusicChip(music: StoryMusic, onEdit: () -> Unit, onRemove: () -> Unit, modif
                 overflow = TextOverflow.Ellipsis,
             )
             Text(stringResource(R.string.video_trim_clip, VideoTrim.label(music.range)), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, maxLines = 1)
+        }
+        IconButton(onClick = onShape) {
+            Icon(if (square) Icons.Filled.CropLandscape else Icons.Filled.CropSquare, stringResource(if (square) R.string.dnsmusic_wide else R.string.dnsmusic_square), tint = Color.White)
         }
         IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, stringResource(R.string.dnsmusic_remove), tint = Color.White) }
     }

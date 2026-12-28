@@ -3,6 +3,8 @@
 package eu.threedns.meshup.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,23 +21,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,21 +50,28 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.PlaybackState
 import eu.threedns.meshup.audio.VoiceWaveform
 import eu.threedns.meshup.data.db.FileStatus
 import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.files.TransferInfo
+import eu.threedns.meshup.integrations.Transcripts
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.nav.LocalContainer
+import eu.threedns.meshup.ui.settings.serverProblem
 import eu.threedns.meshup.ui.theme.MeshTheme
 import java.util.Locale
+import kotlinx.coroutines.flow.map
 
 /** Anteil der Bildschirmbreite für die ganze Blase – kompakt, aber breit genug zum Spulen. */
 private const val VoiceWidthShare = 0.7f
@@ -227,8 +239,77 @@ internal fun VoiceContent(
                 }
             }
         }
+        m.mediaPath?.takeIf { !m.viewOnce && !m.deleted }?.let { VoiceTranscript(it, colors.onBubble, meta, accent) }
         // Nachrichteninfo: Zeit und Haken in der Blase (im Chat stehen sie darunter, MessageMeta zeigt dann nichts).
         Box(Modifier.align(Alignment.End)) { MessageMeta(row) }
+    }
+}
+
+/**
+ * Text der Sprachnachricht (integrations.Transcripts): ein Knopf, wenn das Umwandeln eingeschaltet ist, danach der Text – lange
+ * gekürzt, Antippen zeigt ihn ganz. Schon Umgewandeltes bleibt auch ohne den Schalter stehen.
+ */
+@Composable
+private fun VoiceTranscript(path: String, color: Color, meta: Color, accent: Color) {
+    val container = LocalContainer.current
+    val enabled by remember(container) { container.integrations.assistant.map { it.canTranscribe } }
+        .collectAsStateWithLifecycle(container.integrations.assistant.value.canTranscribe)
+    val state by remember(path) { container.transcripts.state(path) }.collectAsStateWithLifecycle()
+    var open by rememberSaveable(path) { mutableStateOf(false) }
+    val line = Modifier.padding(start = 3.dp, end = 3.dp, top = 6.dp)
+    when (val s = state) {
+        Transcripts.State.None -> if (enabled) TranscriptAction(stringResource(R.string.transcribe_action), accent) { container.transcripts.request(path) }
+        Transcripts.State.Running -> Row(line, verticalAlignment = Alignment.CenterVertically) {
+            CircularWavyProgressIndicator(color = accent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.transcribe_running), fontSize = 13.sp, color = meta)
+        }
+        is Transcripts.State.Done -> if (s.text.isEmpty()) {
+            Text(stringResource(R.string.transcribe_empty), line, fontSize = 13.sp, color = meta)
+        } else {
+            var cut by remember(s.text) { mutableStateOf(false) }
+            Text(
+                s.text,
+                Modifier
+                    .animateContentSize()
+                    .then(if (cut || open) Modifier.clickable(role = Role.Button) { open = !open } else Modifier)
+                    .then(line),
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                color = color,
+                maxLines = if (open) Int.MAX_VALUE else TRANSCRIPT_LINES,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!open) cut = it.hasVisualOverflow },
+            )
+        }
+        is Transcripts.State.Failed -> {
+            Text(
+                if (s.tooLong) stringResource(R.string.transcribe_too_long) else serverProblem(s.failure, s.detail),
+                line,
+                fontSize = 13.sp,
+                color = meta,
+            )
+            if (enabled && !s.tooLong) TranscriptAction(stringResource(R.string.transcribe_retry), accent) { container.transcripts.request(path) }
+        }
+    }
+}
+
+/** So viele Zeilen Text zeigt die Blase ungefragt. */
+private const val TRANSCRIPT_LINES = 8
+
+@Composable
+private fun TranscriptAction(label: String, accent: Color, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .padding(top = 2.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Subtitles, null, tint = accent, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = accent)
     }
 }
 
