@@ -328,10 +328,8 @@ object TextFormat {
                     }
                     k = c + 1
                 }
-                if (close < 0) {
-                    i = open + 1
-                    continue
-                }
+                // Kein Ende hinter diesem Anfang – dann auch keins hinter einem späteren (sonst quadratisch viele Schritte).
+                if (close < 0) break
                 var contentStart = open + 3
                 var contentEnd = close
                 if ((open == 0 || text[open - 1] == '\n') && text[contentStart] == '\n') contentStart++
@@ -383,7 +381,7 @@ object TextFormat {
                     j = end
                     continue
                 }
-                if (text[j] == '`' && opensCode(j, to)) {
+                if (text[j] == '`' && j >= noCode && opensCode(j, to)) {
                     val close = closeCode(j, to)
                     if (close >= 0) {
                         markers += Marker(j, j + 1)
@@ -399,6 +397,9 @@ object TextFormat {
             emphasis(from, to)
         }
 
+        /** Bis hierhin findet auch kein späteres „`“ ein Ende: Viele Anfänge ohne Ende kosteten sonst quadratisch viele Schritte. */
+        var noCode = 0
+
         fun opensCode(j: Int, to: Int): Boolean = !guarded[j] &&
             (j == 0 || (!isWord(text[j - 1]) && text[j - 1] != '`')) &&
             j + 1 < to && !isSpace(text[j + 1]) && text[j + 1] != '`'
@@ -406,7 +407,10 @@ object TextFormat {
         fun closeCode(j: Int, to: Int): Int {
             var c = j + 2
             while (c < to) {
-                if (atomEnd[c] >= 0) return -1
+                if (atomEnd[c] >= 0) {
+                    noCode = c
+                    return -1
+                }
                 if (text[c] == '`' && !guarded[c] && !isSpace(text[c - 1]) && text[c - 1] != '`' &&
                     (c + 1 == n || (!isWord(text[c + 1]) && text[c + 1] != '`'))
                 ) {
@@ -414,11 +418,14 @@ object TextFormat {
                 }
                 c++
             }
+            noCode = to
             return -1
         }
 
         /** *fett*, _kursiv_, ~durchgestrichen~ in [from, to) – verschachtelt; Code und Monospace bleiben ganz. */
         fun emphasis(from: Int, to: Int) {
+            // Zeichen, für die es bis to kein Ende mehr gibt: Das gilt dann für jeden weiteren Anfang.
+            var open = ""
             var j = from
             while (j < to) {
                 val end = atomEnd[j]
@@ -427,7 +434,7 @@ object TextFormat {
                     continue
                 }
                 val c = text[j]
-                if (c in EMPHASIS && opens(j, to)) {
+                if (c in EMPHASIS && c !in open && opens(j, to)) {
                     val close = close(j, to)
                     if (close >= 0) {
                         markers += Marker(j, j + 1)
@@ -437,6 +444,7 @@ object TextFormat {
                         j = close + 1
                         continue
                     }
+                    open += c
                 }
                 j++
             }

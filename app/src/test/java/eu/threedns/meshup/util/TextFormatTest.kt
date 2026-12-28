@@ -157,4 +157,26 @@ class TextFormatTest {
         assertEquals(3, p.toDisplay(5)) // Leerzeichen nach „*a*“
         assertEquals(5, p.toDisplay(9))
     }
+
+    @Test
+    fun manyOpeningsWithoutEndStayLinear() {
+        // Fremder Text, der die Anzeige sonst sekundenlang anhielte – wie in textformat.test.js.
+        for (unit in listOf("*a ", "`a ", "```a ", "*_~a ", "*a _b ")) {
+            val text = unit.repeat(65_000 / unit.length + 1)
+            val started = System.nanoTime()
+            TextFormat.parse(text)
+            val ms = (System.nanoTime() - started) / 1_000_000
+            assertTrue("„$unit“: $ms ms", ms < 1_000)
+        }
+    }
+
+    @Test
+    fun everyEndThatExistsStillCounts() {
+        fun spans(text: String) = TextFormat.parse(text).spans.map { it.style to text.substring(it.start, it.end) }
+        assertEquals(listOf(TextFormat.Style.BOLD to "a *b c"), spans("*a *b c*"))
+        assertEquals(listOf(TextFormat.Style.BOLD to "a", TextFormat.Style.BOLD to "b"), spans("_x *a* _y *b*"))
+        assertEquals("je Zeile neu", listOf(TextFormat.Style.BOLD to "b"), spans("*a\n*b*"))
+        assertEquals(listOf(TextFormat.Style.MONO to "b", TextFormat.Style.CODE to "c"), spans("`a ```b``` `c`"))
+        assertEquals(listOf(TextFormat.Style.MONO to "a ```b"), spans("```a ```b```"))
+    }
 }
