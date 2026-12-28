@@ -495,6 +495,9 @@ class MediaDownload extends EventEmitter {
       await fh.close();
       await fsp.rename(this.part, this.target);
       this.state = 'complete';
+      // Die Kennung bleibt gültig (MediaStreams.tokens), die Verbindung zum Handy braucht sie nicht mehr – sonst hielte jedes
+      // geladene Video seine alte Sitzung samt Puffern fest, bis MeshUp beendet wird.
+      this.session = null;
       this.resolveDone(this.target);
     } catch (e) {
       this.finishing = false;
