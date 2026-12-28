@@ -1,8 +1,10 @@
 package eu.threedns.meshup.net
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -182,6 +184,52 @@ class LinkPreviewFetcherTest {
         server.routes["/oembed?url=video2"] = TestServer.Response(401)
         server.routes["/video2"] = html("""<meta property="og:title" content="Aus der Seite">""")
         assertEquals("Aus der Seite", runBlocking { oembed.fetch(server.base + "/video2") }?.title)
+    }
+
+    @Test
+    fun aForeignPageCannotSendTheRequestIntoTheOwnNetwork() {
+        // „localhost“ steht hier für eine öffentliche Seite, 127.0.0.1 für ein Gerät im eigenen Netz.
+        val public = server.base.replace("127.0.0.1", "localhost")
+        val guarded = LinkPreviewFetcher("MeshUp-Test/1.0", localTarget = { it == "127.0.0.1" })
+        fun get(url: String) = runBlocking { guarded.fetch(url) }
+        server.routes["/router"] = html("""<meta property="og:title" content="Router">""")
+        server.routes["/weiter"] = redirect(302, "${server.base}/router")
+        assertNull(get("$public/weiter"))
+        assertEquals(listOf("/weiter"), server.requests.map { it.first })
+
+        server.routes["/seite"] = html("""<meta property="og:title" content="Seite"><meta property="og:image" content="${server.base}/neustart">""")
+        assertEquals("Seite", get("$public/seite")?.title)
+        assertTrue("Bild im eigenen Netz nie abgerufen", server.requests.none { it.first == "/neustart" })
+
+        // Selbst eingegebene Links ins eigene Netz gehen weiter – samt Weiterleitung dort.
+        assertEquals("Router", get("${server.base}/weiter")?.title)
+    }
+
+    @Test
+    fun recognisesLocalTargets() {
+        for (host in listOf("127.0.0.1", "localhost", "192.168.1.1", "10.0.0.5", "169.254.1.1", "::1", "fe80::1", "0.0.0.0")) {
+            assertTrue(host, LinkPreviewFetcher.isLocalTarget(host))
+        }
+        for (host in listOf("203.0.113.5", "2001:db8::1", "gibtsnicht.invalid")) assertFalse(host, LinkPreviewFetcher.isLocalTarget(host))
+    }
+
+    @Test
+    fun cancellingFreesTheThreadWhileHeadersDripIn() {
+        // Schickt alle 50 ms ein Byte: Die Lesefrist greift nie, nur das Schließen der Verbindung beendet das Warten.
+        ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { slow ->
+            thread(isDaemon = true) {
+                runCatching {
+                    slow.accept().use { s ->
+                        val out = s.getOutputStream()
+                        out.write("HTTP/1.1 200 OK\r\nX-Lang: ".toByteArray())
+                        repeat(400) { out.write('x'.code); out.flush(); Thread.sleep(50) }
+                    }
+                }
+            }
+            val start = System.nanoTime()
+            runBlocking { withTimeoutOrNull(500) { fetcher.fetch("http://127.0.0.1:${slow.localPort}/") } }
+            assertTrue("hängt trotz Abbruch", (System.nanoTime() - start) / 1_000_000 < 5_000)
+        }
     }
 
     @Test
