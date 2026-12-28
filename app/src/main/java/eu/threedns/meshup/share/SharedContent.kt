@@ -142,4 +142,10 @@ object ShareRules {
 
     /** Nur Inhalte über einen ContentProvider: „file://“ könnte auf eigene, private Dateien zeigen. */
     fun acceptsScheme(scheme: String?): Boolean = scheme.equals("content", ignoreCase = true)
+
+    /**
+     * Zeigt [authority] einer content-Adresse auf den eigenen FileProvider ([own])? MeshUp liest dort mit eigenen Rechten auch
+     * das, worauf die teilende App keine hat. Vor dem Namen darf eine Benutzernummer stehen („0@…“) – Android nimmt sie weg.
+     */
+    fun ownFile(authority: String?, own: String): Boolean = authority?.substringAfterLast('@').equals(own, ignoreCase = true)
 }

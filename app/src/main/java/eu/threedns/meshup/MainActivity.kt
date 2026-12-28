@@ -1,6 +1,8 @@
 package eu.threedns.meshup
 
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
@@ -157,7 +159,7 @@ class MainActivity : ComponentActivity() {
         // Aus einer anderen App geteilt: Diese Activity läuft dann in deren Aufgabe und beginnt mit
         // der Zielauswahl; nach dem Senden oder Abbrechen geht es zurück (Navigator.onExit).
         val sharing = savedInstanceState == null && isShare(intent)
-        val shareStart = if (sharing) shareKeyOf(intent) else null
+        val shareStart = if (sharing) shareKeyOf(intent, relaunched = false) else null
         if (sharing && shareStart == null && container.settings.settings.value.onboarded) {
             finish()
             return
@@ -246,10 +248,10 @@ class MainActivity : ComponentActivity() {
      * in den Status-Editor, über Direct Share (Shortcut eines Chats) gleich in diesen Chat. Null,
      * wenn MeshUp noch nicht eingerichtet ist oder nichts Brauchbares geteilt wurde.
      */
-    private fun shareKeyOf(intent: Intent): NavKey? {
+    private fun shareKeyOf(intent: Intent, relaunched: Boolean): NavKey? {
         val container = (application as MeshUpApp).container
         if (!container.settings.settings.value.onboarded) return null
-        val session = container.shareInbox.receive(intent)
+        val session = container.shareInbox.receive(intent) { callerReads(it, relaunched) }
         if (session == null) {
             Toast.makeText(this, R.string.share_nothing, Toast.LENGTH_SHORT).show()
             return null
@@ -257,6 +259,18 @@ class MainActivity : ComponentActivity() {
         val status = intent.component?.className == STATUS_ALIAS
         val target = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)?.let { ConversationShortcuts.conversationOf(it) }
         return Share(session.id, status = status, target = target)
+    }
+
+    /**
+     * Darf die teilende App [uri] selbst lesen? Für eigene Dateien, die uns eine fremde App nennt ([ShareInbox.receive]).
+     * Erst ab Android 15 feststellbar; davor schützen nur die zufälligen Dateinamen.
+     */
+    private fun callerReads(uri: Uri, relaunched: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return true
+        return runCatching {
+            val caller = if (relaunched) currentCaller else initialCaller
+            caller.checkContentUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
     }
 
     private fun handle(intent: Intent?) {
@@ -300,7 +314,7 @@ class MainActivity : ComponentActivity() {
                 if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.OpenBackup)
             Notifier.ACTION_OPEN_COMMUNITIES -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.OpenCommunities)
             ACTION_SOS -> events.trySend(AppEvent.OpenSos)
-            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> shareKeyOf(intent)?.let { events.trySend(AppEvent.Share(it)) }
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> shareKeyOf(intent, relaunched = true)?.let { events.trySend(AppEvent.Share(it)) }
             ACTION_NEW_CHAT -> events.trySend(AppEvent.NewChat)
             ACTION_RELAY_INFO -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.RelayInfo)
             ACTION_NEW_STATUS -> events.trySend(AppEvent.NewStatus)
