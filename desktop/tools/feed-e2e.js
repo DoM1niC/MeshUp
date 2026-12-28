@@ -39,6 +39,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { KeyPair } = require('../src/main/noise');
 const { connectPhone, parsePairing, demoHandler, DemoFeed, demoPng } = require('./phone-sim');
+const { giveFiles } = require('./page-files');
 
 const ROOT = path.join(__dirname, '..');
 const arg = (name, fallback) => {
@@ -581,7 +582,8 @@ async function main() {
     // Video zuschneiden vor dem Posten.
     const clip = path.join(dir, 'feed-12s.mp4');
     require('node:child_process').execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=10:duration=12', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', clip]);
-    await page.eval(`(async () => { const [f] = await api.registerPaths(${JSON.stringify([clip])}); openFeedCompose({ files: [f], text: 'Nur die Mitte' }); return true; })()`);
+    await giveFiles(page, [clip]);
+    await page.eval(`(async () => { const [f] = TEST_FILES; openFeedCompose({ files: [f], text: 'Nur die Mitte' }); return true; })()`);
     await waitFor('Video-Vorschau', () => has('.overlay:not(.leaving) .feed-drafts .feed-draft.video .feed-draft-trim'), 5000);
     check('Video: „Video zuschneiden“ an der Vorschau', (await page.eval("document.querySelector('.overlay:not(.leaving) .feed-draft-trim').getAttribute('aria-label')")) === 'Video zuschneiden' && !(await has('.overlay:not(.leaving) .feed-trim-range')));
     await click('.overlay:not(.leaving) .feed-draft-trim');
@@ -1339,7 +1341,8 @@ async function main() {
     await page.eval("S.app.phoneApi = 62; showSection('feed'); true");
     await waitFor('Zeitleiste', () => has(card(ME, 'p3')), 5000);
     check('Stufe 62: kein „Bearbeiten“ im Menü', !/Bearbeiten/.test(await menuOf(card(ME, 'p3'))));
-    await page.eval(`(async () => { const [f] = await api.registerPaths(${JSON.stringify([clip])}); openFeedCompose({ files: [f] }); return true; })()`);
+    await giveFiles(page, [clip]);
+    await page.eval(`(async () => { const [f] = TEST_FILES; openFeedCompose({ files: [f] }); return true; })()`);
     await waitFor('Video-Vorschau', () => has('.overlay:not(.leaving) .feed-drafts .feed-draft.video'), 5000);
     check('Stufe 62: Video ohne „Zuschneiden“', !(await has('.overlay:not(.leaving) .feed-draft-trim')));
     await page.eval(`(() => { const bytes = Uint8Array.from(atob(${JSON.stringify(gifBytes)}), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([bytes], 'tanz.gif', { type: 'image/gif' })); document.querySelector('.feed-compose-overlay:not(.leaving)').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);

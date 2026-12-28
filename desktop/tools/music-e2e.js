@@ -25,6 +25,7 @@ const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 const { KeyPair } = require('../src/main/noise');
 const { connectPhone, parsePairing, DemoFiles } = require('./phone-sim');
+const { giveFiles } = require('./page-files');
 
 const ROOT = path.join(__dirname, '..');
 const arg = (name, fallback) => {
@@ -537,10 +538,10 @@ async function run(page, { shots, files, saveDir, openLog, audio }) {
   check('„Öffnen“ übergibt die Datei der Standard-App', /Verlustfrei\.flac/.test(opened), opened.slice(0, 120));
 
   // ---------------------------------------------------------------- Sendedialog
-  const send = await page.eval(`(async () => {
-    const files = await api.registerPaths([${JSON.stringify(path.join(audio.dir, 'Sommerwind.mp3'))}]);
-    openSendDialog(files.map((f) => attachment(f)));
-    return files[0].mime;
+  await giveFiles(page, [path.join(audio.dir, 'Sommerwind.mp3')]);
+  const send = await page.eval(`(() => {
+    openSendDialog(TEST_FILES.map((f) => attachment(f)));
+    return TEST_FILES[0].mime;
   })()`);
   const dialog = await waitFor('Spieler im Sendedialog', () => page.eval(`(() => { const a = document.querySelector('.send-dialog .sd-audio'); return a && a.readyState >= 1 ? { duration: a.duration, name: document.querySelector('.send-dialog .a-name')?.textContent } : null; })()`), 10000, 100).catch(() => null);
   check('Sendedialog: Tondatei mit Spieler und Dauer', send === 'audio/mpeg' && dialog && Math.abs(dialog.duration - 30) < 1, dialog ? `${dialog.name}, ${dialog.duration.toFixed(1)} s` : 'kein Spieler');

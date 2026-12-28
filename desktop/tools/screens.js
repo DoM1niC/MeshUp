@@ -49,6 +49,7 @@ const { spawn } = require('node:child_process');
 const { KeyPair } = require('../src/main/noise');
 const { connectPhone, parsePairing } = require('./phone-sim');
 const { PAINT_SOURCE } = require('./screens-paint');
+const { giveFiles } = require('./page-files');
 const VW = require('../src/renderer/voicewave');
 const { API_LEVEL } = require('../src/renderer/phonecompat');
 
@@ -1396,7 +1397,8 @@ async function shoot(lang, { out, dir, themes, scenes, width, height, scale, por
         if (!fs.existsSync(clip)) {
           require('node:child_process').execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=10:duration=100', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', clip]);
         }
-        await page.eval(`(async () => { const [f] = await api.registerPaths(${JSON.stringify([clip])}); openSendView({ items: [attachment(f)], status: true }); })()`);
+        await giveFiles(page, [clip]);
+        await page.eval(`(async () => { const [f] = TEST_FILES; openSendView({ items: [attachment(f)], status: true }); })()`);
         await waitFor('Video', () => page.eval("(() => { const v = document.querySelector('.send-dialog .sd-stage video'); return !!v && v.readyState >= 1; })()"), 8000);
         await sleep(500);
         await capture(`desktop-statusvideo-${theme}-${lang}`);

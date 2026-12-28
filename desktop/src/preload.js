@@ -9,6 +9,12 @@ const on = (channel) => (cb) => {
   return () => ipcRenderer.removeListener(channel, listener);
 };
 
+/**
+ * Pfade der Dateien, die hier wirklich abgelegt bzw. eingefügt wurden (pathOf). Nur sie gibt registerPaths weiter: Der
+ * Hauptprozess macht daraus lesbare Kennungen – sonst könnte die Oberfläche jede Datei des Rechners lesen, deren Pfad sie nennt.
+ */
+const handed = new Set();
+
 contextBridge.exposeInMainWorld('meshup', {
   state: () => ipcRenderer.invoke('state'),
   rpc: (t, params) => ipcRenderer.invoke('rpc', t, params),
@@ -32,12 +38,14 @@ contextBridge.exposeInMainWorld('meshup', {
   // Dateien und Zwischenablage – Pfade gibt der Hauptprozess nicht heraus, nur Kennungen (files.js).
   pathOf: (file) => {
     try {
-      return webUtils.getPathForFile(file) || '';
+      const path = webUtils.getPathForFile(file) || '';
+      if (path) handed.add(path);
+      return path;
     } catch {
       return '';
     }
   },
-  registerPaths: (paths) => ipcRenderer.invoke('register-paths', paths),
+  registerPaths: (paths) => ipcRenderer.invoke('register-paths', (Array.isArray(paths) ? paths : []).filter((p) => handed.has(p))),
   pickFiles: (opts) => ipcRenderer.invoke('pick-files', opts),
   clipboardFiles: () => ipcRenderer.invoke('clipboard-files'),
   copyImage: (bytes) => ipcRenderer.invoke('copy-image', bytes),

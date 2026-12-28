@@ -40,6 +40,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { KeyPair } = require('../src/main/noise');
 const { connectPhone, parsePairing, demoHandler } = require('./phone-sim');
+const { giveFiles } = require('./page-files');
 
 const ROOT = path.join(__dirname, '..');
 const arg = (name, fallback) => {
@@ -630,7 +631,8 @@ async function main() {
     // ------------------------------------------------------------ Video-Status zuschneiden (Stufe 19)
     const clip = path.join(dir, 'status-12s.mp4');
     require('node:child_process').execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=10:duration=12', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', clip]);
-    await page.eval(`(async () => { const [f] = await api.registerPaths(${JSON.stringify([clip])}); openSendView({ items: [attachment(f)], status: true }); })()`);
+    await giveFiles(page, [clip]);
+    await page.eval(`(async () => { const [f] = TEST_FILES; openSendView({ items: [attachment(f)], status: true }); })()`);
     await waitFor('Video in der Vorschau', () => page.eval("(() => { const v = document.querySelector('.send-dialog .lp video'); return !!v && v.readyState >= 1; })()"), 8000);
     check('Video-Status: eigener Player (ohne Steuerleiste des Browsers)', await page.eval("(() => { const v = document.querySelector('.send-dialog .lp video'); return !v.controls && !!document.querySelector('.send-dialog .lp-bar .lp-seek'); })()"));
     await page.eval("[...document.querySelectorAll('.send-dialog .sd-tools .icon-btn')].find((b) => b.getAttribute('aria-label') === t('video_trim')).click()");

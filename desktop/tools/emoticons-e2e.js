@@ -20,6 +20,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { KeyPair } = require('../src/main/noise');
 const { connectPhone, parsePairing, demoHandler } = require('./phone-sim');
+const { giveFiles } = require('./page-files');
 
 const ROOT = path.join(__dirname, '..');
 const arg = (name, fallback) => {
@@ -372,10 +373,8 @@ async function main() {
     const pngB = path.join(dir, 'meer.png');
     fs.writeFileSync(pngA, PNG);
     fs.writeFileSync(pngB, PNG);
-    await page.eval(`(async () => {
-      const files = await api.registerPaths(${JSON.stringify([pngA, pngB])});
-      openSendDialog(files.map((f) => attachment(f)));
-    })()`);
+    await giveFiles(page, [pngA, pngB]);
+    await page.eval('openSendDialog(TEST_FILES.map((f) => attachment(f)))');
     await waitFor('Sendedialog', () => page.eval(`!!document.querySelector('.send-dialog .sd-caption')`), 5000);
     const caption = () => page.eval(`document.querySelector('.send-dialog .sd-caption').value`);
     await page.eval(`document.querySelector('.send-dialog .sd-caption').focus()`);
@@ -416,7 +415,8 @@ async function main() {
     check('… Sendedialog zu', await page.eval(`!document.querySelector('.send-dialog:not(.leaving)')`));
     await sleep(200);
 
-    await page.eval(`(async () => { const [f] = await api.registerPaths(${JSON.stringify([pngA])}); photoStatusDialog(f); })()`);
+    await giveFiles(page, [pngA]);
+    await page.eval(`(async () => { const [f] = TEST_FILES; photoStatusDialog(f); })()`);
     // Foto-Status in der Sendeansicht (sendview.js): Bildunterschrift unten, „Senden“ rechts.
     await waitFor('Foto-Status', () => page.eval(`!!document.querySelector('.send-dialog.sd-status .sd-caption')`), 5000);
     await page.eval(`document.querySelector('.send-dialog .sd-caption').focus()`);
