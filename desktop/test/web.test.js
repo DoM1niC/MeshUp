@@ -128,3 +128,9 @@ test('Web-Build: alles selbst gehostet, keine Inline-Skripte, Oberfläche in der
   assert.ok(manifest.icons.some((i) => i.purpose === 'maskable'));
   fs.rmSync(out, { recursive: true, force: true });
 });
+
+test('Dateinamen beim Speichern im Browser: keine Zeichen, die die Schreibrichtung umkehren', () => {
+  const { downloadName } = require('../src/web/files');
+  assert.equal(downloadName('Rechnung\u202efdp.exe'), 'Rechnung_fdp.exe');
+  assert.equal(downloadName('Urlaub.jpg'), 'Urlaub.jpg');
+});

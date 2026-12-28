@@ -81,6 +81,10 @@ test('Dateinamen vom Handy: ein harmloser Name im Zielordner – nie der Ordner 
   for (const dots of ['.', '..', '...']) assert.equal(safeFileName(dots), 'file', `„${dots}“ ist kein Dateiname`);
   assert.equal(safeFileName(''), 'file');
   assert.equal(safeFileName(null), 'file');
+  // Schreibrichtung umkehren (aus „Rechnung…fdp.exe“ würde „Rechnungexe.pdf“): weg damit. Arabische und hebräische Namen bleiben.
+  assert.equal(safeFileName('Rechnung\u202efdp.exe'), 'Rechnung_fdp.exe');
+  for (const c of ['\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2066', '\u2067', '\u2068', '\u2069', '\u0085']) assert.equal(safeFileName(`a${c}b.pdf`), 'a_b.pdf');
+  assert.equal(safeFileName('\u200fملف.pdf'), '\u200fملف.pdf');
   assert.equal(safeFileName('x'.repeat(300)).length, 120);
   // Gekürzt wird vor der Endung, nie mitten in einem Emoji und immer so, dass das Dateisystem den Namen nimmt.
   const long = safeFileName(`${'x'.repeat(300)}.pdf`);
@@ -100,7 +104,7 @@ test('Dateinamen vom Handy: ein harmloser Name im Zielordner – nie der Ordner 
 
 test('„Öffnen“ startet keine Programme, Skripte oder Verknüpfungen', () => {
   const { runsOnOpen } = require('../src/main/files');
-  for (const name of ['Rechnung.pdf.exe', 'foto.jpg.SCR', 'start.bat', 'x.lnk', 'setup.msi', 'a.ps1', 'b.vbs', 'c.js', 'tool.jar', 'x.desktop', 'run.sh', 'App.AppImage', 'x.command', 'paket.deb', 'bild.dmg']) {
+  for (const name of ['Rechnung.pdf.exe', 'foto.jpg.SCR', 'start.bat', 'x.lnk', 'setup.msi', 'a.ps1', 'b.vbs', 'c.js', 'tool.jar', 'x.desktop', 'run.sh', 'App.AppImage', 'x.command', 'paket.deb', 'bild.dmg', 'x.msu', 'x.wsb', 'x.rdp', 'x.iqy', 'x.slk', 'x.xbap', 'x.theme', 'x.themepack', 'x.ahk', 'x.flatpakref', 'x.flatpakrepo']) {
     assert.equal(runsOnOpen(name), true, name);
   }
   // Windows übergeht Punkte und Leerzeichen am Ende des Namens.

@@ -281,9 +281,15 @@ class Downloads {
   }
 }
 
+/**
+ * Was nicht in einen Dateinamen gehört: Trenner und Steuerzeichen – auch die unsichtbaren für die Schreibrichtung. Mit ihnen
+ * stünde „Rechnung<RLO>fdp.exe“ als „Rechnungexe.pdf“ da (gleich in main/files.js).
+ */
+const UNSAFE_NAME = /[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+
 /** Name für den Download: ohne Trenner und Steuerzeichen, höchstens 120 Zeichen – gekürzt wird vor der Endung. */
 function downloadName(name) {
-  const clean = String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
+  const clean = String(name || 'file').replace(UNSAFE_NAME, '_');
   const ext = /[^.](\.[^.\s]{1,15})$/.exec(clean)?.[1] || '';
   return clean.length > 120 ? clean.slice(0, 120 - ext.length) + ext : clean;
 }
