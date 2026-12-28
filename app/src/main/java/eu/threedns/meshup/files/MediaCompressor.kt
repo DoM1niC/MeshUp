@@ -378,7 +378,7 @@ class MediaCompressor(private val context: Context) {
                 emptyList(),
                 listOf(
                     Presentation.createForWidthAndHeight(plan.width, plan.height, Presentation.LAYOUT_SCALE_TO_FIT),
-                    OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(Bitmap.createScaledBitmap(overlay, plan.width, plan.height, true)))),
+                    OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(overlay.asVideoOverlay(plan.width, plan.height)))),
                 ),
             )
             min(info.width, info.height) > limit -> Effects(emptyList(), listOf(Presentation.createForShortSide(limit)))
