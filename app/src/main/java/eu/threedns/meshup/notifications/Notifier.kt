@@ -1184,11 +1184,12 @@ class Notifier(
         return if (direct != null && direct.importance == NotificationManager.IMPORTANCE_NONE) CHANNEL_GROUPS else CHANNEL_DIRECT
     }
 
-        /**
+    /**
      * Die eigene Live-Standort-Freigabe ([LiveShare]) als Live-Benachrichtigung: Ab Android 16 hervorgehoben (oben in der
      * Liste, Chip in der Statusleiste mit der rückwärts laufenden Restzeit), darunter wie bisher dauerhaft. Sie gehört zum
      * Vordergrunddienst (LiveLocationService), der die App so lange am Leben hält; „Beenden“ stoppt alle Freigaben, ein
-     * Tipp öffnet den Chat (bei mehreren die App).
+     * Tipp öffnet den Chat (bei mehreren die App). Mit wem, steht wie bei Nachrichten nicht auf einem Sperrbildschirm, der
+     * vertrauliche Inhalte verbirgt, und nirgends ohne Inhalte in Benachrichtigungen – dort nur die Zahl der Chats.
      */
     fun liveLocationNotification(share: LiveShare, stop: PendingIntent): Notification {
         val target = share.conversationId?.let { openChatIntent(it) } ?: Intent(context, MainActivity::class.java)
@@ -1200,9 +1201,9 @@ class Notifier(
         )
         val now = System.currentTimeMillis()
         val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, java.util.Locale.getDefault())
-        val with = LiveShare.names(share.chats, Strings.get(R.string.notif_live_location_more))
-            .let { if (it.isEmpty()) Strings.plural(R.plurals.notif_live_location_chats, 1, 1) else Strings.get(R.string.notif_live_location_with, it) }
-        val text = if (share.until > now) Strings.get(R.string.notif_live_location_until, with, time.format(java.util.Date(share.until))) else with
+        val count = share.chats.size.coerceAtLeast(1)
+        val anonymous = Strings.plural(R.plurals.notif_live_location_chats, count, count)
+        val names = if (settings.settings.value.hideNotificationContent) "" else LiveShare.names(share.chats, Strings.get(R.string.notif_live_location_more))
         val detail = when {
             share.sentAt > 0 && share.accuracy > 0 ->
                 Strings.get(R.string.notif_live_location_sent_accuracy, time.format(java.util.Date(share.sentAt)), share.accuracy.toInt().coerceAtLeast(1))
@@ -1212,28 +1213,36 @@ class Notifier(
         val stopAction = NotificationCompat.Action.Builder(R.drawable.ic_close, Strings.get(R.string.notif_action_stop), stop)
             .setShowsUserInterface(false)
             .build()
-        return NotificationCompat.Builder(context, CHANNEL_LIVE_LOCATION)
-            .setSmallIcon(R.drawable.ic_location)
-            .setColor(BRAND_COLOR)
-            .setContentTitle(Strings.get(R.string.notif_live_location_title))
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n$detail"))
-            .setContentIntent(open)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setGroup(GROUP_LIVE_LOCATION)
-            .setCategory(NotificationCompat.CATEGORY_LOCATION_SHARING)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(stopAction)
-            // Android 16: als Live-Benachrichtigung hervorheben; die Restzeit läuft im Chip von selbst herunter.
-            .setRequestPromotedOngoing(true)
-            .apply {
-                if (share.until > now) {
-                    setWhen(share.until).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
-                } else {
-                    setShortCriticalText(Strings.get(R.string.notif_live_location_chip))
+
+        fun builder(with: String): NotificationCompat.Builder {
+            val text = if (share.until > now) Strings.get(R.string.notif_live_location_until, with, time.format(java.util.Date(share.until))) else with
+            return NotificationCompat.Builder(context, CHANNEL_LIVE_LOCATION)
+                .setSmallIcon(R.drawable.ic_location)
+                .setColor(BRAND_COLOR)
+                .setContentTitle(Strings.get(R.string.notif_live_location_title))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n$detail"))
+                .setContentIntent(open)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setGroup(GROUP_LIVE_LOCATION)
+                .setCategory(NotificationCompat.CATEGORY_LOCATION_SHARING)
+                .addAction(stopAction)
+                // Android 16: als Live-Benachrichtigung hervorheben; die Restzeit läuft im Chip von selbst herunter.
+                .setRequestPromotedOngoing(true)
+                .apply {
+                    if (share.until > now) {
+                        setWhen(share.until).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+                    } else {
+                        setShortCriticalText(Strings.get(R.string.notif_live_location_chip))
+                    }
                 }
-            }
+        }
+        val public = builder(anonymous).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        if (names.isEmpty()) return public.build()
+        return builder(Strings.get(R.string.notif_live_location_with, names))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(public.build())
             .build()
     }
 
