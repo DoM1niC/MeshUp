@@ -2,6 +2,8 @@ Schriften im Status-Editor (app/src/main/res/font/story_*.ttf)
 
 Unverändert aus https://github.com/google/fonts übernommen, alle unter der SIL Open Font License 1.1 (Text unten):
 
+Die Desktop-App nutzt dieselben Schriften als WOFF2, dazu Noto Serif und Dancing Script (desktop/src/renderer/fonts/LICENSE-Status-Schriften.txt).
+
 - Anton (story_poster)
   Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
   
