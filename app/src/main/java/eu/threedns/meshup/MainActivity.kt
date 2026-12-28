@@ -74,6 +74,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import eu.threedns.meshup.ui.components.ImeInsetsGuard
 import eu.threedns.meshup.ui.components.NoFullscreenKeyboard
+import eu.threedns.meshup.lock.RecentsPreview
 import eu.threedns.meshup.ui.lock.LockScreen
 import eu.threedns.meshup.ui.lock.LockableContent
 import eu.threedns.meshup.ui.location.LocationViewScreen
@@ -143,9 +144,6 @@ class MainActivity : ComponentActivity() {
     private val events = Channel<AppEvent>(Channel.BUFFERED)
     private val container: AppContainer get() = (application as MeshUpApp).container
 
-    /** App-Sperre an: Inhalt nicht in „Zuletzt verwendet“ zeigen. */
-    private var hideInRecents = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -195,8 +193,9 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             container.settings.settings.map { it.appLock }.distinctUntilChanged().collect { on ->
-                hideInRecents = on
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(!on)
+                val preview = RecentsPreview.of(this@MainActivity)
+                preview.appLock = on
+                preview.apply(this@MainActivity)
             }
         }
     }
@@ -204,7 +203,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         // Vor Android 13 entsteht das Vorschaubild für „Zuletzt verwendet“ beim Verlassen – dann geschützt.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && hideInRecents) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && RecentsPreview.of(this).hidden) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     override fun onResume() {

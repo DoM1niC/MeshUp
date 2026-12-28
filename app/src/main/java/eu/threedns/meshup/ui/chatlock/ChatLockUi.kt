@@ -2,7 +2,6 @@ package eu.threedns.meshup.ui.chatlock
 
 import android.app.Activity
 import android.content.Intent
-import android.os.Build
 import android.provider.Settings as AndroidSettings
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
@@ -72,6 +71,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.ChatListRow
 import eu.threedns.meshup.lock.ChatLockCode
 import eu.threedns.meshup.lock.LockPrompt
+import eu.threedns.meshup.lock.RecentsPreview
 import eu.threedns.meshup.ui.components.AvatarList
 import eu.threedns.meshup.ui.components.CenteredScrollColumn
 import eu.threedns.meshup.ui.components.SettingsRow
@@ -214,7 +214,7 @@ fun NoDeviceLockDialog(onDismiss: () -> Unit) {
  *
  * Wer schon drin war und die App verlässt, findet beim Zurückkommen wieder die Sperre; der Chat darunter bleibt mit seinem
  * Stand, gilt aber nur als „erstellt“ ([LockableContent]: nichts wird gelesen markiert, Videos halten an). Solange ein
- * gesperrter Chat offen ist, zeigt „Zuletzt verwendet“ ab Android 13 kein Bild von ihm.
+ * gesperrter Chat offen ist, zeigt „Zuletzt verwendet“ kein Bild von ihm.
  */
 @Composable
 fun ChatLockGate(conversationId: String?, content: @Composable () -> Unit) {
@@ -265,16 +265,19 @@ fun MessageLockGate(messageId: String?, content: @Composable () -> Unit) {
     }
 }
 
-/** „Zuletzt verwendet“ zeigt kein Bild der App, solange das hier zu sehen ist (ab Android 13; davor geht es nur mit FLAG_SECURE). */
+/** „Zuletzt verwendet“ zeigt kein Bild der App, solange das hier zu sehen ist – bzw. mit App-Sperre nie ([RecentsPreview]). */
 @Composable
 private fun NoRecentsPreview() {
     val activity = LocalActivity.current ?: return
-    val container = LocalContainer.current
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     DisposableEffect(activity) {
-        activity.setRecentsScreenshotEnabled(false)
-        // Mit App-Sperre bleibt es aus (MainActivity), sonst wieder an.
-        onDispose { activity.setRecentsScreenshotEnabled(!container.settings.settings.value.appLock) }
+        val preview = RecentsPreview.of(activity)
+        val owner = Any()
+        preview.hide(owner)
+        preview.apply(activity)
+        onDispose {
+            preview.release(owner)
+            preview.apply(activity)
+        }
     }
 }
 
