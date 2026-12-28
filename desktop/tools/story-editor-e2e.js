@@ -13,6 +13,7 @@
  *    Ausschnitt), Antippen wechselt breit und 1:1, der Ausschnitt läuft in Schleife und geht als „music“ mit,
  *  - Rückfrage vor dem Verwerfen,
  *  - das gesendete Bild gleicht der Vorschau im Editor (Bildpunkte verglichen), bei Videos das Bild darüber,
+ *  - der Grafikprozess stürzt ab: Editor und fertiges Bild zeigen danach noch alles,
  *  - ältere Handys: Fotos und Farbflächen gehen immer; Stufe 67 Videos nur mit dem bisherigen Umfang, Stufe 39 Videos ohne,
  *  - Status-Übersicht mit Ringen je Status und Filter-Chips, Betrachter (Balken, Kopf, Antwortfeld).
  *
@@ -181,6 +182,19 @@ class Page {
   close() {
     this.ws.close();
   }
+}
+
+/** Den Grafikprozess abstürzen lassen (Chromium startet ihn gleich neu) und warten, bis die Seite wieder zeichnet. */
+async function crashGpu(debugPort) {
+  const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).json();
+  const ws = new WebSocket(webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = reject;
+  });
+  ws.send(JSON.stringify({ id: 1, method: 'Browser.crashGpuProcess' }));
+  await sleep(3000);
+  ws.close();
 }
 
 /** Ebenen des gezeigten Teils (item.story) – über den Entwurf an der Sendeansicht. */
@@ -677,6 +691,18 @@ async function main() {
     await page.key('Escape');
     await sleep(200);
     await page.shots(shots, 'editor-cards', ['dark']);
+
+    // ------------------------------------------------------------ Grafikprozess startet neu (Treiber, Absturz): was auf der Grafikkarte lag, ist danach leer
+    const finished = () => page.eval("MeshStoryEditor.render({ story: window.__lastDraft, as: 'canvas', name: 'status' }).then((r) => { let s = ''; for (let i = 0; i < r.bytes.length; i += 32768) s += String.fromCharCode(...r.bytes.subarray(i, i + 32768)); return btoa(s); })");
+    const whole = await finished();
+    await crashGpu(debugPort);
+    await page.eval(SEEN(false));
+    const shown = await page.eval(DIFF(whole, 'image/jpeg'));
+    check('Nach einem Neustart des Grafikprozesses zeigt der Editor alle Ebenen', shown.mean < 4 && shown.tile < 40, JSON.stringify(shown));
+    await page.eval(`(async () => { window.__seen = await createImageBitmap(new Blob([Uint8Array.from(atob(${JSON.stringify(await finished())}), (c) => c.charCodeAt(0))], { type: 'image/jpeg' })); })()`);
+    const again = await page.eval(DIFF(whole, 'image/jpeg'));
+    check('… und das fertige Bild hat Foto und Karten noch', again.mean < 1 && again.tile < 10, JSON.stringify(again));
+
     await page.eval(SEEN(false));
     sent = await post();
     check('Als Bild mit Musik, ohne Linkkarte; der Link steht in der Bildunterschrift', sent.kind === 'image' && sent.linkCard === false && sent.caption === 'Mehr auf https://3dns.eu' && sent.music?.track.title === 'Nordlicht' && sent.music.endMs - sent.music.startMs === 24000, JSON.stringify(sent));

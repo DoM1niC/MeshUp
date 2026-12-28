@@ -284,8 +284,14 @@ const MeshStoryEditor = (() => {
   /** Bild einer Karte im gewählten Format – einmal gezeichnet, für beide Formate gemerkt (cache teilen sich alle Kopien der Ebene). */
   function cardImage(layer) {
     const key = layer.square ? 'square' : 'wide';
-    if (!layer.cache[key]) layer.cache[key] = layer.kind === 'weather' ? MeshStoryCards.weather(layer.weather, layer.square) : MeshStoryCards.music(layer.music.track, layer.music.cover, layer.square);
-    return layer.cache[key];
+    const { cache } = layer;
+    if (!cache[key]) {
+      const image = layer.kind === 'weather' ? MeshStoryCards.weather(layer.weather, layer.square) : MeshStoryCards.music(layer.music.track, layer.music.cover, layer.square);
+      // Nach einem Neustart des Grafikprozesses ist sie leer: beim nächsten Zeichnen neu.
+      image.addEventListener('contextlost', () => delete cache[key]);
+      cache[key] = image;
+    }
+    return cache[key];
   }
 
   /**
@@ -424,17 +430,20 @@ const MeshStoryEditor = (() => {
   /** Angefangen? Dann fragt die Sendeansicht vor dem Verwerfen nach. */
   const started = (item) => L.hasContent(item?.story);
 
-  /** Eigenes Foto als Ebene: verkleinert, mit runden Ecken (StoryLayers.photo). */
-  function photoImage(bitmap) {
+  /**
+   * Eigenes Foto als Ebene: verkleinert, mit runden Ecken (StoryLayers.photo). Als ImageBitmap im Hauptspeicher (daher
+   * willReadFrequently) – eine Fläche wäre nach einem Neustart des Grafikprozesses leer und das Foto damit weg.
+   */
+  async function photoImage(bitmap) {
     const k = Math.min(1, L.PHOTO.SIDE / Math.max(bitmap.width, bitmap.height));
     const canvas = canvasOf(Math.max(1, Math.round(bitmap.width * k)), Math.max(1, Math.round(bitmap.height * k)));
-    const g = canvas.getContext('2d');
+    const g = canvas.getContext('2d', { willReadFrequently: true });
     g.beginPath();
     g.roundRect(0, 0, canvas.width, canvas.height, L.PHOTO.RADIUS * Math.min(canvas.width, canvas.height));
     g.clip();
     g.imageSmoothingQuality = 'high';
     g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    return canvas;
+    return createImageBitmap(canvas);
   }
 
   /**
@@ -690,11 +699,11 @@ const MeshStoryEditor = (() => {
     async function addPhoto(file) {
       if (basic || !usable || full()) return;
       try {
-        const bitmap = await itemBitmap(file);
+        const image = await photoImage(await itemBitmap(file));
         if (destroyed) return;
         // Beim Schreiben eingefügt: der Text ist damit fertig.
         if (mode) closeMode();
-        add(L.photoLayer(draft.nextId++, photoImage(bitmap)));
+        add(L.photoLayer(draft.nextId++, image));
       } catch (e) {
         toast(errorText(e));
       }
@@ -1557,6 +1566,8 @@ const MeshStoryEditor = (() => {
       repaint();
     });
     resize.observe(layerEl);
+    // Nach einem Neustart des Grafikprozesses (Treiber, Absturz) ist die Fläche leer.
+    canvas.addEventListener('contextrestored', repaint);
     if (!media.video) {
       if (media.fill || media.img.complete) fitMedia();
       else media.img.addEventListener('load', () => {
