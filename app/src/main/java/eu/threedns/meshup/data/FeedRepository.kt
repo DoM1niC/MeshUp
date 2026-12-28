@@ -807,7 +807,7 @@ class FeedRepository(
         for (offer in offers) {
             val id = transfers().registerIncoming(offer.copy(thumbnail = null), Feeds.envelopeTag(postId), autoDownload = true)
             if (id == null) {
-                releasePhotos(ids)
+                releaseFiles(ids)
                 return null
             }
             ids += id
@@ -815,10 +815,8 @@ class FeedRepository(
         return Feeds.encodeFiles(ids)
     }
 
-    /** Foto-Dateien freigeben, die kein Beitrag (auch kein geteiltes Abbild) mehr zeigt. */
-    private suspend fun releasePhotos(ids: List<String>) {
-        ids.forEach { id -> if (feed.countByPhoto("%$id%") == 0 && feed.countByFile(id) == 0) transfers().delete(id) }
-    }
+    /** Dateien freigeben, die kein Beitrag (auch kein geteiltes Abbild), keine Nachricht und kein Status mehr zeigt. */
+    private suspend fun releaseFiles(ids: List<String>) = transfers().deleteUnreferenced(ids)
 
     /** Weitere Fotos eines Beitrags ablegen (FeedPostEntity.moreMedia). */
     private fun saveMore(author: String, id: String, images: List<FeedImage>): String? = Feeds.encodeMedia(
@@ -1468,7 +1466,7 @@ class FeedRepository(
             media.delete(mediaPath)
             media.delete(linkImagePath)
             Feeds.decodeMedia(moreMedia).forEach { media.delete(it.path) }
-            releasePhotos(Feeds.decodeFiles(photoFiles))
+            releaseFiles(Feeds.decodeFiles(photoFiles) + listOfNotNull(fileId))
             return null
         }
         // Verfasser, der hier kein Kontakt ist: Name und kleines Profilbild vom Teilenden bzw. Weiterreichenden merken.
@@ -1692,10 +1690,9 @@ class FeedRepository(
                     feed.clearShared(url)
                 }.onFailure { Log.w(TAG, "Karten im Chat nicht geleert", it) }
             }
-            // Das Video geht erst mit dem letzten Beitrag, der es zeigt (geteilte Abbilder nutzen dieselbe Datei).
-            p.fileId?.let { if (feed.countByFile(it) == 0) transfers().delete(it) }
-            // Ebenso die Fotos in hoher Qualität.
-            releasePhotos(Feeds.decodeFiles(p.photoFiles))
+            // Video und Fotos in hoher Qualität gehen erst mit dem letzten Beitrag, der sie zeigt (geteilte Abbilder nutzen
+            // dieselbe Datei).
+            releaseFiles(listOfNotNull(p.fileId) + Feeds.decodeFiles(p.photoFiles))
             if (p.authorKey == myKey) {
                 feed.deleteLikes(p.id)
                 feed.deleteVotes(p.id)

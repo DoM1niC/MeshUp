@@ -34,6 +34,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.room3.withWriteTransaction
+import eu.threedns.meshup.data.Feeds
 import eu.threedns.meshup.data.StorageRules
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -417,6 +418,20 @@ class FileTransfers(
         a.playhead = -1
         dao.setWanted(fileId, false)
         inflight.remove(fileId)
+    }
+
+    /**
+     * Dateien löschen, die nichts mehr braucht. Dieselbe Datei kann an mehreren Nachrichten, einem Status und Beiträgen im Feed
+     * hängen: weitergeleitet, geteilt – oder ein Kontakt schickt das Manifest eines Videos aus dem Chat als Status und löscht ihn
+     * dann, damit das Video hier verschwindet. Erst aufrufen, nachdem die Zeile weg bzw. geändert ist. Gebündelt über den Index auf
+     * fileId (je Datei ein Lauf durch alle Nachrichten: Chat mit 2000 Dateien löschen ≈ 37 s).
+     */
+    suspend fun deleteUnreferenced(fileIds: Collection<String>) {
+        val ids = fileIds.distinct()
+        if (ids.isEmpty()) return
+        val used = ids.chunked(MAX_SQL_IDS).flatMapTo(HashSet()) { dao.stillUsed(it) }
+        dao.feedPhotoFiles().forEach { used += Feeds.decodeFiles(it) }
+        ids.filter { it !in used }.forEach { delete(it) }
     }
 
     suspend fun delete(fileId: String) {
@@ -963,6 +978,9 @@ class FileTransfers(
     }
 
     companion object {
+        /** So viele Datei-IDs je Abfrage (kommen dreimal vor, SQLite erlaubt je nach Version nur 999 Werte). */
+        private const val MAX_SQL_IDS = 300
+
         private const val TAG = "FileTransfers"
         const val MAX_SIZE = 2L * 1024 * 1024 * 1024
         private const val MIN_CHUNK = 64 * 1024

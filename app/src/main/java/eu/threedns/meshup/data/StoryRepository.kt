@@ -1089,13 +1089,15 @@ class StoryRepository(
         list.forEach { s ->
             media.delete(s.mediaPath)
             media.delete(s.linkImagePath)
-            s.fileId?.let { transfers().delete(it) }
         }
         val ids = list.map { it.id }
         ids.forEach { onSettled(it) }
         stories.deleteViews(ids)
         stories.deleteNetLinks(ids)
         stories.delete(ids)
+        // Erst jetzt, und nur, was auch keine Nachricht und kein Beitrag mehr braucht: Der Absender bestimmt, welche Datei sein
+        // Status nennt.
+        transfers().deleteUnreferenced(list.mapNotNull { it.fileId })
     }
 
     companion object {

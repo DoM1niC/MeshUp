@@ -3137,16 +3137,8 @@ class ChatRepository(
         candidates.filter { it !in used }.forEach { media.delete(it) }
     }
 
-    /**
-     * Eine Datei kann (z. B. weitergeleitet) an mehreren Nachrichten hängen — nur löschen, wenn keine mehr übrig ist. Gebündelt
-     * über den Index auf fileId (vorher je Datei ein Lauf durch alle Nachrichten: Chat mit 2000 Dateien löschen ≈ 37 s).
-     */
-    private suspend fun deleteUnreferencedFiles(fileIds: Collection<String>) {
-        for (chunk in fileIds.distinct().chunked(MAX_SQL_IDS)) {
-            val used = messages.referencedFiles(chunk).toHashSet()
-            chunk.filter { it !in used }.forEach { transfers().delete(it) }
-        }
-    }
+    /** Eine Datei kann (z. B. weitergeleitet) an mehreren Nachrichten, einem Status oder Beitrag hängen — nur löschen, wenn nichts mehr übrig ist. */
+    private suspend fun deleteUnreferencedFiles(fileIds: Collection<String>) = transfers().deleteUnreferenced(fileIds)
 
     /** Chat löschen; [sync] = auch auf den anderen eigenen Geräten (eine aktive Gruppe wird dabei verlassen). */
     suspend fun deleteChat(conversationId: String, sync: Boolean = true) {
