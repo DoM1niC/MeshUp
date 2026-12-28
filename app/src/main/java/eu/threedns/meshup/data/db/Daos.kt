@@ -2180,6 +2180,9 @@ interface TombstoneDao {
     @Query("SELECT * FROM tombstones WHERE id = :id")
     suspend fun get(id: String): TombstoneEntity?
 
+    @Query("DELETE FROM tombstones WHERE id = :id")
+    suspend fun delete(id: String)
+
     @Query("SELECT * FROM tombstones WHERE createdAt > :since AND expiresAt > :now AND ackSecret IS NOT NULL ORDER BY createdAt DESC LIMIT :limit")
     suspend fun since(since: Long, now: Long, limit: Int): List<TombstoneEntity>
 

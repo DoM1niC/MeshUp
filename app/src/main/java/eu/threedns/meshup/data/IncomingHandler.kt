@@ -514,7 +514,8 @@ class IncomingHandler(
         val replaces = s.replaces?.takeIf { it.size == 16 }?.toHex()
         val ack = s.ack?.takeIf { it.size == 32 }
         if (replaces == null || ack == null) return OpenedShared(inner, arrival, null)
-        if (db.tombstones().get(replaces) != null) return null
+        // Nur mit derselben Quittung ist es wirklich dieser Umschlag – eine andere hat jemand zu dessen ID erfunden.
+        if (db.tombstones().get(replaces)?.let { eu.threedns.meshup.mesh.SharedContent.sameEnvelope(it.ackSecret, ack) } == true) return null
         return OpenedShared(inner, arrival.copy(envelopeId = replaces, ack = ack), replaces to ack)
     }
 

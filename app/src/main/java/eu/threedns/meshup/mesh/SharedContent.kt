@@ -47,6 +47,9 @@ object SharedContent {
         it !is Payload.Shared && it !is Payload.MultiDevice && it !is Payload.FromDevice && it !is Payload.Own && it !is Payload.Bridged
     }
 
+    /** Gehört ein Grabstein mit Quittungsgeheimnis [known] zu dem Umschlag mit [ack]? Ohne ([known] null: abgewiesen) immer. */
+    fun sameEnvelope(known: ByteArray?, ack: ByteArray): Boolean = known == null || Crypto.constantTimeEquals(known, ack)
+
     /** Inhalt im Umschlag an ein Gerät: Blob-Angaben und der gewöhnliche Umschlag [replaces] samt Quittungsgeheimnis [ack]. */
     fun pointer(blob: Blob, replaces: ByteArray, ack: ByteArray): Payload.Shared =
         Payload.Shared(blob = blob.id, key = blob.key, size = blob.data.size, replaces = replaces, ack = ack)

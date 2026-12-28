@@ -102,4 +102,12 @@ class SharedContentTest {
         assertEquals("16d26e9bd3dd745f8fbd31bba8d67ce3", hint.label.toHex())
         assertArrayEquals("3a04e2cd2928c53eac8c84473e62ceef".hexToBytes(), hint.token)
     }
+
+    @Test
+    fun aTombstoneCountsOnlyWithTheSameAck() {
+        val ack = ByteArray(32) { 1 }
+        assertTrue(SharedContent.sameEnvelope(ack, ack.copyOf()))
+        assertTrue("abgewiesen, ohne Quittung", SharedContent.sameEnvelope(null, ack))
+        assertFalse("zu einer fremden Umschlag-ID erfunden", SharedContent.sameEnvelope(ByteArray(32) { 2 }, ack))
+    }
 }
