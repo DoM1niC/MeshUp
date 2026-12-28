@@ -1,5 +1,6 @@
 package eu.threedns.meshup.net
 
+import eu.threedns.meshup.mesh.transport.TcpTransport
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -249,6 +250,40 @@ class NetProxyTest {
             val conn = NetProxy.open(URI("http://127.0.0.1:${server.localPort}/").toURL()) as HttpURLConnection
             assertEquals(200, conn.responseCode)
         }
+    }
+
+    // ---------------------------------------------------------------- Feste Adressen (TcpTransport)
+
+    @Test
+    fun fixedAddressesGoThroughTheProxyUnlessLocal() {
+        TestSocks5().use { proxy ->
+            NetProxy.update(ProxyConfig(ProxyType.SOCKS5, "127.0.0.1", proxy.port))
+            // Name und öffentliche Adresse: über den Proxy, ohne eigene Namensauflösung (.invalid löst nie auf).
+            TcpTransport.openFixed("handy.invalid", 47474).use { assertEcho(it) }
+            TcpTransport.openFixed("203.0.113.5", 47474).use { assertEcho(it) }
+            assertEquals(listOf("handy.invalid:47474", "203.0.113.5:47474"), proxy.targets)
+            // Lokal (WLAN, VPN): weiter direkt.
+            ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
+                TcpTransport.openFixed("127.0.0.1", server.localPort).close()
+            }
+            assertEquals(2, proxy.targets.size)
+        }
+        // Proxy weg: scheitert, statt direkt zu gehen.
+        val port = ServerSocket(0).use { it.localPort }
+        NetProxy.update(ProxyConfig(ProxyType.SOCKS5, "127.0.0.1", port))
+        failsWith(ProxyFailure.UNREACHABLE) { TcpTransport.openFixed("203.0.113.5", 47474) }
+    }
+
+    /** mDNS-Antworten gibt irgendwer im WLAN: Mit Proxy zählen daraus nur lokale Adressen. */
+    @Test
+    fun discoveredAddressesMustBeLocalBehindAProxy() {
+        val public = InetAddress.getByName("203.0.113.5")
+        val lan = InetAddress.getByName("192.168.1.20")
+        val linkLocal = InetAddress.getByName("fe80::1")
+        assertEquals(public, TcpTransport.lanAddress(listOf(linkLocal, public, lan), proxied = false))
+        assertEquals(lan, TcpTransport.lanAddress(listOf(linkLocal, public, lan), proxied = true))
+        assertEquals(linkLocal, TcpTransport.lanAddress(listOf(public, linkLocal), proxied = true))
+        assertNull(TcpTransport.lanAddress(listOf(public, InetAddress.getByName("2001:db8::1")), proxied = true))
     }
 
     // ---------------------------------------------------------------- Hilfen

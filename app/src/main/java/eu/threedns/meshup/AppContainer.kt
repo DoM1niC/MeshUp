@@ -694,6 +694,8 @@ class AppContainer(val app: Application) {
             eu.threedns.meshup.net.NetProxy.config.drop(1).collect {
                 engine.restartTransport(TransportKind.RELAY)
                 engine.disconnectKind(TransportKind.RELAY)
+                // Ebenso zu festen Adressen: Eine vor dem Einschalten aufgebaute ginge sonst weiter direkt ins Internet.
+                engine.disconnectKind(TransportKind.DIRECT)
             }
         }
         // Eigene Mesh-Nodes geändert (oder nach dem Update noch nie gemeldet): den Kontakten einen kleinen Hinweis schicken,
