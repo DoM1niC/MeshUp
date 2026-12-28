@@ -1809,7 +1809,8 @@ function feedSettingsEls() {
   };
   const setPolicy = (policy) => {
     store({ policy });
-    feedRpc('policy', { policy }).catch(failed).finally(() => feedPage().kind === 'settings' && renderSidebar());
+    // Nach der Bestätigung noch einmal: Die Antwort auf eine Änderung kurz davor („setPrefs“) bringt noch die alte Wahl mit.
+    feedRpc('policy', { policy }).then(() => store({ policy }), failed).finally(() => feedPage().kind === 'settings' && renderSidebar());
   };
   const keepLabel = (days) => (days > 0 ? t('feed_keep_days', { count: days }) : t('feed_keep_forever'));
   const toggle = (field, title, sub = null) => setToggle({ title, sub, checked: prefs[field], cls: `feed-pref-${field}`, onChange: (v) => set(field, v) });
