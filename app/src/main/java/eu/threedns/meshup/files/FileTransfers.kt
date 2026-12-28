@@ -703,6 +703,8 @@ class FileTransfers(
             val known = interested.getOrPut(peerKey) { ConcurrentHashMap.newKeySet() }
             // Auch Dateien, die hier noch fehlen (die Nachricht kann später kommen) – aber nicht beliebig viele.
             if (known.size < MAX_INTERESTED) known.addAll(ids)
+            // Inzwischen getrennt ([onFilePeerDown] war schon da): sonst bliebe der Eintrag für immer.
+            if (!engine.hasLinkToKey(peerKey)) interested.remove(peerKey, known)
             if (entries.isNotEmpty()) engine.sendFileFrame(peerKey, FrameType.FILE_HAVE, packHave(entries))
         }
     }
