@@ -203,6 +203,9 @@
     <string name="desktop_error_weather_off">Weather for your status is turned off on the phone</string>
     <string name="desktop_error_music_off">3DNS Music is turned off on the phone</string>
     <string name="desktop_music_moved">The address of your music server is no longer correct. Check it on the phone.</string>
+    <string name="desktop_error_assistant_off">This is turned off in the AI assistant settings on the phone</string>
+    <string name="desktop_error_assistant_missing">Enter the address of your AI server on the phone first</string>
+    <string name="desktop_assistant_moved">The address of your AI server is no longer correct. Check it on the phone.</string>
     <string name="desktop_error_image">Couldn\'t read the image</string>
     <!-- Menü zum Chat in der Chatliste (Funktionsstufe 14) -->
     <string name="desktop_error_chat_not_allowed">Not possible for this chat</string>

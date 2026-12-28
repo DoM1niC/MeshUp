@@ -78,11 +78,20 @@ import eu.threedns.meshup.files.PreparationProgress
 import eu.threedns.meshup.files.Soundtrack
 import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.files.withWhiteBackground
+import eu.threedns.meshup.integrations.Assistant
+import eu.threedns.meshup.integrations.AssistantPrefs
+import eu.threedns.meshup.integrations.AssistantRules
 import eu.threedns.meshup.integrations.IntegrationSettings
+import eu.threedns.meshup.integrations.LlmServer
 import eu.threedns.meshup.integrations.MusicPrefs
 import eu.threedns.meshup.integrations.MusicServer
 import eu.threedns.meshup.integrations.MusicTrack
 import eu.threedns.meshup.integrations.ServerException
+import eu.threedns.meshup.integrations.ServerFailure
+import eu.threedns.meshup.integrations.SoundType
+import eu.threedns.meshup.integrations.Speaker
+import eu.threedns.meshup.integrations.SpeechText
+import eu.threedns.meshup.integrations.Transcripts
 import eu.threedns.meshup.integrations.WeatherPlace
 import eu.threedns.meshup.integrations.WeatherPlaces
 import eu.threedns.meshup.integrations.WeatherPrefs
@@ -113,11 +122,13 @@ import eu.threedns.meshup.ui.stories.weatherProblem
 import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -188,6 +199,12 @@ internal class DesktopApi(
     private val feeds: eu.threedns.meshup.data.FeedRepository? = null,
     /** Wetter und 3DNS Music im Status-Editor (Stufe 68, [DesktopStoryTools]); null = beides aus (Tests). */
     private val integrations: IntegrationSettings? = null,
+    /** Sprachnachrichten als Text (Stufe 69, [DesktopAssistant]); null = gibt es nicht (Tests). */
+    private val transcripts: Transcripts? = null,
+    /** KI-Assistent (Stufe 69); null = keiner (Tests). */
+    private val assistant: Assistant? = null,
+    /** Hauptgerät? Nur dort antwortet der Assistent. */
+    private val primary: Boolean = true,
     /** Ereignis an alle verbundenen Computer. */
     private val broadcast: suspend (JsonObject) -> Unit,
 ) {
@@ -555,6 +572,15 @@ internal class DesktopApi(
         DesktopStoryTools.TOOLS -> DesktopStoryTools.tools(weatherPrefs(), musicPrefs())
         DesktopStoryTools.WEATHER -> storyWeather(request)
         DesktopStoryTools.MUSIC -> storyMusic(request)
+        // Stufe 69: KI-Assistent, Sprachnachrichten als Text, Vorlesen und die eigene Abwesenheit (DesktopAssistant).
+        DesktopAssistant.STATE -> assistantJson(assistantPrefs())
+        DesktopAssistant.SET -> assistantSet(request)
+        DesktopAssistant.LISTS -> assistantLists(request)
+        DesktopAssistant.MODE -> assistantMode(request)
+        DesktopAssistant.TRANSCRIBE -> transcribe(request)
+        DesktopAssistant.SPEAK -> speak(request)
+        DesktopAssistant.AWAY -> DesktopAssistant.awayJson(settings.settings.value.away.away, System.currentTimeMillis())
+        DesktopAssistant.AWAY_SET -> awaySet(request)
         // Stufe 18: „Status-Datenschutz“ wie in der App (DesktopStories).
         DesktopStories.PRIVACY -> settings.settings.value.let { DesktopStories.privacyJson(it.storyPrivacy, it.storyExcept, it.storyOnly, it.storyAllowSave) }
         DesktopStories.PRIVACY_SET -> storyPrivacySet(request)
@@ -1108,6 +1134,8 @@ internal class DesktopApi(
             .combine(lockPrefs) { _, _ -> Unit }
             // Abwesenheit steht nicht in der Chatliste des Handys – eine neue muss trotzdem gleich hinüber.
             .combine(db.contacts().observeAwayMarks().distinctUntilChanged()) { _, _ -> Unit }
+            // Stufe 69: In welchen Chats der KI-Assistent antwortet, steht ebenso nur in den Einstellungen.
+            .combine(integrations?.assistant?.map { it.active to it.chats }?.distinctUntilChanged() ?: flowOf(null)) { _, _ -> Unit }
             .paced()
             .collect {
                 val (chats, hint) = chatsJson(session)
@@ -1120,6 +1148,14 @@ internal class DesktopApi(
                 lastHint = hint
                 event?.let { session.send(DesktopChatLocks.withHint(it, hint)) }
             }
+    }
+
+    /** KI-Assistent, „In Text umwandeln“ und „Vorlesen“ (Stufe 69): der Stand beim Verbinden und bei jeder Änderung. */
+    suspend fun pushAssistant(session: Session) {
+        val store = integrations ?: return
+        combine(store.assistant, assistant?.problem ?: flowOf(null)) { prefs, _ -> assistantJson(prefs) }
+            .distinctUntilChanged()
+            .collect { session.send(event(DesktopAssistant.STATE, *it.entries.map { (k, v) -> k to v }.toTypedArray())) }
     }
 
     /**
@@ -1530,6 +1566,8 @@ internal class DesktopApi(
             // Stufe 67: Abwesenheit des Gegenübers (data.Away), auch eine künftige.
             "away" to contact?.takeIf { c.type == ConversationType.DIRECT && !it.blocked }?.away()?.takeUnless { it.overAt(System.currentTimeMillis()) }
                 ?.let { obj("from" to it.from, "until" to it.until, "text" to it.text) },
+            // Stufe 69: wann der KI-Assistent hier antwortet; ohne ihn fehlt das Feld.
+            DesktopAssistant.STATE to DesktopAssistant.chatMode(assistantPrefs(), primary, c),
         ).let { json ->
             // Stufe 36: Die letzte Nachricht steht in einem Thread (Wurzel) – die Benachrichtigung am Computer öffnet ihn
             // (data.Threads). Sonst fehlt das Feld.
@@ -2059,6 +2097,8 @@ internal class DesktopApi(
                     "heard" to (m.outgoing && heard),
                     "radio" to m.radio,
                     "ready" to (m.mediaPath != null),
+                    // Stufe 69: schon in Text umgewandelt – hier oder in der App.
+                    "transcript" to transcripts?.known(DesktopAssistant.voicePath(m)),
                 )
             } else {
                 null
@@ -4554,6 +4594,144 @@ internal class DesktopApi(
         }
     }
 
+    // KI-Assistent, Sprachnachrichten als Text, Vorlesen und Abwesenheit (Stufe 69, DesktopAssistant)
+
+    private fun assistantPrefs() = integrations?.assistant?.value ?: AssistantPrefs()
+
+    private fun assistantJson(prefs: AssistantPrefs): JsonObject = DesktopAssistant.json(
+        prefs,
+        primary,
+        assistant?.problem?.value?.let { if (it.limited) Strings.get(R.string.assistant_limited, AssistantRules.MAX_PER_HOUR) else assistantProblem(it.failure, it.detail) },
+    )
+
+    /** Warum der KI-Server nicht antwortete, als Text für den Computer – ohne seine Adresse. */
+    private fun assistantProblem(failure: ServerFailure?, detail: String): String =
+        when (val reason = DesktopAssistant.reason(failure, detail, assistantPrefs().url)) {
+            DesktopAssistant.Reason.Address -> Strings.get(R.string.desktop_assistant_moved)
+            is DesktopAssistant.Reason.Server -> serverProblem(reason.failure, reason.detail)
+        }
+
+    private suspend fun assistantSet(request: JsonObject): JsonObject {
+        val store = integrations ?: fail(R.string.desktop_error_assistant_off)
+        val change = DesktopAssistant.change(request) ?: fail(R.string.desktop_error_bad_request)
+        val before = store.assistant.value
+        // Der Zugang entsteht nur in der App – ohne ihn gäbe es nichts einzuschalten.
+        if (change.needsServer && !before.complete) fail(R.string.desktop_error_assistant_missing)
+        change.enabled?.let { store.setAssistantEnabled(it) }
+        change.model?.let { store.setAssistantModel(it) }
+        change.instructions?.let { store.setAssistantInstructions(it) }
+        change.web?.let { store.setAssistantWeb(it) }
+        change.effort?.let { store.setAssistantEffort(it) }
+        change.pictures?.let { store.setAssistantPictures(it) }
+        change.transcribe?.let { store.setTranscribe(it) }
+        change.speak?.let { store.setSpeak(it) }
+        change.voice?.let { store.setVoice(it) }
+        // Der gespeicherte Stand kommt erst gleich als Fluss an – die Antwort soll ihn schon nennen.
+        return assistantJson(change.on(before))
+    }
+
+    /** Modelle bzw. Stimmen des KI-Servers. */
+    private suspend fun assistantLists(request: JsonObject): JsonObject {
+        val prefs = assistantPrefs()
+        if (!prefs.complete) fail(R.string.desktop_error_assistant_missing)
+        val server = LlmServer(prefs.url, prefs.token)
+        val names = try {
+            withTimeoutOrNull(TOOL_TIMEOUT_MS) {
+                when (request.str("list")) {
+                    "models" -> server.models()
+                    "voices" -> server.voices().names
+                    else -> fail(R.string.desktop_error_bad_request)
+                }
+            }
+        } catch (e: ServerException) {
+            throw DesktopError(TOOL_FAILED, assistantProblem(e.failure, e.detail))
+        } ?: throw DesktopError(TOOL_FAILED, Strings.get(R.string.server_unreachable))
+        return obj("names" to JsonArray(names.map(::JsonPrimitive)))
+    }
+
+    private suspend fun assistantMode(request: JsonObject): JsonObject {
+        val store = integrations ?: fail(R.string.desktop_error_assistant_off)
+        val conv = repo.getConversation(chatOf(request)) ?: fail(R.string.desktop_error_chat_not_found)
+        val mode = DesktopAssistant.mode(request) ?: fail(R.string.desktop_error_bad_request)
+        if (!store.assistant.value.active || !primary) fail(R.string.desktop_error_assistant_off)
+        if (!DesktopAssistant.modeAllowed(conv, mode)) fail(R.string.desktop_error_not_allowed)
+        store.setAssistantMode(conv.id, mode)
+        return obj("mode" to DesktopAssistant.modeName(mode))
+    }
+
+    /** „transcribe“: Sprachnachricht in Text – die Aufnahme geht nur mit `start` an den Server, danach fragt der Computer nach. */
+    private suspend fun transcribe(request: JsonObject): JsonObject {
+        val store = transcripts ?: fail(R.string.desktop_error_assistant_off)
+        val m = repo.getMessage(messageOf(request)) ?: fail(R.string.desktop_error_message_not_found)
+        val path = DesktopAssistant.voicePath(m) ?: fail(R.string.desktop_error_voice)
+        withContext(Dispatchers.IO) { store.known(path) }?.let { return DesktopAssistant.transcriptJson(Transcripts.State.Done(it)) { "" } }
+        if (request.bool("start") == true) {
+            if (!assistantPrefs().canTranscribe) fail(R.string.desktop_error_assistant_off)
+            store.request(path)
+        }
+        val state = store.state(path)
+        val now = withTimeoutOrNull(DesktopAssistant.WAIT_MS) { state.first { it !is Transcripts.State.Running } } ?: Transcripts.State.Running
+        return DesktopAssistant.transcriptJson(now) { if (it.tooLong) Strings.get(R.string.transcribe_too_long) else assistantProblem(it.failure, it.detail) }
+    }
+
+    private val speaker = Speaker()
+
+    /** Eins nach dem anderen: Auf eigener Hardware spräche der Server zwei Stücke zugleich nur langsamer. */
+    private val speechTurn = Mutex()
+
+    /** Gesprochene Stücke, die ein Computer verlangt hat ([DesktopAssistant.SPEECH_KEEP]); abgeholt sind sie weg. */
+    private val speeches = LinkedHashMap<String, Deferred<Result<ByteArray>>>()
+
+    /** „speak“: ein Stück der Nachricht gesprochen. Abgespielt wird es am Computer, am Handy ist nichts zu hören. */
+    private suspend fun speak(request: JsonObject): JsonObject {
+        val prefs = assistantPrefs()
+        if (!prefs.canSpeak) fail(R.string.desktop_error_assistant_off)
+        val m = repo.getMessage(messageOf(request)) ?: fail(R.string.desktop_error_message_not_found)
+        val parts = if (DesktopAssistant.speakable(m)) SpeechText.parts(m.text.orEmpty()) else emptyList()
+        if (parts.isEmpty()) fail(R.string.desktop_error_no_text)
+        val text = parts.getOrNull(request.int("part") ?: 0) ?: fail(R.string.desktop_error_bad_request)
+        val key = "${prefs.voice}\n$text"
+        val speech = speechOf(prefs, key, text)
+        val sound = withTimeoutOrNull(DesktopAssistant.WAIT_MS) { speech.await() } ?: return obj("parts" to parts.size, "ready" to false)
+        synchronized(speeches) { speeches.remove(key, speech) }
+        val bytes = sound.getOrElse { e ->
+            throw DesktopError(TOOL_FAILED, if (e is ServerException) assistantProblem(e.failure, e.detail) else assistantProblem(null, ""))
+        }
+        if (bytes.size > DesktopAssistant.MAX_SOUND) fail(R.string.desktop_error_file_too_large)
+        return obj("parts" to parts.size, "ready" to true, "mime" to SoundType.of(bytes).mime, "data" to b64(bytes))
+    }
+
+    /** Läuft das Stück schon (der Computer fragt nach) oder fängt es neu an? Was niemand abholt, verschwindet nach kurzer Zeit. */
+    private fun speechOf(prefs: AssistantPrefs, key: String, text: String): Deferred<Result<ByteArray>> = synchronized(speeches) {
+        speeches[key]?.takeUnless { it.isCancelled }?.let { return it }
+        while (speeches.size >= DesktopAssistant.SPEECH_KEEP) speeches.remove(speeches.keys.first())?.cancel()
+        val speech = scope.async(Dispatchers.IO) {
+            try {
+                Result.success(speechTurn.withLock { speaker.sound(prefs, text) })
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Vorlesen für den Computer gescheitert: $e")
+                Result.failure(e)
+            }
+        }
+        speeches[key] = speech
+        scope.launch {
+            speech.join()
+            delay(DesktopAssistant.SPEECH_KEEP_MS)
+            synchronized(speeches) { speeches.remove(key, speech) }
+        }
+        speech
+    }
+
+    private suspend fun awaySet(request: JsonObject): JsonObject {
+        val now = System.currentTimeMillis()
+        val away = if (DesktopAssistant.awayEnds(request)) null else DesktopAssistant.away(request, now) ?: fail(R.string.desktop_error_bad_request)
+        // Alle Kontakte erfahren es, auch wenn der Computer inzwischen weg ist.
+        scope.launch { repo.setAway(away) }.join()
+        return DesktopAssistant.awayJson(away, now)
+    }
+
     // Wetter und Musik für den Status-Editor am Computer (Stufe 68, DesktopStoryTools)
 
     private fun weatherPrefs() = integrations?.weather?.value ?: WeatherPrefs(enabled = false)
@@ -5387,6 +5565,8 @@ internal class DesktopApi(
                 R.string.desktop_error_voice to "VOICE",
                 R.string.desktop_error_weather_off to "WEATHER_OFF",
                 R.string.desktop_error_music_off to "MUSIC_OFF",
+                R.string.desktop_error_assistant_off to "ASSISTANT_OFF",
+                R.string.desktop_error_assistant_missing to "ASSISTANT_MISSING",
             )
         }
     }

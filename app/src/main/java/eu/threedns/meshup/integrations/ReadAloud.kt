@@ -77,6 +77,24 @@ object SpeechText {
 }
 
 /**
+ * Spricht Text mit der gewählten Stimme – fürs Vorlesen hier ([ReadAloud]) und am Computer (desktop.DesktopAssistant). Die Stimmen
+ * des Servers merkt er sich, damit nicht jede Nachricht danach fragt.
+ */
+class Speaker {
+    /** Stimmen des Servers mit dieser Adresse. */
+    @Volatile private var known: Pair<String, LlmVoices>? = null
+
+    /** [text] gesprochen, als Tondatei. */
+    suspend fun sound(p: AssistantPrefs, text: String): ByteArray {
+        val server = LlmServer(p.url, p.token)
+        val voices = known?.takeIf { it.first == p.url }?.second ?: server.voices().also { known = p.url to it }
+        // Die gewählte Stimme gibt es nicht mehr: lieber eine andere als gar keine.
+        val voice = p.voice.takeIf { it in voices.names } ?: voices.names.first()
+        return server.speak(text, voice, voices.prepares)
+    }
+}
+
+/**
  * Nachrichten vorlesen (Einstellungen → Erweitert → KI-Assistent): Der Text geht auf Wunsch an den eingetragenen Server und kommt
  * gesprochen zurück. Immer nur eine; jede andere Tonquelle der App, ein Anruf oder ein abgezogener Kopfhörer beendet es.
  */
@@ -103,8 +121,7 @@ class ReadAloud(
     private val runs = AtomicInteger()
     private var job: Job? = null
 
-    /** Stimmen des Servers mit dieser Adresse, damit nicht jede Nachricht danach fragt. */
-    @Volatile private var known: Pair<String, LlmVoices>? = null
+    private val speaker = Speaker()
 
     init {
         sources.register(this) { stop() }
@@ -148,18 +165,14 @@ class ReadAloud(
     }
 
     private suspend fun read(p: AssistantPrefs, parts: List<String>, dir: File) = coroutineScope {
-        val server = LlmServer(p.url, p.token)
         val sounds = Channel<File>(1)
         launch(Dispatchers.IO) {
             // Reste, falls die App beim letzten Mal mittendrin beendet wurde.
             if (dir.name == "1") dir.parentFile?.deleteRecursively()
             dir.mkdirs()
-            val voices = known?.takeIf { it.first == p.url }?.second ?: server.voices().also { known = p.url to it }
-            // Die gewählte Stimme gibt es nicht mehr: lieber eine andere als gar keine.
-            val voice = p.voice.takeIf { it in voices.names } ?: voices.names.first()
             parts.forEachIndexed { i, part ->
                 val file = File(dir, "$i.wav")
-                file.writeBytes(server.speak(part, voice, voices.prepares))
+                file.writeBytes(speaker.sound(p, part))
                 sounds.send(file)
             }
             sounds.close()

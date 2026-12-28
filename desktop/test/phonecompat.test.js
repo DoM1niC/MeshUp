@@ -315,6 +315,15 @@ test('Stufe 68: Wetter, Musik und fertig gezeichnete Ebenen über einem Video im
   assert.equal(C.requiredLevel('storyPost'), 2, 'nur Felder kommen dazu – Fotos und Farbflächen gehen an jedes Handy');
 });
 
+test('Stufe 69: KI-Assistent und eigene Abwesenheit', () => {
+  assert.ok(C.API_LEVEL >= 69);
+  for (const t of ['assistant', 'assistantSet', 'assistantLists', 'assistantMode', 'transcribe', 'speak', 'away', 'awaySet']) assert.equal(C.requiredLevel(t), 69, t);
+  for (const f of ['assistant', 'awayEdit']) {
+    assert.ok(!C.supports(68, f), f);
+    assert.ok(C.supports(69, f), f);
+  }
+});
+
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {
   assert.equal(C.NEEDED, 3);
   assert.ok(C.isOutdated(1));

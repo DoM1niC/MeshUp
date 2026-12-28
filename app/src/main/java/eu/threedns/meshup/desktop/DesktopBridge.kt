@@ -133,11 +133,15 @@ class DesktopBridge(
     feeds: eu.threedns.meshup.data.FeedRepository? = null,
     /** Wetter und 3DNS Music im Status-Editor am Computer (Stufe 68). */
     integrations: eu.threedns.meshup.integrations.IntegrationSettings? = null,
+    /** Sprachnachrichten als Text, KI-Assistent und ob er auf diesem Gerät antwortet (Stufe 69). */
+    transcripts: eu.threedns.meshup.integrations.Transcripts? = null,
+    assistant: eu.threedns.meshup.integrations.Assistant? = null,
+    primary: Boolean = true,
 ) {
     val store = LinkedDesktopStore(settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessions: MutableSet<DesktopSession> = ConcurrentHashMap.newKeySet()
-    private val api = DesktopApi(context, accountKey, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier, delivery, netBook, stickers, chatLists, feeds, integrations) { message ->
+    private val api = DesktopApi(context, accountKey, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier, delivery, netBook, stickers, chatLists, feeds, integrations, transcripts, assistant, primary) { message ->
         sessions.forEach { runCatching { it.send(message) } }
     }
     private val jobs = ConcurrentHashMap<String, Job>()
@@ -939,6 +943,8 @@ class DesktopBridge(
                 if (DesktopFeeds.eventWanted(remoteApi)) launch { api.pushFeed(this@DesktopSession) }
                 // Hinweise des Feeds (Stufe 63) ebenso.
                 if (DesktopFeeds.noticeWanted(remoteApi)) launch { api.pushFeedNotices(this@DesktopSession) }
+                // KI-Assistent (Stufe 69) ebenso.
+                if (DesktopAssistant.eventWanted(remoteApi)) launch { api.pushAssistant(this@DesktopSession) }
                 launch { pushUpdates() }
                 launch { heartbeat() }
                 // „Zuletzt aktiv“ auch während langer Verbindungen aktuell halten (falls die App beendet wird).

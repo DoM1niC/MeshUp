@@ -861,7 +861,8 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   nicht an Blockierte; neue Kontakte erfahren sie mit dem Profil (`Payload.Away`,
   `Payload.Profile.away`, `data/Away.kt`). Ohne Weckruf: Schlafende Geräte bekommen sie mit der nächsten
   Verbindung. Sie gilt auf allen eigenen Geräten. Kontakte in verbundenen Netzen sehen sie nicht, ältere
-  Versionen überlesen sie
+  Versionen überlesen sie. Eintragen, ändern und beenden geht auch am Computer und im Browser
+  (Einstellungen > Abwesenheit, ab Stufe 69)
 - **Kontakte aus dem Adressbuch finden (freiwillig):** Mit SIM-Karte fragt MeshUp einmal (bei
   der Einrichtung bzw. als Karte in der Chatliste), ob die eigene Nummer verknüpft werden soll –
   vorausgefüllt von der SIM, sonst von Hand, dazu optional eine E-Mail-Adresse. Unter
@@ -1123,7 +1124,7 @@ Zu finden unter Einstellungen > Speicher und Daten > Speicher verwalten – wie 
 
 Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschreibt
 [desktop/README.md](../desktop/README.md). Was eine neuere App auf dem Handy braucht, steht mit ihrer Funktionsstufe
-dabei (aktuell Stufe 57); mit älterer App ist es gesperrt und sagt warum.
+dabei (aktuell Stufe 69); mit älterer App ist es gesperrt und sagt warum.
 
 - Electron-App unter [`desktop/`](../desktop/): Handy unter „Verknüpfte Geräte" per QR-Code
   koppeln, dann fast alles wie am Handy: schreiben, antworten, reagieren, bearbeiten, löschen,
@@ -1336,6 +1337,10 @@ einen anderen Server geht. Ist ein Proxy eingeschaltet, gehen die Anfragen darü
 - **Nachrichten vorlesen** (unter KI-Assistent, aus): Nachricht gedrückt halten, ⋮ → „Vorlesen“ (`/v1/audio/speech`). Lange Texte kommen in
   Stücken, damit es bald losgeht; Emojis und Formatierungszeichen fallen weg. Oben im Chat steht eine Leiste zum Beenden, die Stimme
   wählt man aus der Liste des Servers. Beides geht auch mit ausgeschaltetem Assistenten und auf jedem Gerät
+- **Am Computer und im Browser** (Einstellungen > KI-Assistent, ab Stufe 69): dieselben Schalter, Modell, Anweisungen, Nachdenken und
+  Stimme, der Modus je Chat in der Info samt Hinweis über dem Chat, „In Text umwandeln“ und „Vorlesen“ im Menü einer Nachricht. Mit dem
+  KI-Server spricht immer das Handy: Adresse und Token trägt man nur dort ein, der Computer erfährt sie nicht, auch nicht aus
+  Fehlermeldungen (`desktop/DesktopAssistant.kt`, `desktop/src/renderer/assistant.js`)
 
 ## Sprache
 

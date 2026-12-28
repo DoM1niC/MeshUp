@@ -29,6 +29,8 @@
  * – nur Admins senden – und der nicht beigetretenen „Zeltlager 2027“) samt „community“ und promote/demote (DemoCommunities).
  * Mit --api 68 der volle Status-Editor: Wetter (storyWeather) und Musik (storyMusic) mit festen Antworten, storyPost mit
  * overlay, music und linkCard (demoStoryTools).
+ * Mit --api 69 der KI-Assistent (eingeschaltet, mit Vorlesen und Sprachnachrichten als Text) und die eigene Abwesenheit
+ * (demoAssistant).
  * Mit --api 66 --feed der Feed (DemoFeed; ab 66 mit Mehrfachauswahl, „Umfrage beenden“, „Stimmen ansehen“ und dem Bearbeiten geplanter Beiträge; ab 65 mit Umfragen, geplanten Beiträgen und Fotos in hoher Qualität; ab 63 mit Bearbeiten, Erwähnungen, GIFs, Zuschneiden und Hinweisen, ab 64 mit Folge-Anfragen, Suche, Einstellungen, Entwurf, Blockieren): Zeitleiste mit Fotos, Video, Linkkarte, Hashtags, Reaktionen und Kommentaren,
  * Personen, Posten, Teilen – „feed“, „feedMedia“ und das Ereignis „feed“.
  * Beantwortet werden die Anfragen auf jeder Stufe.
@@ -754,6 +756,121 @@ class DemoSos {
   }
 }
 
+/** WAV, Mono, 16 Bit: ein sehr leiser, an- und abschwellender Ton – die Wellenform hat etwas zu zeigen. */
+function wav(seconds, rate = 8000) {
+  const n = seconds * rate;
+  const b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0);
+  b.writeUInt32LE(36 + n * 2, 4);
+  b.write('WAVEfmt ', 8);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write('data', 36);
+  b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(200 * (0.2 + 0.8 * Math.abs(Math.sin((i / rate) * 0.9))) * Math.sin((i / rate) * 440 * 2 * Math.PI)), 44 + i * 2);
+  return b;
+}
+
+/**
+ * KI-Assistent, Sprachnachrichten als Text, Vorlesen und Abwesenheit (Stufe 69) mit festen Antworten wie DesktopAssistant.kt; der KI-Server
+ * selbst kommt nicht vor. state ist, was „assistant“ meldet; asked, was gefragt wurde. fail: Text, mit dem die nächste Anfrage an den
+ * KI-Server scheitert. texts: Nachricht → erkannter Text; slow: so oft heißt es vorher „läuft noch“.
+ */
+function demoAssistant({ chats, emit, find }) {
+  const direct = (c) => (c.network ? c.netKind === 'dm' : !c.group && !c.broadcast);
+  const modes = new Map();
+  const waits = new Map();
+  const ai = {
+    asked: [],
+    fail: null,
+    slow: 1,
+    texts: new Map(),
+    away: null,
+    state: { complete: true, primary: true, enabled: false, model: '', instructions: '', web: false, effort: 'auto', pictures: true, transcribe: false, speak: false, voice: '', problem: null },
+    /** Chats nennen den Modus nur, solange der Assistent eingeschaltet ist. */
+    field: (c) => (ai.state.complete && ai.state.enabled && ai.state.primary && !c.broadcast ? { assistant: modes.get(c.id) || 'off' } : {}),
+    change(patch) {
+      Object.assign(ai.state, patch);
+      emit?.({ t: 'event', e: 'assistant', ...ai.state });
+      emit?.({ t: 'event', e: 'chats', chats: ai.withModes(chats) });
+      return { ...ai.state };
+    },
+    withModes: (list) => list.map((c) => ({ ...c, ...ai.field(c) })),
+    /** Beim ersten Mal „läuft“, danach fertig – wie eine Antwort, die länger braucht. */
+    ready(key) {
+      const n = waits.get(key) || 0;
+      waits.set(key, n + 1);
+      if (n < ai.slow) return false;
+      waits.delete(key);
+      return true;
+    },
+    handle(req) {
+      const { id, ...asked } = req;
+      ai.asked.push(asked);
+      const failing = () => {
+        const text = ai.fail;
+        ai.fail = null;
+        return text;
+      };
+      switch (req.t) {
+        case 'assistant':
+          return { ...ai.state };
+        case 'assistantSet': {
+          const { t, ...patch } = asked;
+          if (!ai.state.complete && (patch.enabled || patch.transcribe || patch.speak)) throw coded('Trage zuerst am Handy die Adresse deines KI-Servers ein', 'ASSISTANT_MISSING');
+          return ai.change(patch);
+        }
+        case 'assistantLists': {
+          const text = failing();
+          if (text) throw coded(text, 'TOOL_FAILED');
+          return { names: req.list === 'voices' ? ['emma', 'jonas'] : ['gemma-4-31b', 'qwen3.6-27b'] };
+        }
+        case 'assistantMode': {
+          const c = chats.find((x) => x.id === req.chat);
+          if (!c) throw coded('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+          if (req.mode === 'every' && !direct(c)) throw coded('Hier nicht erlaubt', 'NOT_ALLOWED');
+          modes.set(c.id, req.mode);
+          ai.change({});
+          return { mode: req.mode };
+        }
+        case 'transcribe': {
+          if (!req.start && !waits.has(`t${req.message}`)) return { state: 'none' };
+          if (req.start && !ai.state.transcribe) throw coded('Das ist am Handy ausgeschaltet', 'ASSISTANT_OFF');
+          if (!ai.ready(`t${req.message}`)) return { state: 'running' };
+          const text = failing();
+          return text ? { state: 'failed', reason: text, again: true } : { state: 'done', text: ai.texts.get(req.message) ?? '' };
+        }
+        case 'speak': {
+          if (!ai.state.speak) throw coded('Das ist am Handy ausgeschaltet', 'ASSISTANT_OFF');
+          const parts = String(find(req.message)?.text ?? '').split(/(?<=[.!?])\s+/).filter(Boolean);
+          if (!parts.length) throw coded('Kein Text', 'NO_TEXT');
+          if (!ai.ready(`s${req.message}/${req.part}`)) return { parts: parts.length, ready: false };
+          const text = failing();
+          if (text) throw coded(text, 'TOOL_FAILED');
+          return { parts: parts.length, ready: true, mime: 'audio/wav', data: wav(1).toString('base64') };
+        }
+        case 'away':
+          return ai.away && ai.away.until > Date.now() ? { ...ai.away } : {};
+        default: {
+          if (req.until == null) ai.away = null;
+          else {
+            const from = req.from ?? Date.now();
+            if (!(req.until > from && req.until > Date.now())) throw coded('Ungültige Anfrage', 'BAD_REQUEST');
+            ai.away = { from, until: req.until, text: String(req.text ?? '').trim() };
+          }
+          return ai.away ? { ...ai.away } : {};
+        }
+      }
+    },
+  };
+  return ai;
+}
+
 /**
  * Wetter und Musik für den Status-Editor (Stufe 68) mit festen Antworten, geformt wie DesktopStoryTools.kt am Handy – ohne einen
  * der beiden Dienste zu fragen. Zum Prüfen: .asked (was gefragt wurde), .weather/.music (Schalter und Orte), .loads (Aufrufe von
@@ -770,25 +887,6 @@ function demoStoryTools() {
     { id: 12, title: 'Sommer am See', artist: 'Die Beispiele', album: 'Sommer am See', seconds: 200 },
     { id: 13, title: 'Ein ziemlich langer Titel, der auf keiner Karte ganz Platz hat', artist: 'Orchester der Stadtwerke', album: '', seconds: 61 },
   ];
-  // WAV, Mono, 16 Bit: ein sehr leiser, an- und abschwellender Ton – die Wellenform hat etwas zu zeigen.
-  const wav = (seconds, rate = 8000) => {
-    const n = seconds * rate;
-    const b = Buffer.alloc(44 + n * 2);
-    b.write('RIFF', 0);
-    b.writeUInt32LE(36 + n * 2, 4);
-    b.write('WAVEfmt ', 8);
-    b.writeUInt32LE(16, 16);
-    b.writeUInt16LE(1, 20);
-    b.writeUInt16LE(1, 22);
-    b.writeUInt32LE(rate, 24);
-    b.writeUInt32LE(rate * 2, 28);
-    b.writeUInt16LE(2, 32);
-    b.writeUInt16LE(16, 34);
-    b.write('data', 36);
-    b.writeUInt32LE(n * 2, 40);
-    for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(200 * (0.2 + 0.8 * Math.abs(Math.sin((i / rate) * 0.9))) * Math.sin((i / rate) * 440 * 2 * Math.PI)), 44 + i * 2);
-    return b;
-  };
   const files = new Map();
   const tools = {
     asked: [],
@@ -861,6 +959,8 @@ function demoStoryTools() {
  * Stufe 68: „storyTools“, „storyWeather“ und „storyMusic“ aus [demoStoryTools] (handler.storyTools); „storyPost“ mit overlay
  * (Bytes des Bildes über dem Video), music und linkCard: false in handler.storyPosts. Ein Bild mit Musik wird am Handy zum
  * Video, hier bleibt es das Bild.
+ * Stufe 69: „assistant“ und die übrigen Anfragen dieser Stufe aus [demoAssistant] (handler.assistant); in „chats“ steht assistant,
+ * sobald er eingeschaltet ist.
  * Stufe 19: Zuschnitt (trimStartMs/trimEndMs) an „storyPost“ und an den Videos in „sendMedia“ wie das Handy geprüft
  * ([trimOf]); „sendMedia“ nimmt die Dateien aus „upload“ an, antwortet mit {job} und meldet gleich darauf das Ereignis
  * „progress“ mit done – gesendet wird nichts, was ankam, steht zum Prüfen in handler.mediaSends (je Teil trim; ab Stufe 29
@@ -1015,6 +1115,10 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const storyPosts = [];
   // Stufe 68: Wetter und Musik für den Status-Editor.
   const storyTools = demoStoryTools();
+  // Stufe 69: KI-Assistent, Sprachnachrichten als Text, Vorlesen und Abwesenheit.
+  const assistant = demoAssistant({ chats, emit, find: (id) => Object.values(messages).flat().find((m) => m.id === id) });
+  /** Chatliste wie das Handy sie schickt: ab Stufe 69 mit dem Modus des Assistenten, solange er eingeschaltet ist. */
+  const chatsNow = () => (assistant.state.enabled ? assistant.withModes(chats) : chats);
   // Stufe 19: was „sendMedia“ bekam (je Teil mit dem geprüften Zuschnitt).
   const mediaSends = [];
   // Stufe 20: fremde Status (Verfasser wie in „stories“, dazu bridgeDown) und was „storyChat“/„startChat“ lieferten.
@@ -1041,7 +1145,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     const base = { id, title: name || `~${key.slice(0, 8)}`, group: false, avatarId: null, lastText: null, lastKind: null, lastOutgoing: null, lastStatus: null, lastTime: 0, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: '', typing: false };
     chats.unshift(network ? { ...base, peerKey: null, network, netLabel, netKind: 'dm' } : { ...base, peerKey: key });
     if (network) netChats.set(key, id);
-    emit?.({ t: 'event', e: 'chats', chats });
+    emit?.({ t: 'event', e: 'chats', chats: chatsNow() });
     return id;
   };
   const storiesChanged = () => emit?.({ ...storiesJson(), t: 'event', e: 'stories' });
@@ -1059,7 +1163,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   };
   const listsChanged = () => {
     emit?.({ t: 'event', e: 'chatLists', lists: listsJson() });
-    emit?.({ t: 'event', e: 'chats', chats });
+    emit?.({ t: 'event', e: 'chats', chats: chatsNow() });
   };
   const listOf = (id) => {
     const l = chatLists.find((x) => x.id === id);
@@ -1390,6 +1494,15 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
       case 'storyWeather':
       case 'storyMusic':
         return storyTools.handle(req);
+      case 'assistant':
+      case 'assistantSet':
+      case 'assistantLists':
+      case 'assistantMode':
+      case 'transcribe':
+      case 'speak':
+      case 'away':
+      case 'awaySet':
+        return assistant.handle(req);
       case 'storyPost': {
         // Wie DesktopApi.storyPost: Text, sonst die Datei aus „upload“ – ab Stufe 18 auch als Video (laut mime oder Kopf).
         const alsoNet = req.alsoNet === true;
@@ -1649,7 +1762,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         return { sticker: id };
       }
       case 'chats':
-        return { chats };
+        return { chats: chatsNow() };
       case 'open':
       case 'more': {
         const list = req.t === 'open' ? messages[req.chat] || [] : [];
@@ -1904,6 +2017,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   });
   handler.storyPosts = storyPosts;
   handler.storyTools = storyTools;
+  handler.assistant = assistant;
   // Stufe 45: eigene Listen – „Familie“ mit Mama und der Gruppe (für Bildschirmfotos, --lists).
   handler.chatLists = chatLists;
   handler.addListDemo = () => {
@@ -3531,6 +3645,7 @@ if (require.main === module) {
     if (callLogEvents()) phone.send({ t: 'event', e: 'calls', calls: (await handler({ t: 'calls' })).calls });
     // Eigene Listen (Stufe 45) schickt das Handy beim Verbinden selbst.
     if (api >= 45) phone.send({ t: 'event', e: 'chatLists', lists: (await handler({ t: 'chatLists' })).lists });
+    if (api >= 69) await handler({ t: 'assistantSet', enabled: true, transcribe: true, speak: true });
     if (process.argv.includes('--incoming')) setTimeout(() => calls.ring(process.argv.includes('--group') ? 'g1' : 'aa11', process.argv.includes('--video')), 3000);
     if (process.argv.includes('--sos')) {
       setTimeout(() => sos.raise(), 2000);

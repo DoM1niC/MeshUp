@@ -203,6 +203,9 @@
     <string name="desktop_error_weather_off">Wetter im Status ist am Handy ausgeschaltet</string>
     <string name="desktop_error_music_off">3DNS Music ist am Handy ausgeschaltet</string>
     <string name="desktop_music_moved">Die Adresse deines Musikservers stimmt nicht mehr. Prüfe sie am Handy.</string>
+    <string name="desktop_error_assistant_off">Das ist am Handy in den Einstellungen des KI-Assistenten ausgeschaltet</string>
+    <string name="desktop_error_assistant_missing">Trage zuerst am Handy die Adresse deines KI-Servers ein</string>
+    <string name="desktop_assistant_moved">Die Adresse deines KI-Servers stimmt nicht mehr. Prüfe sie am Handy.</string>
     <string name="desktop_error_image">Bild konnte nicht gelesen werden</string>
     <!-- Menü zum Chat in der Chatliste (Funktionsstufe 14) -->
     <string name="desktop_error_chat_not_allowed">Bei diesem Chat nicht möglich</string>

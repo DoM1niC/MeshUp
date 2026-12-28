@@ -463,7 +463,7 @@ function networkInfoEl(info) {
     // Stufe 46: Beschreibung, Community der Gruppe und – für Admins – die Gruppeneinstellungen (communities.js).
     c ? communityInfoParts(c, info) : null,
     mediaGroup(c?.id),
-    infoGroup(null, muteSwitch(c), infoLine('bridge', t('net_security_title'), info.security || null), favoriteAction(c)),
+    infoGroup(null, muteSwitch(c), infoLine('bridge', t('net_security_title'), info.security || null), favoriteAction(c), MeshAssistant.infoAction(c)),
     info.group && (members.length || actions.includes('invite')) ? netMembersCard(c, info, members, total, actions) : null,
     info.group && info.invited?.length ? netInvitedCard(c, info, actions) : null,
     info.group && info.banned?.length ? netBannedCard(c, info, actions) : null,
@@ -1036,7 +1036,7 @@ function contactInfoEl(info) {
     mediaGroup(c?.id),
     // Stufe 62: sein Feed wie im Profil der App – „Folgen“ und die neuesten Beiträge (feed.js).
     info.blocked ? null : feedInfoGroup(info.key),
-    infoGroup(null, c ? muteSwitch(c) : null, infoLine('lock', t('info_encryption'), t('info_encryption_sub')), timerAction(c, info), c ? favoriteAction(c) : null),
+    infoGroup(null, c ? muteSwitch(c) : null, infoLine('lock', t('info_encryption'), t('info_encryption_sub')), timerAction(c, info), c ? favoriteAction(c) : null, c ? MeshAssistant.infoAction(c) : null),
     info.groups?.length ? commonGroups(info.groups) : null,
     infoGroup(
       null,
@@ -1061,7 +1061,7 @@ function groupInfoEl(info) {
       info.admin && info.active ? h('button', { class: 'link-btn', onclick: () => renameDialog(c, info.title) }, t('rename_group')) : null,
     ),
     galleryCard(c?.id),
-    infoGroup(null, timerAction(c, info, !(info.admin && info.active)), starredAction()),
+    infoGroup(null, timerAction(c, info, !(info.admin && info.active)), c ? MeshAssistant.infoAction(c) : null, starredAction()),
     // Stufe 47 (MeshUp-Communitys): Beschreibung, Community der Gruppe, „Nur Admins dürfen senden“ (communities.js).
     c ? communityInfoParts(c, info) : null,
     // Wie in der App: Titel mit der Zahl, „Mitglieder hinzufügen“ als eigene Gruppe, darunter die Mitglieder.

@@ -46,8 +46,8 @@ class DesktopLevel68Test {
         assertEquals("WEATHER_OFF", DesktopApi.ERROR_CODES[R.string.desktop_error_weather_off])
         assertEquals("MUSIC_OFF", DesktopApi.ERROR_CODES[R.string.desktop_error_music_off])
         // Ohne sie an der DesktopApi wäre am Computer beides immer aus.
-        assertTrue(File("src/main/java/eu/threedns/meshup/AppContainer.kt").readText().contains("chatLists, feeds, integrations)"))
-        assertTrue(File("src/main/java/eu/threedns/meshup/desktop/DesktopBridge.kt").readText().contains("chatLists, feeds, integrations) { message ->"))
+        assertTrue(File("src/main/java/eu/threedns/meshup/AppContainer.kt").readText().contains("chatLists, feeds, integrations, "))
+        assertTrue(File("src/main/java/eu/threedns/meshup/desktop/DesktopBridge.kt").readText().contains("chatLists, feeds, integrations, transcripts, assistant, primary) { message ->"))
     }
 
     @Test
@@ -64,7 +64,7 @@ class DesktopLevel68Test {
     fun theTokenAndTheAddressStayOnThePhone() {
         // Beide stehen nur dort, wo das Handy selbst fragt, und im Schlüssel der geladenen Titel.
         val uses = api.lines().filter { "prefs.token" in it || "prefs.url" in it }.map { it.trim() }
-        assertTrue(uses.toString(), uses.isNotEmpty() && uses.all { "MusicServer(prefs.url, prefs.token)" in it || it.endsWith("= \"\${prefs.url} \$id\"") })
+        assertTrue(uses.toString(), uses.isNotEmpty() && uses.all { "MusicServer(prefs.url, prefs.token)" in it || "LlmServer(prefs.url, prefs.token)" in it || it.endsWith("= \"\${prefs.url} \$id\"") })
         assertFalse(body("musicError").contains("e.message"))
         // Eine Weiterleitung nennt ihr Ziel nur am Handy; am Titel selbst heißt sie, dass er fehlt (wie in der App).
         val moved = ServerException(ServerFailure.MOVED, "https://anders.example", status = 302)

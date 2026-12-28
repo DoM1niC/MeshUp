@@ -267,6 +267,11 @@ Was geht:
   Karte nicht von selbst lädt (Foto in hoher Qualität über 8 MB, Video über 20 MB, ein Foto, dessen volle Datei das
   Handy selbst noch nicht hat), trägt einen Knopf mit der Größe bzw. die Marke „HD“ – ein Klick lädt es mit Fortschritt
   in die Karte. E2E: `tools/feed-e2e.js`, im Browser `tools/feed-web-e2e.js`
+- **KI-Assistent und Abwesenheit (ab Stufe 69):** Einstellungen > KI-Assistent (Schalter, Modell, Anweisungen, Nachdenken, Stimme,
+  „Verbindung testen“), der Modus je Chat in der Info, „In Text umwandeln“ unter Sprachnachrichten, „Vorlesen“ im Menü einer Nachricht
+  und Einstellungen > Abwesenheit zum Eintragen, Ändern und Beenden. Fragen an den KI-Server stellt nur das Handy; Adresse und Token
+  kommen nie an den Computer (`src/renderer/assistant.js`, `assistantstate.js`). Handys mit Stufe 68: nichts davon (phonecompat.js
+  `assistant`, `awayEdit`). E2E: `tools/assistant-e2e.js`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist

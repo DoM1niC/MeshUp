@@ -6196,6 +6196,7 @@ body:has(.compose-row.recording) .toast {
   grid-template-rows: 40px auto;
   grid-template-areas:
     "play wave side"
+    "text text text"
     "foot foot foot";
   align-items: center;
   width: 290px;
@@ -6321,6 +6322,43 @@ body:has(.compose-row.recording) .toast {
 
 .wave-bars.fill i {
   background: var(--wave-played);
+}
+
+/* Sprachnachricht als Text (assistant.js): Knopf bzw. Text unter der Wellenform, lange auf acht Zeilen gekürzt. */
+.voice .v-text {
+  grid-area: text;
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  padding: 4px 4px 2px 8px;
+  font-size: 14px;
+  line-height: 19px;
+}
+
+.voice .v-text[hidden] {
+  display: none;
+}
+
+.voice .v-text-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.voice .v-text-body.clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  overflow: hidden;
+}
+
+.voice .v-text-note {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.voice .v-text .link-btn {
+  font-size: 13px;
 }
 
 /* Darunter nur, was es sonst noch gibt: Funkspruch, lädt auf dem Handy, in der Nachrichteninfo Zeit und Häkchen. */
@@ -11217,6 +11255,90 @@ body.has-call-bar #root {
 
 .away-text {
   color: var(--text-2);
+}
+
+/* ------------------------------------------------------------ KI-Assistent, Vorlesen, eigene Abwesenheit (assistant.js) */
+
+.assistant-bar,
+.speak-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 6px 16px;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.assistant-bar[hidden],
+.speak-bar[hidden] {
+  display: none;
+}
+
+.assistant-bar:hover {
+  background: color-mix(in srgb, var(--accent) 20%, var(--panel));
+}
+
+.assistant-bar .icon,
+.speak-bar > .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+}
+
+.speak-bar {
+  padding: 2px 6px 2px 16px;
+}
+
+.speak-bar > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.speak-bar .icon-btn {
+  flex: none;
+  width: 30px;
+  height: 30px;
+}
+
+.speak-bar .icon-btn .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.speak-bar.failed {
+  background: color-mix(in srgb, var(--danger) 14%, var(--panel));
+}
+
+.speak-bar.failed > .icon {
+  color: var(--danger);
+}
+
+.dialog p.assistant-note {
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.settings-list > p.assistant-error {
+  color: var(--danger);
+}
+
+.settings-list > .away-message {
+  padding: 8px 0 0;
+}
+
+.settings-list > .away-preview {
+  margin-top: 14px;
+  border: 0;
+  border-radius: 12px;
 }
 
 /* ------------------------------------------------------------ Chat-Extras: angepinnte Nachrichten */

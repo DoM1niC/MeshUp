@@ -454,13 +454,18 @@ import kotlinx.serialization.json.JsonPrimitive
  *     `music` `{track, startMs, endMs}` und `linkCard: false`. Fotos und Farbflächen zeichnet der Computer fertig, dafür genügt
  *     Stufe 2. Ältere Handys: Wetter und Musik gesperrt, Ebenen eines Videos als Daten wie bisher (Stufe 40); ältere Computer
  *     schicken nichts davon.
+ * 69. KI-Assistent und eigene Abwesenheit am Computer ([DesktopAssistant]): Ereignis und Anfrage „assistant“ (Einstellungen, nie
+ *     Adresse oder Token), „assistantSet“, „assistantLists“ `{list: models|voices}`, „assistantMode“ `{chat, mode}` und an jedem
+ *     Chat `assistant` (off|called|every); „transcribe“ `{message, start}` samt `voice.transcript` in „messages“, „speak“
+ *     `{message, part}` (Ton in Stücken); „away“ und „awaySet“ `{from, until, text}`. Fehler ASSISTANT_OFF, ASSISTANT_MISSING.
+ *     Ältere Handys: nichts davon, der Computer bietet es nicht an; ältere Computer überlesen Ereignis und Felder.
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 68
+    const val API_LEVEL = 69
     const val VERSION = 1
     const val CALLS = 1
 

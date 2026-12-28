@@ -417,6 +417,8 @@ function fullscreenVideo(p) {
 /** Alle Videos mit Ton anhalten (außer except) – auch die, die gerade erst laden; ebenso eine Videonotiz mit Ton (videonote.js). */
 function pauseVideos(except = null) {
   if (typeof pauseLoudNote === 'function') pauseLoudNote();
+  // Eine vorgelesene Nachricht endet, sobald etwas anderes spielt (assistant.js).
+  if (typeof MeshAssistant !== 'undefined') MeshAssistant.stopSpeaking();
   for (const q of VP.players.values()) {
     if (q === except || q.gif) continue;
     q.wantPlay = false;

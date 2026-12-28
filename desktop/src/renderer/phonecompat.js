@@ -300,6 +300,13 @@
  *      id} (Adresse und Token von 3DNS Music bleiben am Handy). „storyPost“ nimmt dazu overlay + overlaySize (Upload:
  *      durchsichtiges Bild über dem Video), music {track, startMs, endMs} (Foto bzw. Video mit diesem Ton) und linkCard: false
  *      (keine Linkkarte unter dem Bild). Ältere Handys: Wetter und Musik gesperrt, auf Videos nur der Umfang von Stufe 40
+ *  69  KI-Assistent und eigene Abwesenheit (assistant.js): Ereignis und Anfrage „assistant“ → {complete, primary, enabled, model,
+ *      instructions, web, effort, pictures, transcribe, speak, voice, problem} (Adresse und Token des KI-Servers bleiben am Handy),
+ *      „assistantSet“ mit einzelnen dieser Felder, „assistantLists“ {list: models|voices} → {names}, „assistantMode“ {chat, mode:
+ *      off|called|every}; Chats tragen assistant (geltender Modus), solange er eingeschaltet ist. „transcribe“ {message, start} →
+ *      {state: none|running|done|failed, text, reason, again}, schon Umgewandeltes als voice.transcript; „speak“ {message, part} →
+ *      {parts, ready, mime, data}. „away“ → {from, until, text} oder {}, „awaySet“ trägt sie ein (ohne from ab sofort) bzw.
+ *      beendet sie (ohne until). Ältere Handys: nichts davon – nicht angeboten
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -309,7 +316,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 68;
+  const API_LEVEL = 69;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -353,6 +360,7 @@
   const LEVEL_54 = 'chatFilterOrder chatFilterHide';
   const LEVEL_62 = 'feed feedMedia';
   const LEVEL_68 = 'storyTools storyWeather storyMusic';
+  const LEVEL_69 = 'assistant assistantSet assistantLists assistantMode transcribe speak away awaySet';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -392,6 +400,7 @@
       ...LEVEL_54.split(' ').map((t) => [t, 54]),
       ...LEVEL_62.split(' ').map((t) => [t, 62]),
       ...LEVEL_68.split(' ').map((t) => [t, 68]),
+      ...LEVEL_69.split(' ').map((t) => [t, 69]),
     ]),
   );
 
@@ -570,6 +579,10 @@
     storyTools: 68,
     // … und Videos mit fertig gezeichnetem Bild darüber (overlay an „storyPost“) – so gehen alle Schriften, Effekte und Pinsel.
     storyOverlay: 68,
+    // KI-Assistent: Einstellungen, Modus je Chat, „In Text umwandeln“ und „Vorlesen“ (Ereignis „assistant“) …
+    assistant: 69,
+    // … und die eigene Abwesenheit eintragen und beenden („away“, „awaySet“).
+    awayEdit: 69,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

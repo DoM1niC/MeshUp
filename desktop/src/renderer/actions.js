@@ -53,6 +53,11 @@ function openMessageMenu(m, anchor, point) {
   if (!sticker && !m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE || m.kind === KIND.POLL)) {
     items.push(menuButton(t('copy_text'), 'copy', () => api.copyText(m.text).then(() => toast(t('text_copied')))));
   }
+  // KI (Stufe 69, assistant.js): „Vorlesen“ und der Text einer umgewandelten Sprachnachricht.
+  const aloud = MeshAssistant.menuItem(m);
+  if (aloud) items.push(aloud);
+  const transcript = MeshAssistant.transcriptOf(m);
+  if (transcript) items.push(menuButton(t('transcribe_copy'), 'copy', () => api.copyText(transcript).then(() => toast(t('text_copied')))));
   // „Einmal ansehen“ lässt sich weder kopieren noch speichern.
   if (!sticker && !m.deleted && m.kind === KIND.IMAGE && !m.viewOnce) {
     items.push(menuButton(t('copy_image'), 'image', () => copyImageMessage(m)));
