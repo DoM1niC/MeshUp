@@ -56,8 +56,8 @@ const LAZY = {
   'emojidata.js': ['emojidata.js'],
   'callmedia.js': ['callaudio.js', 'callvideo.js'],
   'mapview.js': ['mapmath.js', 'map.js'],
-  // Status-Editor (Text, Emojis, Sticker, Zeichnen auf dem Bild): erst beim ersten Status aus der Sendeansicht (sendview.js).
-  'storyedit.js': ['storylayers.js', 'storyeditor.js'],
+  // Status-Editor (Ebenen, Wetter- und Musikkarte samt Auswahl): erst beim ersten Status aus der Sendeansicht (sendview.js).
+  'storyedit.js': ['storylayers.js', 'storycards.js', 'storypickers.js', 'storyeditor.js'],
   // Sticker: stehen nicht in index.html, auch Electron lädt sie erst bei Bedarf – je Datei ein Teil gleichen Namens.
   'stickerview.js': ['stickerview.js'],
   'stickertexts.js': ['stickertexts.js'],

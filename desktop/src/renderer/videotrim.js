@@ -13,6 +13,8 @@
 const TRIM_MIN_MS = 1000;
 /** Bilder im Filmstreifen. */
 const STRIP_FRAMES = 10;
+/** Balken der Wellenform eines Lieds. */
+const WAVE_BARS = 96;
 
 /** Länge kurz wie im Chat: 0:07, 1:30. */
 function clipTime(ms) {
@@ -162,9 +164,10 @@ function localPlayer(url, { range = null, bar = true, loop = false } = {}) {
 /**
  * Editor zum Zuschneiden in host: oben der Player (Auswahl in Schleife), darunter der Filmstreifen mit den Griffen.
  * start: bisherige Auswahl {startMs, endMs} oder null; maxMs: höchstens so lang (Status), sonst null. onChange(info) bei
- * jeder Änderung (für die Anzeige im Kopf).
+ * jeder Änderung (für die Anzeige im Kopf). sound: ein Lied statt eines Videos (Musik im Status, storypickers.js) – {view: Cover
+ * und Titel statt des Bilds, waves: Promise der Wellenform statt des Filmstreifens, initialMs: Länge der ersten Auswahl}.
  */
-function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {} } = {}) {
+function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}, sound = null } = {}) {
   const player = localPlayer(url, { loop: true });
   const canvas = h('canvas', { class: 'trim-frames' });
   const shadeL = h('div', { class: 'trim-shade left' });
@@ -175,7 +178,7 @@ function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}
   const head = h('div', { class: 'trim-playhead' });
   const strip = h('div', { class: 'trim-strip' }, canvas, shadeL, shadeR, sel, head, handleL, handleR);
   const info = h('div', { class: 'trim-info' });
-  host.replaceChildren(h('div', { class: 'trim-editor' }, h('div', { class: 'trim-view' }, player.el), strip, info));
+  host.replaceChildren(h('div', { class: `trim-editor${sound ? ' sound' : ''}` }, h('div', { class: 'trim-view' }, sound ? sound.view : player.el), strip, info));
   const video = player.video;
   let total = 0;
   let range = null;
@@ -212,6 +215,7 @@ function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}
     info.textContent = `${trimTime(range.startMs)} – ${trimTime(range.endMs)} · ${trimTime(len)}${maxMs && total > maxMs ? ` · ${t('trim_max', { time: clipTime(maxMs) })}` : ''}`;
     info.classList.toggle('at-max', !!maxMs && len >= maxMs - 50);
     onChange({ range: whole ? null : { ...range }, total });
+    if (sound) waves();
   }
 
   // Abspielkopf mit der Zeit des Videos.
@@ -257,6 +261,8 @@ function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}
     if (!drag) return;
     drag = null;
     video.currentTime = range.startMs / 1000;
+    // Ein Lied hört man sich an: nach dem Ziehen gleich ab dem neuen Anfang.
+    if (sound) video.play().catch(() => {});
   };
   strip.addEventListener('pointerup', stop);
   strip.addEventListener('pointercancel', stop);
@@ -300,13 +306,39 @@ function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}
     probe.load();
   }
 
+  /** Wellenform eines Lieds: je Balken eine Höhe 0…1, der gewählte Ausschnitt weiß; ohne Werte flach (WaveformView in der App). */
+  let heights = null;
+  function waves() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(strip.clientWidth * dpr);
+    const hh = Math.round(strip.clientHeight * dpr);
+    if (!w || !hh) return;
+    canvas.width = w;
+    canvas.height = hh;
+    const g = canvas.getContext('2d');
+    const cell = w / WAVE_BARS;
+    for (let i = 0; i < WAVE_BARS; i++) {
+      const at = ((i + 0.5) / WAVE_BARS) * total;
+      const size = Math.max(dpr * 2, hh * 0.86 * (heights ? heights[i] : 0.35));
+      g.fillStyle = range && at >= range.startMs && at <= range.endMs ? '#fff' : 'rgba(255, 255, 255, 0.55)';
+      g.beginPath();
+      g.roundRect(i * cell + cell * 0.19, (hh - size) / 2, cell * 0.62, size, cell * 0.31);
+      g.fill();
+    }
+  }
+  sound?.waves?.then((list) => {
+    heights = list;
+    if (host.isConnected) waves();
+  });
+
   video.addEventListener(
     'loadedmetadata',
     () => {
       total = Math.round(video.duration * 1000);
       // Bisherige Auswahl, sonst alles – beim Status höchstens maxMs ab dem Anfang (wie in der App).
-      setRange(start || { startMs: 0, endMs: maxMs ? Math.min(total, maxMs) : total });
-      frames().catch(() => {});
+      setRange(start || { startMs: 0, endMs: Math.min(total, maxMs || total, sound?.initialMs || total) });
+      if (sound) video.play().catch(() => {});
+      else frames().catch(() => {});
     },
     { once: true },
   );
@@ -315,6 +347,11 @@ function trimEditor(host, url, { start = null, maxMs = null, onChange = () => {}
     get range() {
       return range && !(range.startMs <= 0 && range.endMs >= total) ? { ...range } : null;
     },
+    /** Die Auswahl, auch wenn sie das Ganze umfasst (Musik); null, solange die Länge noch nicht bekannt ist. */
+    get selection() {
+      return range && { ...range };
+    },
+    player,
     destroy() {
       player.destroy();
     },

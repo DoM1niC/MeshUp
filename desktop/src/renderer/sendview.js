@@ -3,7 +3,7 @@
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
    storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, MeshMentions, attachMentionSuggest,
    setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel, threadParams, threadRootNow,
-   MeshStoryEditor, fromFileList, copiedFilePaths, MeshNetCaps, MeshLazy */
+   MeshStoryEditor, fromFileList, copiedFilePaths, MeshNetCaps, MeshLazy, dialog */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -29,9 +29,13 @@
  * Für einen Status sieht die Ansicht aus wie der Status-Editor der App (ui/stories/StoryEditorScreen.kt): schwarz, das Teil
  * groß in der Mitte, oben links Schließen und rechts runde Werkzeuge (Zuschneiden bzw. Video zuschneiden, Emojis und Sticker,
  * Text, Zeichnen, Rückgängig), unten die Bildunterschrift, wer den Status sieht, „Auch als …-Status“ und der runde
- * Senden-Knopf. Text, Emojis, Sticker und Zeichnungen (storyeditor.js) gibt es ab Stufe 40 des Handys (storyEditor) –
- * davor sind die Werkzeuge gesperrt. Zuschneiden und drehen nur, solange nichts darauf liegt (wie in der App: sonst
- * verrutschten die Ebenen).
+ * Senden-Knopf. Was darauf kommt (Texte, Emojis, Sticker, Fotos, Wetter, Musik, Zeichnungen), macht storyeditor.js: Fotos
+ * zeichnet der Computer selbst fertig, das geht mit jedem Handy; Videos wandelt das Handy um (ab Stufe 40, alles erst ab 68).
+ * Zuschneiden und drehen nur, solange nichts darauf liegt (wie in der App: sonst verrutschten die Ebenen).
+ *
+ * Status ohne Foto (textStatusDialog in panels.js): dieselbe Ansicht mit einer Farbfläche (as: 'canvas') statt eines Fotos, sie
+ * öffnet sich gleich zum Schreiben. Bleibt es bei schlichtem Text auf einer Farbe, geht er als echter Textstatus hinaus, sonst
+ * als Bild bzw. mit Musik als Video. Wer etwas Angefangenes schließt, wird vorher gefragt.
  */
 
 /** Seitenverhältnisse beim Zuschneiden: Breite/Höhe in Pixeln, null = frei. */
@@ -59,7 +63,11 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
   if (status && !editorTried && !MeshLazy.ready('storyEditor')) {
     MeshLazy.load('storyEditor')
       .catch((e) => console.warn(e?.message || e))
-      .finally(() => openSendView({ items: initial, status, alsoNet, editorTried: true }));
+      .finally(() => {
+        // Eine Farbfläche gibt es nur mit Editor.
+        if (!MeshLazy.ready('storyEditor') && initial.some((it) => it.as === 'canvas')) toast(t('story_editor_failed'));
+        else openSendView({ items: initial, status, alsoNet, editorTried: true });
+      });
     return;
   }
   const storyEditor = typeof MeshStoryEditor !== 'undefined' ? MeshStoryEditor : null;
@@ -79,6 +87,8 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
   let player = null; // eigener Player der Vorschau (videotrim.js)
   let editor = null; // Status-Editor auf dem gezeigten Teil (storyeditor.js)
   let viewOnce = chosenOnce; // „Einmal ansehen“ gewählt (gilt nur, solange es geht – siehe viewOnceOn)
+  let sending = false; // Status wird gerade fertig gezeichnet (submit)
+  const captionsBefore = new Map(items.map((it) => [it, it.caption || '']));
   // Längste Status-Videos: aus dem Profil (Stufe 18: 30 s, ab Stufe 19 90 s wie in der App).
   const storyMax = () => S.profile?.storyVideoMaxMs || 30000;
   const reply = status ? null : S.replyTo || null;
@@ -155,15 +165,20 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
   // Status: eingefügtes Bild (Strg+V) ersetzt das gezeigte – Bildunterschrift, Schalter und was darauf liegt bleiben.
   if (status) {
     overlay.addEventListener('paste', (e) => {
-      // Beim Schreiben eines Textes auf dem Bild gilt Strg+V dem Text.
-      if (e.target instanceof Element && e.target.closest('.ste-text')) return;
+      // Beim Schreiben eines Textes auf dem Bild gilt Strg+V dem Text – nur ein Bild ohne Text kommt auf die Farbfläche.
+      const writing = e.target instanceof Element && e.target.closest('.ste-text');
+      if (writing && (!isCanvas(items[index]) || e.clipboardData?.getData('text/plain'))) return;
       pasteStatusImage(e, (file) => {
+        // Auf einer Farbfläche kommt das Bild als Ebene dazu.
+        if (isCanvas(items[index])) return editor?.addPhoto(file);
         const keep = items[index].caption || caption.value;
         const old = items[index];
         items[index] = { ...attachment(file), caption: keep, story: old.story };
+        captionsBefore.set(items[index], captionsBefore.get(old) || '');
         render();
         // Erst nach dem Zeichnen: Bis dahin zeigt die Ansicht noch das bisherige Bild.
         release(old);
+        return undefined;
       });
     });
   } else {
@@ -199,14 +214,23 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
   overlay.closeView = close;
 
   function onKey(e) {
-    // Offene „@“-Vorschläge schließt Esc selbst (mentionsuggest.js), nicht die Ansicht.
-    if (e.key !== 'Escape' || document.querySelector('.emoji-panel:not(.leaving), .menu:not(.leaving), .overlay:not(.leaving), .mention-suggest')) return;
+    // Offene Vorschläge zu „@“ und „:“ schließt Esc selbst (mentionsuggest.js, emojisuggest), nicht die Ansicht.
+    if (e.key !== 'Escape' || document.querySelector('.emoji-panel:not(.leaving), .menu:not(.leaving), .overlay:not(.leaving), .mention-suggest, .emoji-suggest')) return;
     e.stopPropagation();
     if (crop) endCrop(false);
     else if (trim) endTrim(false);
     // Status-Editor: erst Text bzw. Zeichnen beenden und die Auswahl aufheben.
     else if (editor?.escape()) return;
-    else close();
+    else askClose();
+  }
+
+  /** Schließen: Ist an einem Status schon etwas angefangen (etwas darauf, Bildunterschrift geändert), erst nachfragen. */
+  function askClose() {
+    if (sending) return;
+    if (status && items[index]) leave();
+    const begun = status && items.some((it) => (storyEditor && storyEditor.started(it)) || (it.caption || '') !== (captionsBefore.get(it) || ''));
+    if (!begun) return close();
+    dialog({ title: t('story_discard_title'), confirm: t('story_discard'), cancel: t('story_discard_keep'), danger: true, onConfirm: () => close() });
   }
 
   /** Für einen Chat über dem Gespräch unter dessen Kopf (wie WhatsApp Web), im schmalen Fenster und für Status ganz. */
@@ -229,6 +253,8 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
 
   const isImage = (it) => it.as === 'image' && !!it.url;
   const isVideo = (it) => it.as === 'video' && !!it.url;
+  /** Status ohne Foto: eine Farbfläche. */
+  const isCanvas = (it) => it?.as === 'canvas';
   /** „Einmal ansehen“ anbieten: Chat (nicht Status), Handy ab Stufe 48, genau ein Foto bzw. Video, das der Chat so annimmt. */
   const viewOnceOffered = () => !status && canUse('viewOnceSend') && items.length === 1 && MeshNetCaps.viewOnce(chatObj(), items[0].as);
   const viewOnceOn = () => viewOnce && viewOnceOffered();
@@ -284,7 +310,7 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
       // Wie oben im Editor der App: links Schließen, rechts die runden Werkzeuge.
       const layered = !!editor?.hasLayers();
       head.replaceChildren(
-        h('button', { class: 'icon-btn ste-tool', title: t('close'), 'aria-label': t('close'), onclick: () => close() }, icon('close')),
+        h('button', { class: 'icon-btn ste-tool', title: t('close'), 'aria-label': t('close'), onclick: () => askClose() }, icon('close')),
         h(
           'div',
           { class: 'sd-tools ste-tools' },
@@ -346,6 +372,7 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
     index = Math.min(index, items.length - 1);
     const item = items[index];
     overlay.classList.toggle('cropping', !!crop || !!trim);
+    overlay.classList.toggle('sd-canvas', isCanvas(item));
     renderHead();
     if (!crop && !trim) {
       editor?.destroy();
@@ -357,7 +384,11 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
         // Schleife (stumm – der Ton lässt sich unten einschalten), darüber der Editor.
         player = localPlayer(item.url, { range: item.trim || null, loop: status });
         stage.replaceChildren(player.el);
-        player.video.addEventListener('loadedmetadata', () => paintNote(item, player.video.duration * 1000), { once: true });
+        player.video.addEventListener('loadedmetadata', () => {
+          paintNote(item, player.video.duration * 1000);
+          // Seitenverhältnis für das Bild, das der Editor darüberlegt.
+          if (status && storyEditor && player.video.videoHeight) storyEditor.draftOf(item).aspect = player.video.videoWidth / player.video.videoHeight;
+        }, { once: true });
         if (status) {
           const p = player;
           p.video.muted = true;
@@ -367,6 +398,9 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
           const p = player;
           editor = storyEditor.attach({ item, media: { frame: p.el.querySelector('.lp-frame'), video: p.video }, host: overlay, onMode, onChange: () => renderHead(), onEmptyClick: () => p.video.click() });
         }
+      } else if (isCanvas(item)) {
+        editor = storyEditor.attach({ item, media: { fill: true }, host: overlay, onMode, onChange: () => renderHead(), onPost: () => submit() });
+        stage.replaceChildren(editor.el);
       } else if (status && storyEditor && isImage(item)) {
         editor = storyEditor.attach({ item, media: { img: previewEl(item, true) }, host: overlay, onMode, onChange: () => renderHead() });
         stage.replaceChildren(editor.el);
@@ -381,8 +415,9 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
     counter.textContent = items.length > 1 ? String(items.length) : '';
     paintNote(item, null);
     renderAudience();
-    // Bei voller Auswahl ohne „+“ – setChildren lässt den leeren Platz weg.
-    setChildren(
+    // Bei voller Auswahl ohne „+“ – setChildren lässt den leeren Platz weg. Eine Farbfläche steht allein.
+    if (isCanvas(item)) setChildren(strip);
+    else setChildren(
       strip,
       ...items.map((it, i) =>
         h(
@@ -404,7 +439,7 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
       ),
       items.length < MAX_ATTACH ? h('button', { class: 'sd-add', title: t('add_more'), 'aria-label': t('add_more'), onclick: () => addMore() }, icon('add')) : null,
     );
-    if (!crop) caption.focus({ preventScroll: true });
+    if (!crop && !isCanvas(item)) caption.focus({ preventScroll: true });
   }
 
   /** Hinweis über der Bildunterschrift: Status-Video länger als erlaubt und nicht zugeschnitten – das Handy kürzt. */
@@ -536,8 +571,9 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
 
   /** at: geplant für diesen Zeitpunkt („scheduleMedia“) statt gleich. */
   async function submit(at = null) {
-    if (!items.length || crop || trim || editor?.mode) return;
+    if (!items.length || crop || trim || editor?.mode || sending) return;
     leave();
+    if (status) return submitStatus();
     // trimStartMs/trimEndMs (Stufe 19): den Abschnitt schneidet das Handy beim Umrechnen heraus; mentions (Stufe 29) nur, wo
     // man jemanden erwähnen kann.
     const mentions = !status && !!mentionChatOf(chatObj()) && canUse('captionMentions');
@@ -552,11 +588,8 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
       as: it.as,
       ...(once ? {} : MeshMentions.captionFields(it.caption, mentions ? it.mentions : null)),
       ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}),
-      // Stufe 40: Text, Emojis, Sticker und Zeichnungen vom Status-Editor – eingebrannt auf dem Handy.
-      ...(status && storyEditor ? storyEditor.requestOf(it) : {}),
     }));
     close();
-    if (status) return postStatuses(list, net);
     if (S.replyTo?.id === replyTo) S.replyTo = null;
     renderComposer();
     setSending(chat, { label: t('uploading'), progress: 0 });
@@ -575,15 +608,46 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
   }
 
   /**
+   * Status: erst alles fertig zeichnen (storyeditor.js render) – klappt etwas davon nicht, bleibt die Ansicht mit einem Hinweis
+   * offen –, dann schließen und nacheinander posten. Scheitert das, kommt sie mit den übrigen Teilen wieder.
+   */
+  async function submitStatus() {
+    if (isCanvas(items[0]) && !storyEditor.started(items[0])) return;
+    sending = true;
+    sendBtn.disabled = true;
+    const list = [];
+    try {
+      for (const it of items) {
+        const file = { token: it.token, bytes: it.bytes, name: it.name, size: it.size, mime: it.mime, caption: it.caption?.trim() ? it.caption : null, ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}) };
+        list.push({ ...file, ...((await storyEditor?.render(it)) || {}) });
+      }
+    } catch (err) {
+      sending = false;
+      sendBtn.disabled = false;
+      toast(errorText(err));
+      return;
+    }
+    if (!overlay.isConnected) return;
+    close();
+    const left = await postStatuses(list, net);
+    if (left && !document.querySelector('.send-dialog:not(.leaving)')) openSendView({ items: renewUrls(items.slice(-left)), status: true, alsoNet: net });
+  }
+
+  /** close hat die eigenen Vorschau-Adressen freigegeben (release): aus den Bytes neue anlegen. */
+  function renewUrls(list) {
+    for (const part of list.flatMap((it) => [it, it.original])) {
+      if (part?.bytes && !part.token) part.url = URL.createObjectURL(new Blob([part.bytes], { type: part.mime }));
+    }
+    return list;
+  }
+
+  /**
    * Senden gescheitert (Handy weg, Hochladen abgebrochen): die Anhänge samt Bildunterschriften wieder zeigen, statt sie zu
    * verlieren – solange der Chat noch offen ist und dort nicht schon etwas anderes verschickt wird.
    */
   function reopen() {
     if (S.open !== chat || threadRootNow() !== thread || document.querySelector('.send-dialog:not(.leaving)')) return;
-    // close hat die eigenen Vorschau-Adressen freigegeben (release): aus den Bytes neue anlegen.
-    for (const part of items.flatMap((it) => [it, it.original])) {
-      if (part?.bytes && !part.token) part.url = URL.createObjectURL(new Blob([part.bytes], { type: part.mime }));
-    }
+    renewUrls(items);
     if (reply && !S.replyTo) S.replyTo = reply;
     renderComposer();
     openSendView({ items, quality, viewOnce });
@@ -627,6 +691,16 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
   render();
   // Status: wer ihn sieht, frisch vom Handy (in der App lässt es sich inzwischen geändert haben).
   if (status) loadStoryPrivacy().then(() => overlay.isConnected && renderAudience());
+  // Wetter und Musik: ob sie am Handy an sind, dazu die zuletzt gewählten Orte (Stufe 68).
+  if (status && canUse('storyTools')) {
+    api
+      .rpc('storyTools')
+      .then((r) => {
+        S.storyTools = r;
+        if (overlay.isConnected && !crop && !trim) renderHead();
+      })
+      .catch(() => {});
+  }
 }
 
 /**
@@ -672,11 +746,14 @@ function paintStoryProgress() {
   if (S.sideMode === 'status') renderSidebar();
 }
 
-/** Jedes Foto bzw. Video wird ein eigener Status, nacheinander; Videos erst ab Stufe 18 (vorher nur Fotos). */
+/**
+ * Jeder Teil wird ein eigener Status, nacheinander: schlichter Text als Textstatus, sonst Foto bzw. Video (Videos erst ab Stufe
+ * 18). Liefert, wie viele am Ende der Liste nicht gesendet sind (0 = alles, auch wenn das Handy keine Videos kann).
+ */
 async function postStatuses(list, alsoNet) {
-  const media = list.filter((it) => /^image\//.test(it.mime) || (/^video\//.test(it.mime) && canUse('storyVideo')));
+  const media = list.filter((it) => it.text != null || /^image\//.test(it.mime) || (/^video\//.test(it.mime) && canUse('storyVideo')));
   if (media.length < list.length) toast(lockTitle('storyVideo', t('status_video')));
-  if (!media.length) return;
+  if (!media.length) return 0;
   let posted = 0;
   SP.posting = true;
   for (const it of media) {
@@ -684,7 +761,25 @@ async function postStatuses(list, alsoNet) {
     SP.upload = 0;
     paintStoryProgress();
     try {
-      await api.postStoryImage({ token: it.token, bytes: it.bytes, name: it.name, mime: it.mime, size: it.size, caption: it.caption, alsoNet, trimStartMs: it.trimStartMs, trimEndMs: it.trimEndMs, overlays: it.overlays, strokes: it.strokes });
+      if (it.text != null) await api.rpc('storyPost', { text: it.text, background: it.background, font: it.font, ...(alsoNet && S.storiesNet ? { alsoNet: true } : {}) });
+      else {
+        await api.postStoryImage({
+          token: it.token,
+          bytes: it.bytes,
+          name: it.name,
+          mime: it.mime,
+          size: it.size,
+          caption: it.caption,
+          alsoNet,
+          trimStartMs: it.trimStartMs,
+          trimEndMs: it.trimEndMs,
+          overlays: it.overlays,
+          strokes: it.strokes,
+          overlay: it.overlay,
+          music: it.music,
+          linkCard: it.linkCard,
+        });
+      }
       posted++;
     } catch (e) {
       toast(errorText(e));
@@ -696,31 +791,31 @@ async function postStatuses(list, alsoNet) {
   SP.posting = false;
   SP.phone = null;
   paintStoryProgress();
-  if (posted) {
-    toast(t('status_posted'));
-    loadStories();
-  }
+  if (posted === media.length) toast(t('status_posted'));
+  if (posted) loadStories();
+  return posted < media.length ? list.length - list.indexOf(media[posted]) : 0;
 }
 
 // ------------------------------------------------------------------ Bild laden und bearbeiten
 
-/** Das Original eines Anhangs als Bild zum Zeichnen – nie aus einer fremden Adresse (sonst ließe das Canvas nichts heraus). */
-async function sourceBitmap(item) {
-  const o = item.original || item;
-  if (o.bitmap) return o.bitmap;
+/** Ein Anhang, wie er jetzt ist (also zugeschnitten), als Bild zum Zeichnen – nie aus einer fremden Adresse (sonst ließe das Canvas nichts heraus). */
+async function itemBitmap(o) {
   let blob = null;
   if (o.bytes) blob = new Blob([o.bytes], { type: o.mime });
   else if (o.token && api.localBytes) blob = new Blob([await api.localBytes(o.token)], { type: o.mime });
-  let bitmap;
-  if (blob) {
-    bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
-  } else {
-    // Im Browser: blob:-Adresse derselben Seite.
-    const img = new Image();
-    img.src = o.url;
-    await img.decode();
-    bitmap = await createImageBitmap(img);
-  }
+  if (blob) return createImageBitmap(blob, { imageOrientation: 'from-image' });
+  // Im Browser: blob:-Adresse derselben Seite.
+  const img = new Image();
+  img.src = o.url;
+  await img.decode();
+  return createImageBitmap(img);
+}
+
+/** Das Original eines Anhangs als Bild zum Zuschneiden. */
+async function sourceBitmap(item) {
+  const o = item.original || item;
+  if (o.bitmap) return o.bitmap;
+  const bitmap = await itemBitmap(o);
   o.bitmap = bitmap;
   if (!item.original) item.original = o === item ? { token: item.token, bytes: item.bytes, url: item.url, name: item.name, mime: item.mime, size: item.size, bitmap } : o;
   return bitmap;

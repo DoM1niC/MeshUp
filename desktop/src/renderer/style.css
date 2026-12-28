@@ -194,6 +194,85 @@
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
+/*
+ * Schriften des Status-Editors (storylayers.js FONTS) – dieselben Dateien wie in der App (res/font, hier als WOFF2). Serifen und
+ * Handschrift nimmt die App von Android; das sind dort Noto Serif und Dancing Script. Alle SIL Open Font License,
+ * LICENSE-Status-Schriften.txt.
+ */
+@font-face {
+  font-family: "MeshUp Serif";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/noto-serif-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "MeshUp Serif";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/noto-serif-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-0130, U+0132-0151, U+0154-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "MeshUp Hand";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("fonts/dancing-script-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "MeshUp Hand";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("fonts/dancing-script-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-0130, U+0132-0151, U+0154-02BA, U+02C7-02CC, U+02DD, U+1E80-1E9F, U+1EF2-1EF9, U+20A0-20AB, U+20AD-20C0;
+}
+
+@font-face {
+  font-family: "MeshUp Poster";
+  font-display: swap;
+  src: url("fonts/story-poster.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "MeshUp Typewriter";
+  font-display: swap;
+  src: url("fonts/story-typewriter.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "MeshUp Brush";
+  font-display: swap;
+  src: url("fonts/story-brush.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "MeshUp Comic";
+  font-display: swap;
+  src: url("fonts/story-comic.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "MeshUp Elegant";
+  font-display: swap;
+  src: url("fonts/story-elegant.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "MeshUp Round";
+  font-display: swap;
+  src: url("fonts/story-round.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "MeshUp Pixel";
+  font-display: swap;
+  src: url("fonts/story-pixel.woff2") format("woff2");
+}
+
 * {
   box-sizing: border-box;
 }
@@ -4726,6 +4805,9 @@ body:has(.compose-row.recording) .toast {
   --ste-round-hover: rgba(255, 255, 255, 0.22);
   --ste-chip: rgba(255, 255, 255, 0.16);
   --ste-field: rgba(255, 255, 255, 0.14);
+  /* Bedienelemente über dem Bild bzw. einer hellen Farbfläche. */
+  --ste-solid: rgba(22, 24, 28, 0.72);
+  --ste-solid-hover: rgba(48, 52, 58, 0.85);
   background: #000;
   color: #fff;
   color-scheme: dark;
@@ -4887,6 +4969,15 @@ body:has(.compose-row.recording) .toast {
   cursor: grab;
 }
 
+.ste-select.low .ste-h.rotate {
+  top: auto;
+  bottom: -34px;
+}
+
+.ste-select.low .ste-h.rotate::after {
+  top: -18px;
+}
+
 .ste-h.rotate::after {
   content: '';
   position: absolute;
@@ -5029,14 +5120,14 @@ body:has(.compose-row.recording) .toast {
   visibility: hidden;
 }
 
-/* Zeichnen: oben Rückgängig und „Fertig“, rechts Farben und Pinselstärke – wie in der App. */
+/* Oben beim Zeichnen und bei der Wahl des Hintergrunds: Rückgängig, Pinsel, „Fertig“. */
 .ste-bar {
   position: absolute;
   left: 0;
   right: 0;
   top: 0;
   height: 64px;
-  z-index: 2;
+  z-index: 4;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -5050,38 +5141,169 @@ body:has(.compose-row.recording) .toast {
 .ste-done {
   padding: 9px 18px;
   border-radius: 22px;
+  background: var(--ste-solid);
   color: #fff;
   font-size: 15px;
   font-weight: 600;
 }
 
 .ste-done:hover {
-  background: var(--ste-round);
+  background: var(--ste-solid-hover);
 }
 
-.ste-side {
+/* Pinsel: der gewählte hell gefüllt. */
+.ste-brushes {
+  display: flex;
+  gap: 8px;
+}
+
+.ste-brush.on {
+  background: #fff;
+  color: #111;
+}
+
+/*
+ * Unten beim Schreiben, Zeichnen und beim Hintergrund: Reihen übereinander auf dunklem, abgerundetem Grund – lesbar über hellen
+ * wie dunklen Farbflächen. Lange Reihen (Schriften, Farben) lassen sich seitlich schieben.
+ */
+.ste-panel {
   position: absolute;
-  right: 18px;
-  top: 50%;
-  z-index: 2;
-  transform: translateY(-50%);
+  left: 50%;
+  bottom: 14px;
+  z-index: 4;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(720px, calc(100% - 24px));
   display: grid;
   justify-items: center;
-  gap: 20px;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 24px;
+  background: rgba(22, 24, 28, 0.88);
 }
 
-.ste-colors {
+.ste-panel > * {
+  max-width: 100%;
+}
+
+.ste-tab-body {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.ste-tab-body > * {
+  max-width: 100%;
+}
+
+.ste-tabs,
+.ste-options,
+.ste-group,
+.ste-colors,
+.ste-fills {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
-.ste-colors.vertical {
-  flex-direction: column;
+.ste-options,
+.ste-colors,
+.ste-fills {
+  box-sizing: border-box;
+  overflow-x: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
+}
+
+.ste-options {
+  gap: 6px;
+}
+
+.ste-group + .ste-group {
+  margin-left: 14px;
+}
+
+.ste-tabs {
+  gap: 4px;
+  padding: 3px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.ste-tab {
+  width: 46px;
+  height: 34px;
+  padding: 0;
+  border-radius: 17px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+
+.ste-tab:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.ste-tab.on {
+  background: #fff;
+  color: #111;
+}
+
+.ste-tab .icon,
+.ste-option .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.ste-aa {
+  font: 600 16px/1 "MeshUp Roboto", Roboto, sans-serif;
+}
+
+.ste-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px #fff,
+    0 0 0 2.5px rgba(0, 0, 0, 0.35);
+}
+
+.ste-dot.square {
+  border-radius: 6px;
+}
+
+.ste-option {
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.ste-option:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.ste-option.on {
+  background: #fff;
+  color: #111;
+}
+
+.ste-option.square {
+  width: 40px;
+  padding: 0;
 }
 
 /* Farbpunkte wie ColorDot in der App: 26 px mit weißem Rand, gewählt 30 px mit dickem Rand. */
-.ste-color {
+.ste-color,
+.ste-fill-dot {
   width: 26px;
   height: 26px;
   padding: 0;
@@ -5100,43 +5322,104 @@ body:has(.compose-row.recording) .toast {
   border-width: 3px;
 }
 
+.ste-fill-dot {
+  width: 38px;
+  height: 38px;
+}
+
+.ste-fill-dot.on {
+  border-width: 3.5px;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* „Automatisch“: A im Ring; eigene Farbe: Farbkreis, gewählt mit der eingestellten Farbe in der Mitte. */
+.ste-color.auto {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: 700 13px/1 "MeshUp Roboto", Roboto, sans-serif;
+}
+
+.ste-color.custom {
+  background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+
+.ste-color.custom.on {
+  background:
+    radial-gradient(circle, var(--own, #fff) 0 46%, transparent 48%),
+    conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+
+.ste-option:focus-visible,
+.ste-tab:focus-visible,
 .ste-color:focus-visible,
-.ste-brush:focus-visible,
-.ste-chip:focus-visible {
+.ste-fill-dot:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
 
-.ste-brushes {
+.ste-palette {
   display: grid;
-  gap: 6px;
   justify-items: center;
+  gap: 8px;
 }
 
-.ste-brush {
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  border-radius: 50%;
+.ste-palette > * {
+  max-width: 100%;
+}
+
+.ste-palette.off {
+  opacity: 0.35;
+}
+
+.ste-customs {
   display: grid;
-  place-items: center;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  width: min(420px, 100%);
+  padding: 4px 8px 0;
+  box-sizing: border-box;
 }
 
-.ste-brush.on {
-  background: rgba(255, 255, 255, 0.2);
+.ste-custom {
+  appearance: none;
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-sizing: border-box;
 }
 
-.ste-brush i {
-  display: block;
+.ste-custom.hue {
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+
+.ste-custom.shade {
+  background: linear-gradient(to right, #fff, var(--pure, #f00), #000);
+}
+
+.ste-custom::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.75);
+  background: #fff;
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.4);
 }
 
-/* Text schreiben: abgedunkelt, der Text so groß wie auf dem Bild (gezeichnet im Canvas, das Feld darüber durchsichtig). */
+.ste-custom:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+/* Text schreiben: auf Fotos abgedunkelt, auf einer Farbfläche nicht; der Text so groß wie auf dem Bild (gezeichnet im Canvas, das Feld darüber durchsichtig). */
 .ste-text {
   position: absolute;
   inset: 0;
   z-index: 3;
+}
+
+.ste-text.dim {
   background: rgba(0, 0, 0, 0.6);
 }
 
@@ -5161,7 +5444,7 @@ body:has(.compose-row.recording) .toast {
   overflow: hidden;
   background: transparent;
   color: transparent;
-  text-align: center;
+  letter-spacing: normal;
   white-space: pre-wrap;
   overflow-wrap: break-word;
   word-break: normal;
@@ -5169,7 +5452,7 @@ body:has(.compose-row.recording) .toast {
 }
 
 .ste-input::placeholder {
-  color: rgba(255, 255, 255, 0.5);
+  color: color-mix(in srgb, var(--hint, #fff) 60%, transparent);
 }
 
 .ste-input::selection {
@@ -5181,58 +5464,49 @@ body:has(.compose-row.recording) .toast {
   position: absolute;
   top: 10px;
   right: 14px;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-/* „A“ wie bei WhatsApp: zeigt die gewählte Hervorhebung – keine, Umrandung, Hintergrund. */
-.ste-a span {
-  font: 700 18px/1 "MeshUp Roboto", Roboto, sans-serif;
+.ste-post {
+  background: var(--accent);
 }
 
-.ste-a.outline span {
-  color: transparent;
-  -webkit-text-stroke: 1.5px #fff;
-}
-
-.ste-a.box span {
-  padding: 3px 6px;
-  border-radius: 6px;
-  background: #fff;
-  color: #000;
+.ste-post:hover {
+  background: color-mix(in srgb, var(--accent) 86%, #fff);
 }
 
 .ste-weight i {
   display: block;
-  width: 22px;
-  border-radius: 4px;
-  background: #fff;
-}
-
-.ste-weight i.thin {
+  width: 20px;
   height: 2px;
+  border-radius: 4px;
+  background: currentcolor;
 }
 
-.ste-weight i.medium {
+.ste-weight.medium i {
   height: 4px;
 }
 
-.ste-weight i.thick {
+.ste-weight.thick i {
   height: 7px;
 }
 
-/* Regler für die Textgröße wie in der App: senkrechter Keil, oben groß, unten klein. */
+/* Regler für Textgröße und Strichbreite wie in der App: senkrechter Keil, oben groß, unten klein. */
 .ste-size {
   position: absolute;
   left: 16px;
   top: 50%;
+  z-index: 4;
   width: 44px;
   height: 240px;
   transform: translateY(-50%);
   cursor: ns-resize;
   touch-action: none;
   border-radius: 22px;
+  background: var(--ste-solid);
   outline: none;
 }
 
@@ -5262,55 +5536,22 @@ body:has(.compose-row.recording) .toast {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
-.ste-text-bottom {
+/* So dick wird der Strich – neben dem Regler. */
+.ste-width-dot {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 22px;
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-}
-
-.ste-targets {
-  display: flex;
-  gap: 8px;
-}
-
-/* Wofür die Farben gelten: Chips hell auf dem Schleier, vorn ein Punkt in der jeweiligen Farbe (TargetChip in der App). */
-.ste-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 14px 6px 8px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
-  font-size: 14px;
-}
-
-.ste-chip.on {
-  background: #fff;
-  color: #000;
-}
-
-.ste-chip i {
-  width: 16px;
-  height: 16px;
+  left: 60px;
+  top: 50%;
+  transform: translateY(-50%);
   border-radius: 50%;
-  border: 1.5px solid #fff;
-  box-sizing: border-box;
-}
-
-.ste-chip.on i {
-  border-color: rgba(0, 0, 0, 0.3);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.75);
+  pointer-events: none;
 }
 
 .ste-alpha {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: min(360px, calc(100% - 48px));
+  width: min(440px, 100%);
   color: #fff;
 }
 
@@ -5322,6 +5563,7 @@ body:has(.compose-row.recording) .toast {
 
 .ste-opacity {
   flex: 1;
+  min-width: 80px;
   accent-color: #fff;
 }
 
@@ -5330,6 +5572,245 @@ body:has(.compose-row.recording) .toast {
   text-align: right;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+/* Farbfläche: Der Hinweis zum Schreiben, solange nichts darauf ist. */
+.ste-hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  font-size: 20px;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.ste-fill .ste-layer {
+  cursor: text;
+}
+
+/* Papierkorb unten in der Mitte, solange eine Ebene gezogen wird; darüber rot und größer. */
+.ste-trash {
+  position: absolute;
+  left: 50%;
+  bottom: 3%;
+  width: 48px;
+  height: 48px;
+  margin-left: -24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  pointer-events: none;
+  transition:
+    transform var(--motion-fast, 120ms) ease,
+    background-color var(--motion-fast, 120ms) linear;
+}
+
+.ste-trash.over {
+  transform: scale(1.25);
+  background: #e53935;
+}
+
+/* Status ohne Foto: keine Bildunterschrift (die Texte stehen auf der Fläche) und keine weiteren Teile. */
+.sd-canvas .sd-capbox,
+.sd-canvas .sd-strip {
+  display: none;
+}
+
+.sd-canvas .sd-row {
+  grid-template-columns: 1fr auto;
+  padding-top: 40px;
+}
+
+/* Schmale Fenster (Browser am Handy): die Werkzeuge in mehreren Zeilen statt über den Rand hinaus – die Fläche rückt darunter. */
+@media (max-width: 720px) {
+  .send-dialog.sd-status {
+    grid-template-rows: minmax(64px, auto) minmax(0, 1fr) auto;
+  }
+
+  .sd-status .sd-head:not(:has(> .sd-done)) {
+    align-items: start;
+  }
+
+  .sd-status .sd-head:not(:has(> .sd-done)) > .ste-tool {
+    margin-top: 8px;
+  }
+
+  .sd-status .ste-tools {
+    flex-wrap: wrap;
+    padding-block: 8px;
+  }
+
+  .ste-panel {
+    max-width: calc(100% - 12px);
+    bottom: 8px;
+  }
+}
+
+/* Wetter und Musik aussuchen (storypickers.js). */
+.sp-weather,
+.sp-music {
+  height: min(640px, calc(100vh - 80px));
+}
+
+.sp-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.sp-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sp-head .icon-btn {
+  margin-left: -12px;
+}
+
+.sp-list {
+  padding-top: 8px;
+}
+
+.sp-list .pick-row {
+  width: 100%;
+  text-align: start;
+  color: var(--text);
+}
+
+.sp-list .pick-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.sp-list .pick-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.sp-time {
+  color: var(--text-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-cover {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--field);
+  color: var(--text-2);
+}
+
+.sp-cover img,
+.sp-cover canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sp-cover.large {
+  width: 96px;
+  height: 96px;
+  border-radius: 14px;
+}
+
+.dialog .sp-source {
+  margin: 0;
+  padding: 10px 24px 16px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.sp-trim {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 12px;
+}
+
+.sp-trim-host {
+  flex: 1;
+  min-height: 0;
+  margin: 8px 16px 0;
+  padding: 20px 28px 10px;
+  border-radius: 20px;
+  background: #1c2026;
+  color: #fff;
+}
+
+.trim-editor.sound .trim-view {
+  display: grid;
+  place-items: center;
+}
+
+.sp-now {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+}
+
+.sp-now .sp-cover {
+  background: #3a4150;
+  color: #fff;
+}
+
+.sp-now-text {
+  display: grid;
+  gap: 4px;
+}
+
+.sp-now-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-now-text span {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.sp-load {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 20px;
+}
+
+.sp-load progress {
+  width: 200px;
+  accent-color: var(--accent);
+}
+
+.sp-music .buttons {
+  padding: 0 16px;
+}
+
+.dialog .buttons .sp-use {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.dialog .buttons .sp-use:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, #000);
+}
+
+.dialog .buttons .sp-use:disabled {
+  opacity: 0.45;
 }
 
 /* Eigener Player der Vorschau (videotrim.js): im Stil der Videos im Chat. */
@@ -8184,183 +8665,17 @@ button.member-row:hover {
   height: 18px;
 }
 
-/*
- * Textstatus schreiben wie in der App (panels.js textStatusDialog, TextStoryScreen): über dem ganzen Fenster der Rahmen des
- * Betrachters (.sv-frame, 9:16) in der gewählten Farbe, der Text mittig darauf in der Größe des fertigen Status (Schrift,
- * Rand und Höhe setzt layout() wie fitTextStory). Oben ✕ und die runden Werkzeuge, unten wer ihn sieht, „Auch als …“ und
- * der weiße Senden-Knopf. Schmale Fenster (Browser am Handy): der Rahmen füllt alles, wie am Handy.
- */
-.send-dialog.ts-dialog {
-  --ste-round: rgba(0, 0, 0, 0.22);
-  --ste-round-hover: rgba(0, 0, 0, 0.34);
-  --ste-chip: rgba(255, 255, 255, 0.2);
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-  place-items: center;
-  background: #111;
-}
-
-.ts-frame {
-  position: relative;
-  height: min(92%, 900px);
-  aspect-ratio: 9 / 16;
-  max-width: 96vw;
-  border-radius: 16px;
-  overflow: hidden;
-  background: #0078d4;
-  touch-action: none;
-  transition: background-color var(--motion-fast, 120ms) linear;
-}
-
-.ts-body {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  align-content: center;
-  padding: 96px 32px;
-  cursor: text;
-}
-
-.story-text-input,
-.ts-measure {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  color: #fff;
-  font-family: inherit;
-  font-size: 28px;
-  text-align: center;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  letter-spacing: normal;
-}
-
-.story-text-input {
-  display: block;
-  width: 100%;
-  resize: none;
-  outline: 0;
-  background: transparent;
-  caret-color: #fff;
-  overflow: hidden;
-  scrollbar-width: none;
-}
-
-.story-text-input::placeholder {
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.ts-measure {
-  position: absolute;
-  top: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.ts-top {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px;
-}
-
-.ts-top .spacer {
-  flex: 1;
-}
-
-.ts-top .ste-round:disabled {
-  opacity: 0.45;
-  cursor: default;
-  background: var(--ste-round);
-}
-
-.ts-glyph {
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.ts-glyph.small {
-  font-size: 15px;
-}
-
-.ts-glyph.large {
-  font-size: 24px;
-}
-
-.ts-bottom {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: grid;
-  gap: 8px;
-  padding: 12px;
-}
-
-/* Hinweis unter „Auch als …“ wie in der App: klein auf dunklem Feld, lesbar auf jeder Farbe. */
-.ts-net-hint {
-  justify-self: start;
-  max-width: 320px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.25);
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 12px;
-  line-height: 1.35;
-}
-
-.ts-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  min-height: 56px;
-}
-
-.ts-row .sd-audience {
-  flex: 1;
-}
-
-.ts-send {
-  flex: none;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: #fff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
-.ts-send:hover {
-  background: rgba(255, 255, 255, 0.9);
-}
-
-.ts-send:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-}
-
-@media (max-width: 720px) {
-  .ts-frame {
-    width: 100%;
-    height: 100%;
-    max-width: none;
-    aspect-ratio: auto;
-    border-radius: 0;
-  }
+/* Schriften eines Textstatus wie storyFont in der App: 0 = halbfette Grundschrift (mit Linkkarte normal), 1 = Serifen, 2 = Handschrift. */
+.sv-text.font-0:not(:has(.sv-link)) {
+  font-weight: 500;
 }
 
 .font-1 {
-  font-family: Georgia, "Noto Serif", "Times New Roman", serif;
+  font-family: "MeshUp Serif", "Noto Serif", Georgia, "Times New Roman", serif;
 }
 
 .font-2 {
-  font-weight: 800;
+  font-family: "MeshUp Hand", "Dancing Script", cursive;
 }
 
 /* Status ansehen */

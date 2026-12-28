@@ -549,15 +549,26 @@ async function main() {
     const bytes = posted ? Buffer.concat(sim.uploads.get(posted.upload) || []) : Buffer.alloc(0);
     check('… gepostet mit Bildunterschrift und dem eingefügten PNG', posted?.caption === 'Vom Bildschirm 📸' && bytes.subarray(1, 4).toString() === 'PNG' && posted.size === bytes.length, JSON.stringify({ caption: posted?.caption, size: posted?.size, bytes: bytes.length }));
     await page.eval('textStatusDialog()');
-    await page.eval(`(() => { const x = document.querySelector('.story-text-input'); x.value = 'Gruß aus dem Büro'; })()`);
-    await pasteImage("document.querySelector('.story-text-input')", 40, 30);
+    await waitFor('Textstatus', () => page.eval("!!document.querySelector('.ste-input')"), 3000);
+    await page.eval(`(() => { const x = document.querySelector('.ste-input'); x.value = 'Gruß aus dem Büro'; x.dispatchEvent(new Event('input')); })()`);
+    await pasteImage("document.querySelector('.ste-input')", 40, 30);
+    const pasted = await waitFor('Foto auf der Farbfläche', () => page.eval("(() => { const l = document.querySelector('.ste-layer')?.getAttribute('aria-label') || ''; return !document.querySelector('.ste-text') && /: Foto$/.test(l) ? l : null; })()"), 5000).catch(() => null);
+    check('Bild beim Schreiben eines Textstatus eingefügt: liegt als Foto auf der Farbfläche', !!pasted, String(pasted));
+    const discard = async () => {
+      await page.eval("document.querySelector('.send-dialog .sd-head .icon-btn').click()");
+      const asked = await waitFor('Rückfrage', () => page.eval("(() => { const b = [...document.querySelectorAll('.overlay:not(.send-dialog):not(.leaving) .dialog button')].find((x) => x.textContent === 'Verwerfen'); if (!b) return false; b.click(); return true; })()"), 3000).catch(() => false);
+      await waitFor('Dialog zu', () => page.eval("!document.querySelector('.send-dialog')"), 3000).catch(() => null);
+      return asked;
+    };
+    check('… Schließen fragt vor dem Verwerfen nach', await discard());
+    await pasteImage('document.body', 40, 30);
     pd = await photoDialog(40);
-    check('Bild im Textstatus eingefügt: Foto-Dialog, Text als Bildunterschrift', pd?.caption === 'Gruß aus dem Büro' && (await page.eval("!document.querySelector('.overlay:not(.leaving)') && document.querySelectorAll('.send-dialog').length === 1")), JSON.stringify(pd));
+    await page.eval(`(() => { const c = document.querySelector('.send-dialog .sd-caption'); c.value = 'Gruß aus dem Büro'; c.dispatchEvent(new Event('input')); })()`);
     await pasteImage("document.querySelector('.send-dialog .sd-caption')", 32, 32);
     pd = await photoDialog(32);
     check('Bild im Foto-Dialog eingefügt: ersetzt das Bild, Bildunterschrift bleibt', pd?.caption === 'Gruß aus dem Büro', JSON.stringify(pd));
     await page.shot(shots, 'status-eingefuegt');
-    await page.eval("document.querySelector('.send-dialog .sd-head .icon-btn').click()");
+    await discard();
     check('Abbrechen: nichts weiter gepostet', sim.rpcs.filter((r) => r.t === 'storyPost').length === 1);
 
     // ------------------------------------------------------------ Ziehen & Ablegen in der Status-Übersicht
@@ -855,60 +866,42 @@ async function main() {
     await waitFor('Betrachter zu', async () => !(await viewerOpen()), 5000).catch(() => null);
 
     // ------------------------------------------------------------ Textstatus schreiben wie in der App
-    // Älteres Handy (Stufe 19): der Editor in voller Größe, die Größenwahl gesperrt, „storyPost“ ohne textScale.
-    const editor = () => page.eval("(() => { const d = document.querySelector('.ts-dialog'); if (!d) return null; const f = d.querySelector('.ts-frame').getBoundingClientRect(); const x = d.querySelector('.story-text-input'); const r = x.getBoundingClientRect(); const size = [...d.querySelectorAll('.ts-top .ste-round')].filter((b) => b.querySelector('.ts-glyph.small, .ts-glyph.large')); return { w: Math.round(f.width), h: Math.round(f.height), bg: getComputedStyle(d.querySelector('.ts-frame')).backgroundColor, font: parseFloat(getComputedStyle(x).fontSize), cls: x.className, mid: Math.abs((r.top + r.bottom) / 2 - (f.top + f.bottom) / 2) < 2, inside: r.top >= f.top + 96 * f.width / 400 - 1 && r.bottom <= f.bottom - 96 * f.width / 400 + 1, send: !d.querySelector('.ts-send').hidden, sizeOff: size.map((b) => b.disabled), pills: [...d.querySelectorAll('.sd-pill')].map((b) => b.textContent), focus: document.activeElement === x }; })()");
-    const typeStatus = (text) => page.eval(`(() => { const x = document.querySelector('.story-text-input'); x.value = ${JSON.stringify(text)}; x.dispatchEvent(new Event('input')); })()`);
+    // Älteres Handy (Stufe 19): Der Computer zeichnet selbst, darum geht alles; schlichter Text ist ein echter Textstatus.
+    // Alles Weitere (Ebenen, Effekte, Karten) prüft story-editor-e2e.js.
+    const editor = () => page.eval("(() => { const d = document.querySelector('.send-dialog.sd-canvas'); const x = d?.querySelector('.ste-input'); if (!x) return null; const f = d.querySelector('.ste-layer').getBoundingClientRect(); const r = x.getBoundingClientRect(); return { w: Math.round(f.width), h: Math.round(f.height), font: parseFloat(getComputedStyle(x).fontSize), family: getComputedStyle(x).fontFamily, mid: Math.abs((r.top + r.bottom) / 2 - (f.top + f.bottom) / 2) < 6, inside: r.top >= f.top && r.bottom <= f.bottom, focus: document.activeElement === x }; })()");
+    const typeStatus = (text) => page.eval(`(() => { const x = document.querySelector('.ste-input'); x.value = ${JSON.stringify(text)}; x.dispatchEvent(new Event('input')); })()`);
     const textPosts = () => sim.rpcs.filter((r) => r.t === 'storyPost' && r.text);
+    const near = (font, dp, w) => Math.abs(font - (dp * w) / 400) < 0.6;
     await page.eval("showSection('status'); textStatusDialog()");
     let ed = await waitFor('Textstatus-Editor', async () => (await editor()) || null, 3000).catch(() => null);
-    check('Textstatus: Editor in voller Größe im Rahmen des Betrachters (9:16), nicht als kleiner Dialog', !!ed && ed.h >= 600 && Math.abs(ed.w / ed.h - 9 / 16) < 0.01 && !(await page.eval("!!document.querySelector('.story-dialog, .overlay:not(.leaving)')")), JSON.stringify(ed));
-    check('… Feld hat den Fokus, Hinweis in der Größe wie in der App (38 auf 400 breit), kein Senden-Knopf ohne Text', ed.focus && Math.abs(ed.font - (38 * ed.w) / 400) < 0.6 && !ed.send && ed.mid, JSON.stringify(ed));
-    check('… unten wer ihn sieht; Größenwahl gesperrt (älteres Handy)', /^Status \(/.test(ed.pills[0]) && JSON.stringify(ed.sizeOff) === '[true,true]', JSON.stringify(ed));
+    check('Textstatus: Farbfläche 9:16 in der Sendeansicht, gleich zum Schreiben', !!ed && ed.h >= 400 && Math.abs(ed.w / ed.h - 9 / 16) < 0.01, JSON.stringify(ed));
+    check('… Feld hat den Fokus, Hinweis in der Größe wie in der App (38 auf 400 breit)', !!ed && ed.focus && near(ed.font, 38, ed.w) && ed.mid, JSON.stringify(ed));
     await typeStatus('Kurz');
     ed = await editor();
-    check('… Text mittig in der Größe des fertigen Status, Senden-Knopf da', ed.send && ed.mid && Math.abs(ed.font - (38 * ed.w) / 400) < 0.6, JSON.stringify(ed));
+    check('… Text mittig in der Größe des fertigen Status', ed.mid && near(ed.font, 38, ed.w), JSON.stringify(ed));
     await typeStatus('Ein etwas längerer Status, der über mehrere Zeilen geht und deshalb kleiner gesetzt wird.');
     ed = await editor();
-    check('… längerer Text automatisch kleiner (30 auf 400 breit)', Math.abs(ed.font - (30 * ed.w) / 400) < 0.6 && ed.mid && ed.inside, JSON.stringify(ed));
+    check('… längerer Text automatisch kleiner (30 auf 400 breit)', near(ed.font, 30, ed.w) && ed.mid && ed.inside, JSON.stringify(ed));
     await typeStatus('Zeile\n'.repeat(35).trim());
     ed = await editor();
     check('… zu viel für die Fläche: kleiner statt abgeschnitten', ed.font < (19 * ed.w) / 400 - 0.5 && ed.inside, JSON.stringify(ed));
+    await typeStatus('');
+    await page.key('Escape');
+    await page.key('Escape');
+    await waitFor('zu', () => page.eval("!document.querySelector('.send-dialog')"), 3000).catch(() => null);
+    check('… leer: Esc schließt ohne Rückfrage, nichts gepostet', (await page.eval("!document.querySelector('.send-dialog, .overlay:not(.leaving)')")) && textPosts().length === 0);
+    await page.eval('textStatusDialog()');
+    await waitFor('Textstatus-Editor', async () => (await editor()) || null, 3000).catch(() => null);
     await typeStatus('Sonne im Büro');
-    await page.eval("document.querySelector('.ts-dialog .ts-font').click(); document.querySelector('.ts-dialog .ts-color').click()");
+    await page.eval("document.querySelector('.ste-tab-font').click(); document.querySelector('.ste-font[data-font=\"serif\"]').click(); document.querySelector('.ste-tab-fill').click(); document.querySelector('.ste-fill-dot:nth-child(2)').click()");
     await sleep(300);
     ed = await editor();
-    check('… „T“ wechselt die Schrift, die Palette die Farbe', /font-1/.test(ed.cls) && ed.bg === 'rgb(123, 71, 184)', JSON.stringify(ed));
+    check('… Schrift und Hintergrund gewechselt', /MeshUp Serif/.test(ed.family), JSON.stringify(ed));
     await clearToasts();
     await page.shot(shots, 'textstatus-editor');
-    await page.key('Escape');
-    check('… Esc schließt, nichts gepostet', !(await editor()) && textPosts().length === 0);
-    await page.eval('textStatusDialog()');
-    await waitFor('Textstatus-Editor', async () => (await editor()) || null, 3000).catch(() => null);
-    await typeStatus('Sonne im Büro');
-    await page.eval("document.querySelector('.ts-dialog .ts-color').click(); document.querySelector('.ts-dialog .ts-send').click()");
-    let textPost = await waitFor('Textstatus gepostet', () => textPosts()[0], 5000).catch(() => null);
-    check('… gepostet mit Text, Farbe und Schrift, ohne textScale', textPost?.text === 'Sonne im Büro' && textPost.background === '#7B47B8' && textPost.font === 0 && !('textScale' in textPost) && !(await editor()), JSON.stringify(textPost));
-
-    // Handy ab Stufe 61: Schrift größer bzw. kleiner („A“, Strg+Mausrad) geht als textScale mit.
-    phone.close();
-    await waitFor('getrennt', () => page.eval('S.app?.connected === false'), 15000);
-    await connect(null, 61);
-    await waitFor('Stufe 61', () => page.eval('S.app?.connected === true && S.app?.phoneApi === 61'), 15000);
-    await page.eval('textStatusDialog()');
-    await waitFor('Textstatus-Editor', async () => (await editor()) || null, 3000).catch(() => null);
-    await typeStatus('Größer bitte');
-    const before = await editor();
-    await page.eval("document.querySelector('.ts-dialog .ts-glyph.large').parentElement.click(); document.querySelector('.ts-dialog .ts-glyph.large').parentElement.click()");
-    ed = await editor();
-    check('Stufe 61: „Schrift größer“ vergrößert (zweimal 1,15)', JSON.stringify(before.sizeOff) === '[false,false]' && Math.abs(ed.font / before.font - 1.15 * 1.15) < 0.01 && ed.mid, JSON.stringify({ before: before.font, now: ed.font }));
-    await page.eval("document.querySelector('.ts-dialog .ts-frame').dispatchEvent(new WheelEvent('wheel', { deltaY: 100, ctrlKey: true, bubbles: true, cancelable: true }))");
-    const wheeled = await editor();
-    check('… Strg+Mausrad nach unten verkleinert', wheeled.font < ed.font - 0.5, JSON.stringify({ before: ed.font, now: wheeled.font }));
-    await page.eval("document.querySelector('.ts-dialog .ts-glyph.large').parentElement.click()");
-    ed = await editor();
-    await page.eval("document.querySelector('.story-text-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))");
-    textPost = await waitFor('Textstatus gepostet', () => textPosts()[1], 5000).catch(() => null);
-    check('… Strg+Enter postet mit textScale wie gezeigt', textPost?.text === 'Größer bitte' && Math.abs(textPost.textScale - ed.font / before.font) < 0.01 && textPost.textScale > 1, JSON.stringify(textPost));
+    await page.eval("document.querySelector('.ste-post').click()");
+    const textPost = await waitFor('Textstatus gepostet', () => textPosts()[0], 5000).catch(() => null);
+    check('… gepostet als Textstatus mit Text, Farbe und Schrift', textPost?.text === 'Sonne im Büro' && textPost.background === '#7B47B8' && textPost.font === 1 && !(await editor()), JSON.stringify(textPost));
 
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));

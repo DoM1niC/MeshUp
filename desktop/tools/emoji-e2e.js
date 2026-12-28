@@ -515,18 +515,19 @@ async function main() {
 
     // Status-Text.
     await page.eval('textStatusDialog()');
-    await waitFor('Status-Dialog', () => page.eval(`!!document.querySelector('.story-text-input')`), 3000);
+    await waitFor('Status-Dialog', () => page.eval(`!!document.querySelector('.ste-input')`), 3000);
+    await sleep(150);
     await page.typeChars('Sonne :sunny:');
     await sleep(50);
-    const status = await page.eval(`document.querySelector('.story-text-input').value`);
+    const status = await page.eval(`document.querySelector('.ste-input').value`);
     check('Status-Text: „:sunny:“ → ☀️', status === 'Sonne ☀️', JSON.stringify(status));
     await page.typeChars(' :hear');
     await nextFrame();
     const statusList = await page.eval(`!!document.querySelector('.emoji-suggest')`);
     await page.key('Escape');
-    const stillOpen = await page.eval(`!!document.querySelector('.story-text-input')`);
+    const stillOpen = await page.eval(`!!document.querySelector('.ste-input')`);
     check('… Vorschläge auch dort; Esc schließt erst die Liste', statusList && stillOpen);
-    await page.eval(`document.querySelector('.ts-dialog')?.closeView()`);
+    await page.eval(`document.querySelector('.send-dialog')?.closeView()`);
 
     // ------------------------------------------------------------ Reaktionen: „+“
     // Knöpfe an der Nachricht: Der erneute Klick auf „Reagieren“ bzw. den Pfeil schließt nur.

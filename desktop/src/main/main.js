@@ -595,6 +595,23 @@ function storyLayersOf(it) {
   return overlays.length || strokes.length ? { overlays, strokes } : {};
 }
 
+/**
+ * Musik unter einem Status (Stufe 68: music – renderer/storyeditor.js musicRequest): welcher Titel und welcher Ausschnitt; geholt
+ * wird er am Handy, das auch die Grenzen prüft.
+ */
+function storyMusicOf(music) {
+  const track = music?.track;
+  if (!Number.isSafeInteger(track?.id)) return {};
+  const text = (v) => String(v ?? '').slice(0, 300);
+  return {
+    music: {
+      track: { id: track.id, title: text(track.title), artist: text(track.artist), album: text(track.album), seconds: Number(track.seconds) || 0 },
+      startMs: Math.round(Number(music.startMs) || 0),
+      endMs: Math.round(Number(music.endMs) || 0),
+    },
+  };
+}
+
 function wireWindow() {
   // Eigene Titelleiste (renderer/titlebar.js): Fensterknöpfe; Schließen geht denselben Weg wie das Kreuz des Systems
   // (mit Symbol im Infobereich nur ausblenden).
@@ -690,17 +707,20 @@ function wireFiles() {
     const r = await files.upload(session, { bytes, name: 'voice.webm' });
     return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null, ...(thread ? { thread: String(thread) } : {}) }, 60000);
   });
-  handle('post-story-image', async (_e, { token, bytes, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs, overlays, strokes }) => {
+  handle('post-story-image', async (_e, { token, bytes, name, mime, size, caption, alsoNet, trimStartMs, trimEndMs, overlays, strokes, overlay, music, linkCard }) => {
     const session = phone();
     const file = token ? local.path(token) : null;
     // Fortschritt wie beim Senden im Chat (Ring an „Mein Status“, renderer/sendview.js): story statt chat.
     const r = await files.upload(session, file ? { path: file, name } : { bytes, name: name || 'status.png' }, (sent) => transferEvent({ story: true, kind: 'upload', sent, total: size || bytes?.length || sent }));
+    // Stufe 68: das fertig gezeichnete, durchsichtige Bild über dem Video.
+    const over = overlay ? await files.upload(session, { bytes: overlay, name: 'overlay.png' }) : null;
     transferEvent({ story: true, kind: 'upload', done: true });
     // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; mime (Stufe 18): Videos als Video-Status (das Handy
     // rechnet sie um und verteilt sie erst – bis zu 5 Minuten warten; bricht es vorher ab, kommt der Status trotzdem
-    // mit dem Ereignis „stories“). Ältere Handys überlesen beides. overlays/strokes (Stufe 40): Text, Emojis, Sticker und
-    // Zeichnungen vom Status-Editor (renderer/storyeditor.js) – das Handy brennt sie ein.
-    return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}), ...storyLayersOf({ overlays, strokes }) }, 300000);
+    // mit dem Ereignis „stories“). Ältere Handys überlesen beides. overlays/strokes (Stufe 40): Ebenen vom Status-Editor
+    // (renderer/storyeditor.js) als Daten, nur noch für Videos an Handys unter Stufe 68. Ab da: overlay (Bild über dem Video),
+    // music (Titel und Ausschnitt als Ton) und linkCard: false (Bild von einer Farbfläche ohne Linkkarte).
+    return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}), ...storyLayersOf({ overlays, strokes }), ...(over ? { overlay: over.upload, overlaySize: over.size } : {}), ...storyMusicOf(music), ...(linkCard === false ? { linkCard: false } : {}) }, 300000);
   });
   // Feed (Stufe 62, renderer/feed.js): Fotos (bis zu vier) bzw. ein Video hochladen, dann der Beitrag bzw. Kommentar. Ein Video
   // wandelt das Handy erst um (bis zu 5 Minuten warten; bricht die Verbindung vorher ab, wird der Beitrag trotzdem fertig).
