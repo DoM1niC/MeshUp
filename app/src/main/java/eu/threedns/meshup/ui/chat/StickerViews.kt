@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.chat
 
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -66,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.airbnb.lottie.FontAssetDelegate
 import com.airbnb.lottie.LottieCompositionFactory
 import com.airbnb.lottie.LottieDrawable
 import eu.threedns.meshup.R
@@ -189,10 +191,17 @@ internal fun rememberLottieFile(fileId: String?, transfers: FileTransfers): Draw
         }
     }.value
 
-/** Lottie-JSON als Drawable, läuft in Schleife; null = nicht lesbar. Nicht im Hauptthread. */
+/** Lottie-JSON als Drawable, läuft in Schleife; null = nicht lesbar oder zu aufwendig ([LottieRules]). Nicht im Hauptthread. */
 internal fun lottieDrawable(json: ByteArray, cacheKey: String): Drawable? {
-    val composition = LottieCompositionFactory.fromJsonInputStreamSync(json.inputStream(), cacheKey).value ?: return null
+    val checked = LottieRules.playable(json) ?: return null
+    val composition = LottieCompositionFactory.fromJsonInputStreamSync(checked.inputStream(), cacheKey).value ?: return null
     return LottieDrawable().apply {
+        // Sticker kommen von anderen: Ein Fehler beim Zeichnen darf nicht die App beenden. Schriften aus den Assets der App
+        // gibt es nicht – ohne eigene Antwort stürzte jeder Sticker mit Text ab.
+        setSafeMode(true)
+        setFontAssetDelegate(object : FontAssetDelegate() {
+            override fun fetchFont(fontFamily: String?): Typeface = Typeface.DEFAULT
+        })
         setComposition(composition)
         repeatCount = LottieDrawable.INFINITE
     }
