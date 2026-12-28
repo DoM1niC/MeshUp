@@ -303,16 +303,24 @@ What works:
   videos here for a new status” and, on dropping, opens the same view as “Photos & videos” (several become
   one status each, videos from level 18); other files only with the notice “Only photos and videos can become a status”.
   An open chat next to it keeps accepting files itself
-- **Status editor as in the app** (phone at level 40 or later, `renderer/storyeditor.js`, dimensions in `renderer/storylayers.js`):
-  photo and video statuses black and large, round tools at the top right – **emojis and stickers** (the “Stickers” tab picks from
-  your own collection), **text** (colors, size on the slider on the left, “A”: outline in three weights or background, color
-  and opacity), **draw** (colors, three brush sizes), undo, crop or trim video; at the bottom
-  caption, “Status (…)”, “Also as … status” and send. Drag layers (snaps to the center), enlarge with the handle or
-  the mouse wheel, rotate with the upper handle or Shift + mouse wheel (snaps at 0°/90°, Alt
-  suspends that), Del removes, double-click rewrites text, Ctrl+Z; by keyboard Tab, arrow keys, + − and [ ]. Over videos
-  the layers run along live. Display uses the same dimensions as in the app (Roboto bold, line width 0.86 · image,
-  font 0.075 · image, emojis 0.16, stickers 0.4, shadow without highlight); the burning-in happens on the phone. Cropping
-  only as long as nothing lies on top. Older phones: tools locked with a notice
+- **Status editor as in the app** (`renderer/storyeditor.js`, dimensions, colors and fonts in `renderer/storylayers.js`, cards in
+  `renderer/storycards.js`, choosing weather and music in `renderer/storypickers.js`): a photo, a video or – for a text status – a
+  9:16 color canvas, black and large, round tools at the top right
+  - **Text:** as many as you like, ten fonts, style and alignment, 27 colors and one of your own, outline, background, neon or shadow
+    with color, weight and opacity, size on the slider on the left. Clicking a text rewrites it; on the canvas, clicking next to it
+    writes another one
+  - **Draw:** pen, marker, neon, eraser, stroke width on the slider; undo (Ctrl+Z)
+  - **Emojis, stickers, photos, weather and music** as layers. The phone asks for weather and music (from level 68; the switches under
+    Settings → Advanced on the phone apply here, too); the computer only gets the result, never the address or token of the music
+    server. Clicking a card switches between wide and 1:1
+  - **Layers:** drag (snaps to the center; onto the bin at the bottom removes), enlarge with the handle or the mouse wheel, rotate with
+    the upper handle or Shift + mouse wheel (snaps at 0°/90°, Alt suspends that); by keyboard Tab, arrow keys, + − and [ ], Enter, Del.
+    Cropping only as long as nothing lies on top. Closing something you have started asks first
+  - **What goes out:** the computer finishes photos and canvases with the same routine that draws the preview (`paintAll`) and sends an
+    ordinary photo – that works with every phone. Plain text on a color stays a real text status; texts with a link are also in the
+    caption. With music the phone turns it into a video. From level 68 it puts the transparent image sent along on top of a video;
+    phones at levels 40 to 67 get layers as data in the previous extent (text with outline or box, emojis, stickers, pen), below that
+    they are locked for videos
 - **Calls:** accept and decline voice and video calls and place calls yourself (buttons in the
   chat header), start group calls as a voice or **video call** (selection as in the app) and
   **join** a running one, **share your screen**, mute, camera on/off, **switch device** –
@@ -927,7 +935,7 @@ node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  
 node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # feed (levels 62 to 65): timeline, cards, reactions, comments, hashtags, people, posting, sharing, card in chat, editing, mentions, GIF, trimming a video (needs ffmpeg), notifications, search, follow requests, “Follow me” link, settings, share with comment, draft, blocking, video in the card, polls, “Post later” and “Scheduled”, high-quality photos, older app (ports 47562, 9562)
 node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # feed in the browser: web build under the CSP via a local mesh node, incl. poll, scheduling with a photo, high-quality photo as blob (ports 47492, 9392; fresh --dir, otherwise the browser is already paired)
 node tools/story-media-e2e.js --dir "$PWD/build-test/story-media" --shots build-test/shots  # status: sound and saving; readable on light content – white photo and video with gradient and shadow, light text statuses with dark font and dark icons (ports 47512, 9512)
-node tools/story-editor-e2e.js --dir "$PWD/build-test/story-editor" --shots build-test/shots  # status editor (level 40): text with highlight, emoji, sticker, drawing, dragging/mouse wheel/handles, keyboard, video, overlays/strokes on storyPost, level 39 locked; overview with rings and chips, viewer – images light/dark (ports 47647, 9647)
+node tools/story-editor-e2e.js --dir "$PWD/build-test/story-editor" --shots build-test/shots  # status editor (level 68): text, fonts, effects, emoji, sticker, photo, drawing, bin, keyboard, canvas, weather, music, discarding, video; image sent compared with the preview; older phones (67, 39) (ports 47647, 9647)
 node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # contacts and events as cards, save, open (ports 47555, 9413)
 node tools/msginfo-e2e.js --dir "$PWD/build-test/msginfo" --shots build-test/shots  # message info: reason and delivery route, clock on the bubble (ports 47575, 9433)
 node tools/panel-e2e.js --dir "$PWD/build-test/panel" --shots build-test/shots  # scroll long lists on the right and left (group info and the like), also at 820 × 560 (ports 47585, 9443)
@@ -1215,6 +1223,15 @@ The same as in the Android app (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     ([MeshUp communities](../docs/communities-meshup.md#computer-stufe-47)), 53 additionally deleting a community, removing from the
     community and pictures of groups not joined ([Deleting](../docs/communities-meshup.md#löschen),
     [Removing members](../docs/communities-meshup.md#mitglieder-entfernen)); also summarized above under “What works”
+  - Level 68 – status editor as in the app (phone: `desktop/DesktopStoryTools.kt`): `storyTools` → `{weather: {enabled, places},
+    music: {enabled}}` (the phone's switches, recently chosen places without coordinates); `storyWeather` (`action: "search"`, `query`
+    → `{places: [{name, details, lat, lon}]}`; `"weather"` with a place or `"here"` for the approximate position of the phone →
+    `{weather: {name, kind, celsius, low, high, night, fahrenheit}, places}`); `storyMusic` (`"start"` → `{now, liked}`, `"search"` →
+    `{tracks}`, `"cover"` with `track`, `side` → `{mime, data}`, `"load"` with `track`, `seconds` → `{ready, progress}`, then the file
+    via `fileInfo`/`fileChunk` with `storyMusic: <track>`); `storyPost` takes `overlay` + `overlaySize` (upload: transparent PNG on top
+    of the video), `music` (`{track, startMs, endMs}`) and `linkCard: false`. Errors `WEATHER_OFF`, `MUSIC_OFF`, otherwise
+    `TOOL_FAILED` with the phone's text. Why via the phone: switches, places and access are there, the service only sees one address,
+    and the page in the browser may not query anything else under its CSP anyway (as with the map, level 24)
   - What the phone sends by itself after connecting (`chats`, `calls`, `liveMap`, `sos`, `netLogins`) is not requested again
     by the computer – only if it fails to arrive within 2.5 s or the interface was loaded in the middle of the session
     (`renderer/sessionpush.js`)
@@ -1342,6 +1359,10 @@ The Roboto font in `src/renderer/fonts/` (variable, Latin including extensions, 
 `@fontsource-variable/roboto` 5.3.0) is licensed under the SIL Open Font License 1.1 – Copyright 2011 The Roboto Project Authors
 (https://github.com/googlefonts/roboto-classic); the full license text is next to it in `LICENSE-Roboto.txt` and
 is shipped with MeshUp in the browser under `fonts/`.
+
+The fonts of the status editor (`story-*.woff2`, Noto Serif and Dancing Script from the npm packages `@fontsource-variable/noto-serif`
+and `@fontsource-variable/dancing-script` 6.0.1) are licensed under the SIL Open Font License 1.1 as well; authors and license text in
+`LICENSE-Status-Schriften.txt` next to them.
 
 The emoji data in `src/renderer/emojidata.js` (and thus in the `app.js` of MeshUp in the browser) comes from
 emojibase-data; its names and keywords from the Unicode CLDR. Both notices are also in the header of the file.

@@ -523,12 +523,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
     Neues genau wie in der Vorschau. Stehen Links oder Erwähnungen darin, kommt der Text zusätzlich als Bildunterschrift mit
   - ✕ und Zurück fragen nach, bevor ein begonnener Status verworfen wird
   - Der Betrachter zeigt die Größe älterer Textstatus wie gewählt (bei weniger Platz kleiner statt abgeschnitten)
-- **Textstatus am Computer und im Browser** wie in der App: statt eines kleinen Dialogs der Status in voller Größe im
-  Rahmen des Betrachters – getippt wird auf der Farbe, die Schrift so groß wie später (automatisch nach Länge, kleiner
-  statt abgeschnitten). Oben ✕, „A“ kleiner/größer (auch Strg+Mausrad bzw. zwei Finger; Stufe 61, `textScale` an
-  „storyPost“), „T“ für die Schrift und die Palette für die Farbe; unten wer ihn sieht, „Auch als …-Status“ und der runde
-  Senden-Knopf (Strg+Enter). Erwähnungen und die Linkvorschau als Entwurf gibt es dort noch nicht – die Vorschau holt
-  das Handy beim Posten (`desktop/src/renderer/panels.js` textStatusDialog)
+- **Textstatus am Computer und im Browser** wie in der App: eine Farbfläche im Status-Editor (siehe unten), die sich gleich zum
+  Schreiben öffnet – die Schrift so groß wie später (automatisch nach Länge, kleiner statt abgeschnitten), Strg+Enter postet.
+  Schlichter Text bleibt auch dort ein echter Textstatus. Erwähnungen und die Linkvorschau als Entwurf gibt es dort noch nicht –
+  die Vorschau holt das Handy beim Posten (`desktop/src/renderer/panels.js` textStatusDialog)
 - **Sticker im Status:** Das Emoji-Werkzeug im Editor hat die Reiter „Emoji | Sticker“ wie das
   Emoji-Fach im Chat (der zuletzt gewählte bleibt). Antippen legt einen Sticker aus „Zuletzt benutzt“, Favoriten oder
   eigenen Paketen als Ebene aufs Bild (längste Seite 40 % der Bildbreite); er lässt sich wie ein Emoji verschieben, drehen,
@@ -586,19 +584,22 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   ausgewählte werden je ein eigener Status (`ui/stories/StoryFromChat.kt`). Nur, was ganz auf dem Handy liegt, nicht bei
   „Einmal ansehen“. Am Computer und im Browser per Rechtsklick auf die Nachricht: Die Datei kommt vom Handy in die
   Status-Ansicht wie bei „Fotos & Videos“ (Videos ab Stufe 18, ohne neue Anfrage)
-- **Status-Editor am Computer und im Browser** wie in der App (ab Funktionsstufe 40 des Handys): Foto bzw. Video
-  schwarz und groß in der Mitte, oben links Schließen, rechts runde Werkzeuge – **Emojis und Sticker** (Emoji-Auswahl mit
-  dem Reiter „Sticker“ aus der eigenen Sammlung), **Text** (Farben, Größe am Regler links, „A“ für Umrandung oder
-  Hintergrund mit Stärke, Farbe und Deckkraft), **Zeichnen** (Farben, drei Pinselstärken), Rückgängig, Zuschneiden bzw.
-  Video zuschneiden; unten Bildunterschrift, „Status (…)“, „Auch als WhatsApp-Status“ und der runde Senden-Knopf. Ebenen
-  mit der Maus ziehen (rastet in der Mitte ein), am Griff unten rechts bzw. mit dem Mausrad vergrößern, am Griff oben bzw.
-  mit Umschalt + Mausrad drehen (rastet bei 0°/90° ein, Alt hält es aus), Entf entfernt, Doppelklick schreibt Text neu,
-  Strg+Z macht rückgängig; per Tastatur wählt Tab die Ebenen, Pfeiltasten verschieben, + und − ändern die Größe, [ und ]
-  drehen. Über einem Video liegen die Ebenen live über dem laufenden Video. Gezeigt wird mit denselben Maßen wie in der App
-  (Schrift, Zeilenbreite, Umbrüche, Hervorhebung, Schatten, Sticker-Größe – `desktop/src/renderer/storylayers.js`), das
-  Handy brennt die Ebenen genau wie sein Editor ein (`desktop/DesktopStoryOverlays.kt`). Zuschneiden und drehen geht wie in
-  der App nur, solange nichts auf dem Bild liegt. Ältere Handys: Werkzeuge gesperrt mit Hinweis, der Status geht wie
-  bisher ohne Ebenen raus
+- **Status-Editor am Computer und im Browser** wie in der App: Foto, Video oder Farbfläche schwarz und groß in der Mitte, oben links
+  Schließen, rechts runde Werkzeuge – Hintergrund (Farbfläche), **Musik**, **Wetter**, **Foto**, **Emojis und Sticker**, **Text**,
+  **Zeichnen**, Rückgängig, Zuschneiden bzw. Video zuschneiden; unten Bildunterschrift, „Status (…)“, „Auch als WhatsApp-Status“ und
+  der runde Senden-Knopf. Schriften, Farben, Effekte, Pinsel, Verläufe und Karten sind dieselben wie oben, gezeichnet mit denselben
+  Maßen (`desktop/src/renderer/storylayers.js`, `storycards.js`)
+  - Ebenen mit der Maus ziehen (rastet in der Mitte ein, unten erscheint der Papierkorb), am Griff unten rechts bzw. mit dem Mausrad
+    vergrößern, am Griff oben bzw. mit Umschalt + Mausrad drehen (rastet bei 0°/90° ein, Alt hält es aus). Ein Klick schreibt Text neu
+    bzw. wechselt eine Karte zwischen breit und 1:1. Per Tastatur wählt Tab die Ebenen, Pfeiltasten verschieben, + und − ändern die
+    Größe, [ und ] drehen, Entf entfernt, Strg+Z macht rückgängig
+  - Fotos und Farbflächen zeichnet der Computer fertig – das geht mit jeder Version am Handy. Bei Videos legt das Handy das Bild beim
+    Umwandeln darüber (ab Funktionsstufe 68); an ältere gehen nur Text mit Umrandung oder Hintergrund, Emojis, Sticker und Stift
+    (ab Stufe 40), davor bleibt das Video ohne Ebenen
+  - **Wetter und Musik** fragt das Handy ab (Stufe 68): Es gelten seine Schalter, Orte und sein Zugang zu 3DNS Music; Adresse und
+    Token bleiben dort. „Aktueller Standort“ ist der des Handys, der Computer erfährt nur Ortsnamen und Wetter
+    (`desktop/DesktopStoryTools.kt`)
+  - Zuschneiden und drehen geht wie in der App nur, solange nichts auf dem Bild liegt. Wer etwas Angefangenes schließt, wird gefragt
 - **Status-Übersicht am Computer** wie in der App: Ring je Status ums Profilbild (ungesehene im Farbverlauf, gesehene
   grau), ohne eigenen Status nur das Bild mit „+“, unter „Mein Status“ die Zeit des letzten; sobald Status aus einem
   anderen Netz da sind, Chips „Alle“, „MeshUp“ und je Netz
@@ -655,7 +656,7 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Bild eingebrannt, eine Ebene wie ein Sticker (verschieben, vergrößern, drehen; im Papierkorb ist auch die
   Musik weg). **Ein Tipp auf die Karte wechselt zwischen breit und dem Cover im Format 1:1**, hin und zurück.
   Links und Erwähnungen im Text stehen zusätzlich antippbar darunter, ohne Linkvorschau. Verschickt wird nur
-  der Ausschnitt, nie die Adresse des Servers. Auswählen geht nur in der Android-App
+  der Ausschnitt, nie die Adresse des Servers. Auswählen geht in der Android-App und, übers Handy, am Computer und im Browser
 - **Wetter im Status:** Der Sonnen-Knopf im Status-Editor legt eine Karte mit Ort, Temperatur, Wetterlage und Höchst- und
   Tiefstwert aufs Bild, wie die Musikkarte breit oder im Format 1:1 (Tipp wechselt) und ebenso eingebrannt. Den Ort sucht man, nimmt
   einen der letzten vier oder den aktuellen Standort (einmalig, ungefähr). Grad Celsius oder Fahrenheit je nach Gerät. Die Daten
@@ -1185,7 +1186,7 @@ dabei (aktuell Stufe 57); mit älterer App ist es gesperrt und sagt warum.
   **Neuer Chat** auch mit Kontakten aus WhatsApp; Fotos vor dem Senden **zuschneiden und drehen**, Videos mit eigenem Player und **Video-Editor
   zum Zuschneiden** (Abschnitt wählen), Status über ein
   Menü wie bei WhatsApp Web, mit Video und **Status-Datenschutz**; Foto- und Video-Status im **Status-Editor wie in der
-  App** mit Text, Emojis, Stickern und Zeichnen (Funktionsstufe 40, siehe [Status](#status-stories))
+  App** mit Text, Emojis, Stickern, Fotos, Zeichnen, Wetter und Musik (siehe [Status](#status-stories))
 - **Videos direkt im Chat** wie bei Telegram am Computer: Klick aufs Vorschaubild spielt in der
   Blase ab, mit eigener Leiste (Play/Pause, Spulen, Zeit, Ton, Vollbild – läuft in der
   Vollbildansicht an derselben Stelle weiter). Noch nicht geladene Videos streamen vom Handy:

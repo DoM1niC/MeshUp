@@ -302,16 +302,24 @@ Was geht:
   Videos hier ablegen für einen neuen Status“ und öffnet beim Ablegen dieselbe Ansicht wie „Fotos & Videos“ (mehrere werden
   je ein Status, Videos ab Stufe 18); andere Dateien nur mit dem Hinweis „Nur Fotos und Videos können ein Status werden“.
   Ein offener Chat daneben nimmt Dateien weiter selbst an
-- **Status-Editor wie in der App** (Handy ab Stufe 40, `renderer/storyeditor.js`, Maße in `renderer/storylayers.js`):
-  Foto- und Video-Status schwarz und groß, oben rechts runde Werkzeuge – **Emojis und Sticker** (Reiter „Sticker“ wählt aus
-  der eigenen Sammlung), **Text** (Farben, Größe am Regler links, „A“: Umrandung in drei Stärken oder Hintergrund, Farbe
-  und Deckkraft), **Zeichnen** (Farben, drei Pinselstärken), Rückgängig, Zuschneiden bzw. Video zuschneiden; unten
-  Bildunterschrift, „Status (…)“, „Auch als …-Status“ und Senden. Ebenen ziehen (rastet in der Mitte ein), am Griff bzw.
-  mit dem Mausrad vergrößern, am oberen Griff bzw. mit Umschalt + Mausrad drehen (rastet bei 0°/90° ein, Alt hält es
-  aus), Entf entfernt, Doppelklick schreibt Text neu, Strg+Z; per Tastatur Tab, Pfeiltasten, + − und [ ]. Über Videos
-  laufen die Ebenen live mit. Gezeigt wird mit denselben Maßen wie in der App (Roboto fett, Zeilenbreite 0,86 · Bild,
-  Schrift 0,075 · Bild, Emojis 0,16, Sticker 0,4, Schatten ohne Hervorhebung); eingebrannt wird auf dem Handy. Zuschneiden
-  nur, solange nichts darauf liegt. Ältere Handys: Werkzeuge gesperrt mit Hinweis
+- **Status-Editor wie in der App** (`renderer/storyeditor.js`, Maße, Farben und Schriften in `renderer/storylayers.js`, Karten in
+  `renderer/storycards.js`, Auswahl von Wetter und Musik in `renderer/storypickers.js`): Foto, Video oder – beim Textstatus – eine
+  Farbfläche 9:16, schwarz und groß, oben rechts runde Werkzeuge
+  - **Text:** beliebig viele, zehn Schriften, Schnitt und Ausrichtung, 27 Farben und eine eigene, Umrandung, Hintergrund, Neon oder
+    Schatten mit Farbe, Stärke und Deckkraft, Größe am Regler links. Klick auf einen Text schreibt ihn neu, auf der Farbfläche
+    schreibt ein Klick daneben einen weiteren
+  - **Zeichnen:** Stift, Marker, Neon, Radierer, Strichbreite am Regler; Rückgängig (Strg+Z)
+  - **Emojis, Sticker, Fotos, Wetter und Musik** als Ebenen. Wetter und Musik fragt das Handy ab (ab Stufe 68; die Schalter unter
+    Einstellungen → Erweitert am Handy gelten auch hier); der Computer bekommt nur das Ergebnis, nie Adresse oder Token des
+    Musikservers. Klick auf eine Karte wechselt zwischen breit und 1:1
+  - **Ebenen** ziehen (rastet in der Mitte ein; unten auf den Papierkorb entfernt), am Griff bzw. mit dem Mausrad vergrößern, am
+    oberen Griff bzw. mit Umschalt + Mausrad drehen (rastet bei 0°/90° ein, Alt hält es aus); per Tastatur Tab, Pfeiltasten, + − und
+    [ ], Enter, Entf. Zuschneiden nur, solange nichts darauf liegt. Wer etwas Angefangenes schließt, wird vorher gefragt
+  - **Was hinausgeht:** Fotos und Farbflächen zeichnet der Computer mit derselben Routine fertig, die auch die Vorschau zeichnet
+    (`paintAll`), und schickt ein gewöhnliches Foto – das geht mit jedem Handy. Schlichter Text auf einer Farbe bleibt ein echter
+    Textstatus; Texte mit Link stehen zusätzlich in der Bildunterschrift. Mit Musik macht das Handy ein Video daraus. Über ein Video
+    legt es ab Stufe 68 das mitgeschickte durchsichtige Bild; an Handys der Stufen 40 bis 67 gehen Ebenen als Daten im bisherigen
+    Umfang (Text mit Umrandung oder Kasten, Emojis, Sticker, Stift), darunter sind sie bei Videos gesperrt
 - **Anrufe:** Sprach- und Videoanrufe annehmen, ablehnen und selbst anrufen (Knöpfe im
   Chatkopf), Gruppenanrufe als Sprach- oder **Videoanruf** starten (Auswahl wie in der App) und
   laufenden **beitreten**, **Bildschirm teilen**, stumm, Kamera an/aus, **Gerät wechseln** –
@@ -927,7 +935,7 @@ node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  
 node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # Feed (Stufen 62 bis 66): Zeitleiste, Karten, Reaktionen, Kommentare mit Bezug und Foto, Hashtags, Personen, Posten, Teilen, Karte im Chat, Bearbeiten, Erwähnen, GIF, Video zuschneiden (braucht ffmpeg), Benachrichtigungen, Suche, Folge-Anfragen, „Folge mir“-Link, Einstellungen, Teilen mit Kommentar, Entwurf, Blockieren, Video in der Karte, Umfragen, „Später posten“ und „Geplant“, Fotos in hoher Qualität, Mehrfachauswahl, Stimmen ansehen, Umfrage beenden, geplanten Beitrag bearbeiten, große Dateien auf Klick, ältere App (Ports 47562, 9562)
 node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # Feed im Browser: Web-Build unter der CSP über einen lokalen Mesh-Node – Bilder, Posten mit Foto, Video, Karte im Chat, Bearbeiten, Erwähnen, GIF, Zuschneiden (braucht ffmpeg), Benachrichtigung, Video in der Karte, Suche, QR-Code zum „Folge mir“-Link, Einstellungen, Entwurf, Blockieren, Folge-Anfrage, Umfrage, Planen mit Foto, Foto in hoher Qualität als Blob, Mehrfachauswahl, Stimmen ansehen, Umfrage beenden, geplanten Beitrag mit neuer Datei bearbeiten, großes Foto auf Klick (Ports 47492, 9392; frischer --dir, sonst ist der Browser schon gekoppelt)
 node tools/story-media-e2e.js --dir "$PWD/build-test/story-media" --shots build-test/shots  # Status: Ton und Speichern; lesbar auf Hellem – weißes Foto und Video mit Verlauf und Schatten, helle Textstatus mit dunkler Schrift und dunklen Symbolen (Ports 47512, 9512)
-node tools/story-editor-e2e.js --dir "$PWD/build-test/story-editor" --shots build-test/shots  # Status-Editor (Stufe 40): Text mit Hervorhebung, Emoji, Sticker, Zeichnen, Ziehen/Mausrad/Griffe, Tastatur, Video, overlays/strokes an storyPost, Stufe 39 gesperrt; Übersicht mit Ringen und Chips, Betrachter – Bilder hell/dunkel (Ports 47647, 9647)
+node tools/story-editor-e2e.js --dir "$PWD/build-test/story-editor" --shots build-test/shots  # Status-Editor (Stufe 68): Text, Schriften, Effekte, Emoji, Sticker, Foto, Zeichnen, Papierkorb, Tastatur, Farbfläche, Wetter, Musik, Verwerfen, Video; gesendetes Bild gegen die Vorschau verglichen; ältere Handys (67, 39) (Ports 47647, 9647)
 node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # Kontakte und Termine als Karten, speichern, öffnen (Ports 47555, 9413)
 node tools/msginfo-e2e.js --dir "$PWD/build-test/msginfo" --shots build-test/shots  # Nachrichteninfo: Grund und Zustellweg, Uhr an der Blase (Ports 47575, 9433)
 node tools/panel-e2e.js --dir "$PWD/build-test/panel" --shots build-test/shots  # Lange Listen rechts und links scrollen (Gruppeninfo & Co.), auch bei 820 × 560 (Ports 47585, 9443)
@@ -1257,7 +1265,7 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     Beiträgen. Mit Fotos bzw. Video lädt der Computer erst hoch (`feed-post` im Hauptprozess, im Browser `feedPost`: mit
     `at` wird geplant statt gepostet). Ältere Handys: der Computer bietet nichts davon an (phonecompat.js `feedPolls`,
     `feedSchedule`, `feedHqPhotos`); ältere Computer überlesen die Felder
-  - Stufe 66 (aktuell): Feed – Mehrfachauswahl, Umfrage beenden, Stimmen ansehen, geplante Beiträge bearbeiten, wieder nur
+  - Stufe 66: Feed – Mehrfachauswahl, Umfrage beenden, Stimmen ansehen, geplante Beiträge bearbeiten, wieder nur
     Aktionen und Felder von „feed“: `poll` nennt dazu `multi`, `myVotes`, `voters` (wie viele abgestimmt haben), `closedAt`
     und `own`; `vote` nimmt `options` (Liste der gewählten Antworten als ganze Stimme, leer nimmt sie zurück – `option` gilt
     weiter), `poll` an `send`/`schedule` nimmt `multi`; `endPoll` (`post` → `{ended}`) und `voters` (`post` → `{options:
@@ -1268,6 +1276,16 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     `pollMulti`, `mentions`, `trimStartMs`/`trimEndMs`. Das Ereignis „feed“ kommt auch, wenn eine Datei des Feeds am Handy
     fertig geladen ist. Ältere Handys: der Computer bietet nichts davon an (phonecompat.js `feedPollMulti`, `feedPollEnd`,
     `feedPollVoters`, `feedScheduleEdit`, `feedFileReady`); ältere Computer überlesen die Felder
+  - Stufe 67: Abwesenheit des Gegenübers – `away` (`{from, until, text}`) an MeshUp-Einzelchats in „chats“, siehe oben
+  - Stufe 68 (aktuell): Status-Editor wie in der App (Handy: `desktop/DesktopStoryTools.kt`): `storyTools` → `{weather: {enabled,
+    places}, music: {enabled}}` (Schalter des Handys, zuletzt gewählte Orte ohne Koordinaten); `storyWeather` (`action: "search"`,
+    `query` → `{places: [{name, details, lat, lon}]}`; `"weather"` mit einem Ort bzw. `"here"` für den ungefähren Standort des Handys
+    → `{weather: {name, kind, celsius, low, high, night, fahrenheit}, places}`); `storyMusic` (`"start"` → `{now, liked}`, `"search"`
+    → `{tracks}`, `"cover"` mit `track`, `side` → `{mime, data}`, `"load"` mit `track`, `seconds` → `{ready, progress}`, danach die
+    Datei per „fileInfo“/„fileChunk“ mit `storyMusic: <Titel>`); „storyPost“ nimmt `overlay` + `overlaySize` (Upload: durchsichtiges
+    PNG über dem Video), `music` (`{track, startMs, endMs}`) und `linkCard: false`. Fehler `WEATHER_OFF`, `MUSIC_OFF`, sonst
+    `TOOL_FAILED` mit dem Text des Handys. Warum über das Handy: Dort liegen Schalter, Orte und Zugang, der Dienst sieht nur eine
+    Adresse, und die Seite im Browser darf nach ihrer CSP ohnehin nirgendwo sonst anfragen (wie bei der Karte, Stufe 24)
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer
     nicht noch einmal an – nur, wenn es binnen 2,5 s ausbleibt bzw. die Oberfläche mitten in der Sitzung geladen wurde
     (`renderer/sessionpush.js`)
@@ -1395,6 +1413,10 @@ Die Schrift Roboto in `src/renderer/fonts/` (variabel, lateinisch samt Erweiteru
 `@fontsource-variable/roboto` 5.3.0) steht unter der SIL Open Font License 1.1 – Copyright 2011 The Roboto Project Authors
 (https://github.com/googlefonts/roboto-classic); der vollständige Lizenztext liegt daneben in `LICENSE-Roboto.txt` und
 wird mit MeshUp im Browser unter `fonts/` ausgeliefert.
+
+Die Schriften des Status-Editors (`story-*.woff2`, Noto Serif und Dancing Script aus den npm-Paketen `@fontsource-variable/noto-serif`
+und `@fontsource-variable/dancing-script` 6.0.1) stehen ebenfalls unter der SIL Open Font License 1.1; Urheber und Lizenztext in
+`LICENSE-Status-Schriften.txt` daneben.
 
 Die Emoji-Daten in `src/renderer/emojidata.js` (und damit im `app.js` von MeshUp im Browser) stammen aus
 emojibase-data; dessen Namen und Suchbegriffe aus dem Unicode CLDR. Beide Hinweise stehen auch im Kopf der Datei.
