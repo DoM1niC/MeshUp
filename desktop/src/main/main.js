@@ -481,7 +481,10 @@ function onRejected(e) {
   const now = Date.now();
   // Ältere Handys versuchen es alle paar Sekunden – nur ab und zu ins Protokoll.
   if (now - (rejectLog.get(key) || 0) > 60000) {
+    // Den Schlüssel wählt, wer sich verbindet: Nur die letzten merken, sonst wüchse die Liste mit jedem Versuch.
+    rejectLog.delete(key);
     rejectLog.set(key, now);
+    if (rejectLog.size > 100) rejectLog.delete(rejectLog.keys().next().value);
     console.warn('Verbindung abgelehnt:', e.message, e.phone?.name ? `(${e.phone.name})` : '');
   }
   if (e.code !== 'REJECTED' || !e.phone || (e.reason !== 'unknown-phone' && e.reason !== 'not-paired')) return;

@@ -44,6 +44,15 @@ const REQUEST_TIMEOUT_MS = 20000;
 const SECRET_LIFETIME_MS = 10 * 60 * 1000;
 /** Nach der Absage bzw. dem Abmelden so lange auf das Schließen durch das Handy warten. */
 const REJECT_LINGER_MS = 2000;
+/**
+ * Bis das Handy angenommen ist, kann sich jeder im lokalen Netz verbinden: Höchstens so viel Ungelesenes (Byte) wartet je
+ * Verbindung – ein Handshake ist kaum 130 KB groß, dahinter kommen nur die ersten Ereignisse des Handys – und höchstens so
+ * viele Handshakes laufen zugleich. Vorher ließ sich der Speicher bis zum Zeitlimit mit beliebig vielen Daten füllen.
+ */
+const HANDSHAKE_BUFFER = 4 * 1024 * 1024;
+const MAX_HANDSHAKES = 16;
+/** Was ein wartendes Stück außer seinen Bytes etwa kostet – viele winzige Stücke zählen damit mit. */
+const CHUNK_OVERHEAD = 256;
 /** Rechnet mit mindestens so viel Durchsatz (Byte/s), wenn eigene große Sendungen unterwegs sind. */
 const MIN_RATE = 32 * 1024;
 
@@ -74,7 +83,9 @@ function unref(timer) {
  * einmal alles.
  */
 class Reader {
-  constructor(socket) {
+  /** limit: höchstens so viel darf ungelesen warten (Byte), darüber geht die Verbindung zu – bis lift(). */
+  constructor(socket, limit = Infinity) {
+    this.limit = limit;
     this.chunks = [];
     this.head = 0;
     this.offset = 0;
@@ -84,9 +95,17 @@ class Reader {
     this.ended = false;
     /** Wird bei jedem empfangenen Stück Daten aufgerufen (Lebenszeichen). */
     this.onData = null;
+    /** Nichts mehr aufheben (discard) – es liest niemand mehr. */
+    this.closed = false;
     this.listener = (d) => {
+      if (this.closed) return;
       this.chunks.push(d);
       this.length += d.length;
+      if (this.length + this.chunks.length * CHUNK_OVERHEAD > this.limit) {
+        this.discard();
+        this.error = new Error('Zu viele Daten vor der Anmeldung');
+        socket.destroy();
+      }
       this.onData?.(d.length);
       this.wake();
     };
@@ -107,6 +126,20 @@ class Reader {
     const w = this.waiter;
     this.waiter = null;
     if (w) w();
+  }
+
+  /** Das Handy ist angenommen: Ab jetzt darf beliebig viel warten (Dateien kommen in großen Stücken). */
+  lift() {
+    this.limit = Infinity;
+  }
+
+  /** Abgewiesen bzw. zu viel: Wartendes verwerfen und nichts mehr aufheben. */
+  discard() {
+    this.closed = true;
+    this.chunks = [];
+    this.head = 0;
+    this.offset = 0;
+    this.length = 0;
   }
 
   async read(n) {
@@ -545,6 +578,8 @@ class LinkEndpoint extends Emitter {
     this.secret = null;
     this.secretExpires = 0;
     this.rotateTimer = null;
+    /** Verbindungen, die noch nicht angenommen sind (die älteste zuerst). */
+    this.handshakes = new Set();
   }
 
   get discoveryId() {
@@ -594,12 +629,39 @@ class LinkEndpoint extends Emitter {
    * und meldet 'rejected'.
    */
   async accept(socket) {
+    this.handshakes.add(socket);
+    if (this.handshakes.size > MAX_HANDSHAKES) this.shedHandshake();
+    try {
+      await this.establish(socket);
+    } finally {
+      this.handshakes.delete(socket);
+    }
+  }
+
+  /**
+   * Zu viele Handshakes zugleich: Der älteste von der Adresse, von der gerade die meisten kommen, geht zu – wer den
+   * Computer mit Verbindungen überhäuft, verdrängt so sich selbst und nicht das Handy.
+   */
+  shedHandshake() {
+    const from = (s) => s.remoteAddress || s.label || '';
+    const counts = new Map();
+    for (const s of this.handshakes) counts.set(from(s), (counts.get(from(s)) || 0) + 1);
+    const most = Math.max(...counts.values());
+    for (const s of this.handshakes) {
+      if (counts.get(from(s)) !== most) continue;
+      this.handshakes.delete(s);
+      s.destroy(new Error('Zu viele Verbindungen ohne Anmeldung'));
+      return;
+    }
+  }
+
+  async establish(socket) {
     socket.setNoDelay?.(true);
     const timer = setTimeout(() => socket.destroy(new Error('Handshake dauert zu lange')), HANDSHAKE_TIMEOUT_MS);
     unref(timer);
     let hello;
     let hs;
-    const reader = new Reader(socket);
+    const reader = new Reader(socket, HANDSHAKE_BUFFER);
     try {
       const magic = await reader.read(MAGIC.length);
       if (!bytes.equal(magic, MAGIC)) throw new Error('Kein MeshUp-Handy');
@@ -633,10 +695,12 @@ class LinkEndpoint extends Emitter {
 
     const ciphers = hs.split();
     if (refusal) {
+      reader.discard();
       await sendRejection(socket, ciphers.send, refusal.reason);
       throw Object.assign(new Error(refusal.message), { code: 'REJECTED', reason: refusal.reason, phone: { key: phoneKey, name: phoneName } });
     }
 
+    reader.lift();
     const session = new Session(socket, reader, ciphers, phoneKey, phoneName, { timing: this.timing });
     session.canWake = (push) => this.canWake(push);
     session.calls = Math.max(0, Math.floor(Number(hello.calls) || 0));
@@ -705,4 +769,6 @@ module.exports = {
   CHUNK,
   MAX_MESSAGE,
   SECRET_LIFETIME_MS,
+  HANDSHAKE_BUFFER,
+  MAX_HANDSHAKES,
 };
