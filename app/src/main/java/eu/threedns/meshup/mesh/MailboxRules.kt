@@ -82,6 +82,30 @@ object MailboxRules {
     @Serializable
     data class Hint(val node: String, val id: String, val label: String, val token: String, val shared: Boolean = false)
 
+    /**
+     * Was eine Abholrunde höchstens annimmt (Einträge und Zeichen, Base64). Der Node begrenzt selbst auf weit weniger (16 Umschläge,
+     * 1,5 MiB samt Blobs); schickt er doch mehr, bleibt es liegen ([cut]), statt den Speicher zu füllen.
+     */
+    class FetchRound(private val maxItems: Int = 256, private val maxChars: Long = 8L * 1024 * 1024) {
+        private var items = 0
+        private var chars = 0L
+
+        /** Etwas blieb liegen – die nächste Runde setzt hinter dem letzten Angenommenen fort. */
+        var cut = false
+            private set
+
+        fun take(size: Int): Boolean {
+            // Einmal voll, bleibt es dabei: Sonst rutschte Kleineres dazwischen, und das Ausgelassene käme nicht mehr an die Reihe.
+            if (cut || items >= maxItems || (items > 0 && chars + size > maxChars)) {
+                cut = true
+                return false
+            }
+            items++
+            chars += size
+            return true
+        }
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
     private val HEX32 = Regex("^[0-9a-f]{32}$")
 

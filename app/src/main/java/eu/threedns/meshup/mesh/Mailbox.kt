@@ -219,6 +219,7 @@ class Mailbox(
             var rounds = 0
             while (rounds++ < MAX_FETCH_ROUNDS) {
                 val items = mutableListOf<Triple<String, Long, ByteArray>>()
+                val round = MailboxRules.FetchRound()
                 val message = buildJsonObject {
                     put("t", "mbox-fetch")
                     after?.let { (id, at) ->
@@ -230,6 +231,8 @@ class Mailbox(
                 val done = relay.mailboxCall(node, message, "mbox-fetched") { m ->
                     if (m.str("t") != "mbox-item") return@mailboxCall
                     val id = m.str("id") ?: return@mailboxCall
+                    // Mehr, als ein Node in einer Runde schicken darf, nicht im Speicher sammeln – der Rest kommt in der nächsten.
+                    if (!round.take((m.str("env")?.length ?: 0) + (m.str("blob")?.length ?: 0))) return@mailboxCall
                     val bytes = m.str("env")?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() } ?: return@mailboxCall
                     // Sammel-Ablage: der Blob kommt mit dem Eintrag.
                     m.str("blob")?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }?.let { blobs[id] = it }
@@ -247,7 +250,7 @@ class Mailbox(
                     delay(((done.long("retryAfter") ?: 2L).coerceIn(1, 30)) * 1000)
                     continue
                 }
-                if (done.bool("more") != true) break
+                if (done.bool("more") != true && !round.cut) break
                 after = items.lastOrNull()?.let { it.first to it.second } ?: break
             }
             if (total > 0) Log.i(TAG, "$total Umschläge aus dem Postfach auf ${hostOf(node)} abgeholt")
@@ -397,7 +400,12 @@ class Mailbox(
             }
         }
         if (stored > 0) Log.i(TAG, "$stored Umschläge im Postfach abgelegt${if (beforeSleep) " (vor dem Einschlafen)" else ""}")
-        if (retryAt.size > RETRY_MAX) retryAt.entries.removeIf { it.value <= now }
+        if (retryAt.size > RETRY_MAX) {
+            retryAt.entries.removeIf { it.value <= now }
+            // Zu Großes wartet ohne Frist ([Long.MAX_VALUE]) – vergessen, sobald es den Umschlag nicht mehr gibt.
+            val left = retryAt.keys.toList().chunked(SQL_CHUNK).flatMapTo(HashSet()) { envelopes.existingIds(it) }
+            retryAt.keys.retainAll(left)
+        }
         stored
     }
 
