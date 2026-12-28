@@ -50,6 +50,7 @@ import eu.threedns.meshup.share.ShortcutPicks
 import eu.threedns.meshup.ui.chat.ChatPickerSection
 import eu.threedns.meshup.ui.chat.ChatTargetRow
 import eu.threedns.meshup.ui.home.title
+import eu.threedns.meshup.ui.lock.LockScreen
 import eu.threedns.meshup.ui.theme.MeshUpTheme
 import kotlinx.coroutines.launch
 
@@ -78,13 +79,19 @@ class ChatWidgetConfigActivity : ComponentActivity() {
         val container = (application as MeshUpApp).container
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
+            val locked by container.appLock.locked.collectAsStateWithLifecycle()
             MeshUpTheme(settings.theme, accent = settings.accentColor, dynamic = settings.dynamicColor) {
                 val scope = rememberCoroutineScope()
-                ChatPicker(
-                    container = container,
-                    onCancel = { finish() },
-                    onPick = { chatId -> scope.launch { save(appWidgetId, chatId) } },
-                )
+                // Auch hier gilt die App-Sperre: Die Liste nennt alle Chats. Zurück bricht das Hinzufügen ab.
+                if (locked) {
+                    LockScreen(container.appLock, onBack = { finish() })
+                } else {
+                    ChatPicker(
+                        container = container,
+                        onCancel = { finish() },
+                        onPick = { chatId -> scope.launch { save(appWidgetId, chatId) } },
+                    )
+                }
             }
         }
     }

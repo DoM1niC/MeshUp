@@ -123,10 +123,11 @@ private class CappedLifecycleOwner(private val parent: LifecycleOwner, max: Life
 /**
  * Sperrbildschirm über der ganzen App: Logo, Hinweis, „Entsperren“. Fragt beim Erscheinen gleich selbst
  * nach Fingerabdruck bzw. PIN – nach einem Abbrechen aber erst wieder, wenn man die App verlassen hat.
- * Ein eigenes Vollbild-Fenster, damit auch offene Dialoge und Menüs der App darunter verschwinden.
+ * Ein eigenes Vollbild-Fenster, damit auch offene Dialoge und Menüs der App darunter verschwinden. [onBack]: was die
+ * Zurück-Taste tut, wenn sie nicht die App weglegen soll.
  */
 @Composable
-fun LockScreen(lock: AppLock) {
+fun LockScreen(lock: AppLock, onBack: (() -> Unit)? = null) {
     val activity = LocalActivity.current ?: return
     val title = stringResource(R.string.applock_prompt_title)
     var error by remember { mutableStateOf<String?>(null) }
@@ -153,7 +154,7 @@ fun LockScreen(lock: AppLock) {
     }
     Dialog(
         // Zurück legt die App weg, statt unter der Sperre zu blättern.
-        onDismissRequest = { activity.moveTaskToBack(true) },
+        onDismissRequest = { if (onBack != null) onBack() else activity.moveTaskToBack(true) },
         properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         LockContent(error) { ask() }
