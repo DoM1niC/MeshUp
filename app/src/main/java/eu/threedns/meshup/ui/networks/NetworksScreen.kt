@@ -498,7 +498,8 @@ private fun BridgeSection(
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
                 MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    if (bridge.sourceUrl.isNotEmpty()) {
+                    // Die Adresse nennt die Bridge: nur Webseiten, keine Adressen, die andere Apps etwas tun lassen.
+                    if (bridge.sourceUrl.startsWith("https://", ignoreCase = true) || bridge.sourceUrl.startsWith("http://", ignoreCase = true)) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.net_bridge_source)) },
                             leadingIcon = { Icon(Icons.Outlined.Code, null) },

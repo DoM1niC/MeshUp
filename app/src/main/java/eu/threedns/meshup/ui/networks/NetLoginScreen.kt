@@ -2,6 +2,7 @@ package eu.threedns.meshup.ui.networks
 
 import android.content.ClipData
 import android.content.Intent
+import android.os.PersistableBundle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -450,7 +451,10 @@ private fun DisplayStep(step: Payload.NetLoginStep, network: String, networkName
                 }
                 OutlinedButton(onClick = {
                     scope.launch {
-                        clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(ClipData.newPlainText(networkName, code)))
+                        // Wer den Code hat, kann das Konto koppeln: Android zeigt ihn dann nicht in der Vorschau der Zwischenablage.
+                        val clip = ClipData.newPlainText(networkName, code)
+                        clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+                        clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(clip))
                         onMessage(Strings.get(R.string.net_login_code_copied))
                     }
                 }) {

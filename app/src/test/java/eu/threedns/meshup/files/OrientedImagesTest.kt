@@ -132,6 +132,18 @@ class OrientedImagesTest {
     }
 
     @Test
+    fun imagesWithImpossibleDimensionsAreNotUnpacked() {
+        assertTrue(OrientedImages.decodable(16320, 12240, "image/jpeg"))
+        assertTrue(OrientedImages.decodable(16320, 12240, "image/heic"))
+        assertFalse(OrientedImages.decodable(65500, 65500, "image/jpeg"))
+        assertTrue(OrientedImages.decodable(1440, 30000, "image/png"))
+        assertFalse(OrientedImages.decodable(12000, 12000, "image/gif"))
+        assertFalse(OrientedImages.decodable(12000, 12000, null))
+        // Das Produkt läuft als Int über.
+        assertFalse(OrientedImages.decodable(65536, 65536, "image/png"))
+    }
+
+    @Test
     fun fitInsideKeepsAspectAndNeverEnlarges() {
         assertEquals(1200 to 1600, OrientedImages.fitInside(3000, 4000, 1600))
         assertEquals(480 to 360, OrientedImages.fitInside(4000, 3000, 480))

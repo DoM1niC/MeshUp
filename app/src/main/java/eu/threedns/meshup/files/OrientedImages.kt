@@ -193,6 +193,24 @@ object OrientedImages {
     }
 
     /**
+     * Darf ein Bild mit diesen Maßen (Format [mime]) überhaupt ausgepackt werden? Wenige Kilobyte können Hunderte Millionen Pixel
+     * enthalten. JPEG, HEIC und AVIF kommen aus Kameras, auch mit 200 Megapixeln, und dürfen entsprechend groß sein; bei allem
+     * anderen (GIF, PNG, WebP …) muss das Bild unter Umständen erst ganz in den Speicher, auch für eine kleine Vorschau.
+     */
+    fun decodable(width: Int, height: Int, mime: String?): Boolean {
+        val camera = mime == "image/jpeg" || mime == "image/heic" || mime == "image/heif" || mime == "image/avif"
+        return width.toLong() * height <= if (camera) MAX_CAMERA_PIXELS else MAX_PIXELS
+    }
+
+    private const val MAX_CAMERA_PIXELS = 256_000_000L
+    private const val MAX_PIXELS = 8192L * 8192L
+
+    /** Für den Kopf-Listener von ImageDecoder: bricht ab, bevor ein Bild mit unmöglichen Maßen ausgepackt wird. */
+    fun requireDecodable(info: ImageDecoder.ImageInfo) {
+        if (!decodable(info.size.width, info.size.height, info.mimeType)) throw IllegalArgumentException("Bild zu groß: ${info.size}")
+    }
+
+    /**
      * Wie groß dekodiert wird: [size] gibt zur Größe wie angezeigt die Zielgröße (null = unverändert); [sampleOnly] verkleinert
      * dorthin nur in Zweierpotenzen (die längere Seite bleibt mindestens so lang wie die des Ziels).
      */
@@ -221,6 +239,7 @@ object OrientedImages {
 
     private fun decodeWithImageDecoder(source: () -> ImageDecoder.Source, fit: Fit): Bitmap? = try {
         ImageDecoder.decodeBitmap(source()) { decoder, info, _ ->
+            requireDecodable(info)
             // Software: Aufrufer komprimieren, zeichnen darauf oder drehen weiter (Hardware-Bitmaps können das nicht).
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             // Abgeschnittene Datei: zeigen, was da ist (wie BitmapFactory), statt ganz zu scheitern.
@@ -246,7 +265,7 @@ object OrientedImages {
     private fun decodeLegacy(fit: Fit, open: () -> InputStream?, exif: () -> Int?): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || !decodable(bounds.outWidth, bounds.outHeight, bounds.outMimeType)) return null
         val orientation = runCatching { exif() }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
         // Ziel nach der Größe wie angezeigt (gedreht); die Seiten tauschen nur, die längere bleibt dieselbe.
         val (shownW, shownH) = ImageOrientation.of(orientation).orientedSize(bounds.outWidth, bounds.outHeight)

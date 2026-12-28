@@ -3,7 +3,9 @@ package eu.threedns.meshup.files
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -83,15 +85,28 @@ class PdfPages private constructor(
     }
 
     companion object {
-        /** Öffnet [file]; ein geschütztes, beschädigtes oder leeres PDF wirft (SecurityException bzw. IOException). */
-        suspend fun open(file: File): PdfPages = withContext(Dispatchers.IO) {
+        /**
+         * Öffnet [file]; ein geschütztes, beschädigtes oder leeres PDF wirft (SecurityException bzw. IOException). Bricht der
+         * Aufrufer inzwischen ab (Betrachter schon wieder zu), verwirft withContext das Ergebnis – es wird dann hier geschlossen.
+         */
+        suspend fun open(file: File): PdfPages {
+            var opened: PdfPages? = null
+            try {
+                return withContext(Dispatchers.IO) { read(file).also { opened = it } }
+            } catch (e: CancellationException) {
+                withContext(NonCancellable) { opened?.close() }
+                throw e
+            }
+        }
+
+        private fun read(file: File): PdfPages {
             val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
             try {
                 val renderer = PdfRenderer(fd)
                 try {
                     val sizes = (0 until renderer.pageCount).map { i -> renderer.openPage(i).use { it.width to it.height } }
                     if (sizes.isEmpty()) throw IOException("PDF ohne Seiten")
-                    PdfPages(fd, renderer, sizes)
+                    return PdfPages(fd, renderer, sizes)
                 } catch (e: Throwable) {
                     renderer.close()
                     throw e

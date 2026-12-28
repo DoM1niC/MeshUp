@@ -132,6 +132,7 @@ object StickerImages {
     /** Erstes Bild eines (animierten) Stickers, längste Seite höchstens [maxSide]; null = nicht lesbar. */
     fun decodeFirstFrame(bytes: ByteArray, maxSide: Int = Stickers.SIDE): Bitmap? = runCatching {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+            OrientedImages.requireDecodable(info)
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val longest = max(info.size.width, info.size.height)
             if (longest > maxSide) {

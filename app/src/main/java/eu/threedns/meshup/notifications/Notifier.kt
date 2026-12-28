@@ -1716,7 +1716,8 @@ class Notifier(
         // keine Knöpfe. Ob der Chat gesperrt ist, steht in der Datenbank, also nicht im aufrufenden Thread.
         val hide = settings.settings.value.hideNotificationContent
         val s = scope
-        if (hide || s == null) return postMissedCall(peerKey, name, avatarPath, time, video, group, via, blocked, netCallable, hidden = hide, locked = false)
+        // Noch nicht gestartet: Ob der Chat gesperrt ist, lässt sich nicht fragen – dann lieber ohne Namen.
+        if (hide || s == null) return postMissedCall(peerKey, name, avatarPath, time, video, group, via, blocked, netCallable, hidden = true, locked = false)
         s.launch {
             val locked = runCatching { db.conversations().isLocked(peerKey) == true }.getOrDefault(false)
             postMissedCall(peerKey, name, avatarPath, time, video, group, via, blocked, netCallable, hidden = locked, locked = locked)

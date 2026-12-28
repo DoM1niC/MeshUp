@@ -71,7 +71,6 @@ import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.settings.serverProblem
 import eu.threedns.meshup.ui.theme.MeshTheme
 import java.util.Locale
-import kotlinx.coroutines.flow.map
 
 /** Anteil der Bildschirmbreite für die ganze Blase – kompakt, aber breit genug zum Spulen. */
 private const val VoiceWidthShare = 0.7f
@@ -252,8 +251,8 @@ internal fun VoiceContent(
 @Composable
 private fun VoiceTranscript(path: String, color: Color, meta: Color, accent: Color) {
     val container = LocalContainer.current
-    val enabled by remember(container) { container.integrations.assistant.map { it.canTranscribe } }
-        .collectAsStateWithLifecycle(container.integrations.assistant.value.canTranscribe)
+    val assistant by container.integrations.assistant.collectAsStateWithLifecycle()
+    val enabled by remember { derivedStateOf { assistant.canTranscribe } }
     val state by remember(path) { container.transcripts.state(path) }.collectAsStateWithLifecycle()
     var open by rememberSaveable(path) { mutableStateOf(false) }
     val line = Modifier.padding(start = 3.dp, end = 3.dp, top = 6.dp)
