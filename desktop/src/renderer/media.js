@@ -641,6 +641,16 @@ async function startRecording() {
     stream.getTracks().forEach((tr) => tr.stop());
     return;
   }
+  const options = { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: limit.bitrate, audioBitrateMode: limit.mode };
+  let recorder;
+  try {
+    recorder = new MediaRecorder(stream, options);
+  } catch (e) {
+    // Browser ohne WebM/Opus-Aufnahme: Das Mikrofon bliebe sonst offen, bis die Seite neu lädt.
+    stream.getTracks().forEach((tr) => tr.stop());
+    toast(errorText(e));
+    return;
+  }
   const ctx = new AudioContext();
   ctx.resume().catch(() => {});
   const analyser = ctx.createAnalyser();
@@ -648,7 +658,6 @@ async function startRecording() {
   analyser.fftSize = 8192;
   ctx.createMediaStreamSource(stream).connect(analyser);
   const samples = new Float32Array(analyser.fftSize);
-  const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: limit.bitrate, audioBitrateMode: limit.mode });
   const chunks = [];
   const started = performance.now();
   const rec = { chat, recorder, stream, ctx, started, limit, bytes: 0, warned: false, full: false, frames: [], live: [], liveAt: started, cancelled: false, replyTo: S.replyTo?.id || null, thread: threadRootNow() };

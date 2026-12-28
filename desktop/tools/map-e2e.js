@@ -302,6 +302,29 @@ async function main() {
     check('… danach bin ich nicht mehr auf der Karte', gone);
     await page.key('Escape');
     check('Escape schließt die Karte', !(await page.eval("!!document.querySelector('.map-view')")));
+    // Der Browser nennt die Erlaubnis erst, wenn die Karte schon wieder zu ist: Dann darf die Ortung nicht mehr anlaufen.
+    const watches = await page.eval(`(async () => {
+      let started = 0;
+      let answer;
+      navigator.permissions.query = () => new Promise((resolve) => (answer = resolve));
+      navigator.geolocation.watchPosition = () => ++started;
+      navigator.geolocation.clearWatch = () => started--;
+      const openAndAnswer = async (closeFirst) => {
+        openLiveMap();
+        if (closeFirst) LIVE.view.close();
+        answer({ state: 'granted' });
+        await new Promise((r) => setTimeout(r, 50));
+        const running = started;
+        LIVE.view?.close();
+        return running;
+      };
+      const out = [await openAndAnswer(false), await openAndAnswer(true), started];
+      delete navigator.permissions.query;
+      delete navigator.geolocation.watchPosition;
+      delete navigator.geolocation.clearWatch;
+      return out.join();
+    })()`);
+    check('Karte zu, bevor die Erlaubnis bekannt ist: keine Ortung läuft weiter', watches === '1,0,0', watches);
 
     // ------------------------------------------------------------ Live-Standorte im Menü
     await page.eval("document.querySelector('#side-menu, .side-head .icon-btn[aria-label=\"Menü\"], .side-head .menu-btn')?.click() || openMainMenu(document.querySelector('.side-head .icon-btn'))");

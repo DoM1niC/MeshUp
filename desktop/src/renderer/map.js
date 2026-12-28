@@ -712,7 +712,8 @@ class MapView {
   }
 
   startLocating(user) {
-    if (this.watch != null) return;
+    // Die Karte kann schon wieder zu sein, bevor der Browser die Erlaubnis nennt (open) – dann liefe die Ortung ohne Ende weiter.
+    if (this.watch != null || LIVE.view !== this) return;
     if (!navigator.geolocation) {
       if (user) toast(t('map_location_unavailable'));
       return;
