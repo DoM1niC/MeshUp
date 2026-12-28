@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -201,7 +202,9 @@ fun layoutStoryText(measurer: TextMeasurer, density: Density, o: StoryOverlay, w
 fun DrawScope.drawStoryText(layout: StoryTextLayout, topLeft: Offset = Offset.Zero) {
     val at = topLeft + Offset(layout.margin.toFloat(), layout.margin.toFloat())
     drawTextHighlight(layout.text, layout.highlight, layout.overlay.textColor, layout.fontPx, layout.overlay.format.font, at)
-    drawText(layout.text, topLeft = at)
+    // Schatten und Füllung ausdrücklich: Ohne Angabe behielte der Pinsel, was der Effekt davor eingestellt hat – die Umrandung malte
+    // die Buchstaben mit ihrem dicken Strich zu.
+    drawText(layout.text, topLeft = at, shadow = layout.text.layoutInput.style.shadow ?: Shadow.None, drawStyle = Fill)
 }
 
 /**
@@ -231,13 +234,13 @@ fun DrawScope.drawTextHighlight(layout: TextLayoutResult, highlight: TextHighlig
         TextHighlight.Kind.NEON -> {
             // Außen weit und weich, innen eng und kräftig – zusammen wirkt es wie eine Röhre.
             val reach = highlight.weight.glow * fontPx
-            for (blur in floatArrayOf(reach, reach * 0.6f, reach * 0.3f)) drawText(layout, color = color, topLeft = topLeft, shadow = Shadow(color, Offset.Zero, blur))
+            for (blur in floatArrayOf(reach, reach * 0.6f, reach * 0.3f)) drawText(layout, color = color, topLeft = topLeft, shadow = Shadow(color, Offset.Zero, blur), drawStyle = Fill)
         }
         TextHighlight.Kind.SHADOW -> {
             val depth = highlight.weight.depth * fontPx
             for (i in StoryHighlight.SHADOW_STEPS downTo 1) {
                 val d = depth * i / StoryHighlight.SHADOW_STEPS
-                drawText(layout, color = color, topLeft = topLeft + Offset(d, d), shadow = Shadow.None)
+                drawText(layout, color = color, topLeft = topLeft + Offset(d, d), shadow = Shadow.None, drawStyle = Fill)
             }
         }
         TextHighlight.Kind.NONE -> Unit

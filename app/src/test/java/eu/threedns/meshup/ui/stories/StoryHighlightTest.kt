@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /** Hervorhebung von Text im Status-Editor: Standardfarben im Kontrast, Umschalten, Deckkraft, Maße relativ zur Schrift. */
 class StoryHighlightTest {
@@ -205,5 +206,14 @@ class StoryHighlightTest {
         val la = StoryContrast.luminance(a)
         val lb = StoryContrast.luminance(b)
         return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
+    /** Compose merkt sich am Pinsel des Textes Strich und Schatten: Wer sie nicht nennt, bekommt die der letzten Zeichnung (zugemalte Umrandung). */
+    @Test
+    fun everyDrawnTextNamesFillAndShadow() {
+        val source = File("src/main/java/eu/threedns/meshup/ui/stories/StoryOverlays.kt").readText()
+        val calls = Regex("""drawText\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)""").findAll(source).map { it.value }.toList()
+        assertEquals(4, calls.size)
+        for (call in calls) assertTrue(call, "drawStyle = " in call && "shadow = " in call)
     }
 }
