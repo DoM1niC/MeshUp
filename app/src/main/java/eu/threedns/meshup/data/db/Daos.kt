@@ -852,12 +852,16 @@ interface MessageDao {
     )
     suspend fun contentUpTo(conversationId: String, until: Long, root: String?, limit: Int): List<MessageEntity>
 
-    /** Alles nach [at] im selben Chat bzw. Thread [root], ohne [exceptId]. */
+    /**
+     * Alles nach der Nachricht [afterId] (von [at]) im selben Chat bzw. Thread [root]. Bei gleicher Zeit zählt, was danach abgelegt wurde:
+     * WhatsApp kennt nur ganze Sekunden, sonst hielten sich zwei Nachrichten gegenseitig für überholt.
+     */
     @Query(
-        "SELECT * FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND timestamp >= :at AND id != :exceptId " +
-            "AND threadRootId IS :root ORDER BY timestamp LIMIT 200",
+        "SELECT * FROM messages WHERE conversationId = :conversationId AND deleted = 0 " +
+            "AND (timestamp > :at OR (timestamp = :at AND rowid > (SELECT o.rowid FROM messages o WHERE o.id = :afterId))) " +
+            "AND threadRootId IS :root ORDER BY timestamp, rowid LIMIT 200",
     )
-    suspend fun since(conversationId: String, at: Long, root: String?, exceptId: String): List<MessageEntity>
+    suspend fun since(conversationId: String, at: Long, root: String?, afterId: String): List<MessageEntity>
 
     /** Eigene Nachrichten eines Chats ab [since] (lokale Zeit), älteste zuerst – zum Nachreichen an neue Gruppenmitglieder. */
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 1 AND deleted = 0 AND kind NOT IN (2, 4) AND timestamp >= :since ORDER BY timestamp LIMIT :limit")
