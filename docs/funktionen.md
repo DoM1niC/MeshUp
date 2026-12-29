@@ -1314,7 +1314,7 @@ einen anderen Server geht. Ist ein Proxy eingeschaltet, gehen die Anfragen darü
   Kontakt, Gruppe oder Netz-Chat) – auch in WhatsApp, Signal, Matrix und den anderen verbundenen Netzen.
   Server ist 3DNS LLM (`https://llm.3dns.eu/v1`, voreingetragen) oder jeder mit OpenAI-Schnittstelle (`/v1/chat/completions`)
   - **Nur auf Zuruf:** Jemand im Chat schreibt „@ki“ (auch „@ai“, „@llm“) oder antwortet auf eine
-    Nachricht des Assistenten. Das gilt auch für eigene Nachrichten, auch vom Computer
+    Nachricht des Assistenten, auch mit einer Sprachnachricht. Das gilt auch für eigene Nachrichten, auch vom Computer
   - **Auf jede Nachricht:** nur in Einzelchats. Kommen mehrere kurz nacheinander, gibt es eine Antwort;
     schreibt man selbst, bevor er fertig ist, schweigt er. Über dem Chat steht dann ein Hinweis
   - Antworten kommen vom eigenen Konto und beginnen immer mit 🤖. Auf so gekennzeichnete Nachrichten
@@ -1327,13 +1327,19 @@ einen anderen Server geht. Ist ein Proxy eingeschaltet, gehen die Anfragen darü
   - **Bilder ansehen** (an, abschaltbar): Wer ihn nach einem Bild fragt – als Antwort darauf, in der Bildunterschrift oder kurz
     danach – bekommt eine Antwort dazu. Auf ein Bild ohne Text antwortet er nie. Höchstens drei Bilder je Antwort, verkleinert auf
     1280 Pixel und ohne Kameradaten; Sticker und Einmal-Fotos nie. Versteht das Modell keine Bilder, antwortet er ohne sie
+  - **Sprachnachrichten:** Ist „Sprachnachrichten in Text“ an (siehe unten), antwortet er auch auf Gesprochenes. Er wandelt die
+    Aufnahme erst um und antwortet dann mit Text; bei Stille oder Musik schweigt er. Lange Aufnahmen, die noch nicht geladen sind,
+    lädt er dafür. Fragt ihn jemand nach einer Sprachnachricht, hört er sich die zitierte und die neuesten davor an, höchstens drei
+    je Antwort. Nicht auf Sprachnachrichten von vor dem Einschalten, weitergeleitete, zum einmaligen Anhören und Funksprüche, die
+    schon live zu hören waren. Ein gesprochenes „KI“ erkennt er nicht als Zuruf
   - **Nachdenken (Effort):** Automatisch, Aus, Niedrig, Mittel, Hoch, Sehr hoch (`reasoning_effort`); bei den hohen Stufen wartet die
     App länger auf die Antwort
   - Nicht in anonymen Gruppen, Broadcast-Listen, Communitys, Kanälen und ohne Schreibrecht. Er läuft nur auf
     dem Hauptgerät; im Hintergrund hält eine laufende Antwort die App wach (`integrations/`)
 - **Sprachnachrichten in Text** (unter KI-Assistent, aus): Sprachnachrichten bekommen den Knopf „In Text umwandeln“. Erst beim Antippen
-  geht die Aufnahme an den Server (`/v1/audio/transcriptions`); der Text steht dann in der Blase, lässt sich kopieren, bleibt auf diesem
-  Gerät und verschwindet mit der Nachricht. Nicht für Einmal-Sprachnachrichten
+  – oder wenn der Assistent in diesem Chat darauf antwortet – geht die Aufnahme an den Server (`/v1/audio/transcriptions`); der Text
+  steht dann in der Blase, lässt sich kopieren, bleibt auf diesem Gerät und verschwindet mit der Nachricht. Nicht für
+  Einmal-Sprachnachrichten
 - **Nachrichten vorlesen** (unter KI-Assistent, aus): Nachricht gedrückt halten, ⋮ → „Vorlesen“ (`/v1/audio/speech`). Lange Texte kommen in
   Stücken, damit es bald losgeht; Emojis und Formatierungszeichen fallen weg. Oben im Chat steht eine Leiste zum Beenden, die Stimme
   wählt man aus der Liste des Servers. Beides geht auch mit ausgeschaltetem Assistenten und auf jedem Gerät

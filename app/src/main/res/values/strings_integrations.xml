@@ -90,12 +90,12 @@
     <string name="assistant_pictures_summary">Ask it about a picture and it answers. It doesn’t reply to pictures without text.</string>
     <string name="speech_group">Speech</string>
     <string name="transcribe_use">Voice messages as text</string>
-    <string name="transcribe_use_summary">Shows “Convert to text” on voice messages</string>
+    <string name="transcribe_use_summary">Shows “Convert to text” on voice messages. The AI assistant then answers voice messages too.</string>
     <string name="speak_use">Read messages aloud</string>
     <string name="speak_use_summary">Press and hold a message, then ⋮ → Read aloud</string>
     <string name="speak_voice">Voice</string>
     <string name="speak_voice_default">Automatic</string>
-    <string name="speech_note">The recording or text goes to your AI server only when you tap it. This also works with the assistant turned off.</string>
+    <string name="speech_note">The recording or text goes to your AI server only when you tap it. Only where the assistant answers does it convert voice messages itself. Both also work with the assistant turned off.</string>
     <string name="transcribe_action">Convert to text</string>
     <string name="transcribe_running">Converting…</string>
     <string name="transcribe_empty">No speech recognized</string>
@@ -111,9 +111,9 @@
     <string name="assistant_mode_off">Off</string>
     <string name="assistant_mode_called">Only when called with @ai</string>
     <string name="assistant_mode_every">To every message</string>
-    <string name="assistant_mode_note">Everyone in the chat can address it with @ai or reply to its messages. The latest messages of this chat, including pictures, are sent to your AI server for that.</string>
+    <string name="assistant_mode_note">Everyone in the chat can address it with @ai or reply to its messages. The latest messages of this chat are sent to your AI server for that, including pictures and, if “Voice messages as text” is on, voice messages.</string>
     <string name="assistant_explain_mark">Answers come from your account and always start with %1$s, so everyone can tell an AI is writing.</string>
-    <string name="assistant_explain_privacy">For an answer, the latest messages of the chat including names and up to three pictures go to the server you entered. Tell the people involved and only use a server you trust.</string>
+    <string name="assistant_explain_privacy">For an answer, the latest messages of the chat including names and up to three pictures go to the server you entered, with “Voice messages as text” also up to three recordings. Tell the people involved and only use a server you trust.</string>
     <string name="assistant_banner">The AI assistant answers every message here</string>
 
     <!-- Weather card in a status (WeatherCard, WeatherPicker) -->

@@ -836,14 +836,14 @@ interface MessageDao {
     suspend fun latestForNotification(conversationId: String, limit: Int): List<MessageEntity>
 
     /**
-     * Neue Textnachrichten und Bilder mit Bildunterschrift (auch eigene) dieser Chats ab [since], neueste zuerst – darauf achtet der
-     * KI-Assistent (integrations.Assistant).
+     * Neue Textnachrichten, Bilder mit Bildunterschrift und Sprachnachrichten (auch eigene) dieser Chats ab [since], neueste zuerst –
+     * darauf achtet der KI-Assistent (integrations.Assistant).
      */
     @Query(
-        "SELECT * FROM messages WHERE conversationId IN (:conversationIds) AND kind IN (0, 1) AND text IS NOT NULL AND deleted = 0 " +
+        "SELECT * FROM messages WHERE conversationId IN (:conversationIds) AND (kind IN (0, 1) AND text IS NOT NULL OR kind = 3) AND deleted = 0 " +
             "AND timestamp >= :since ORDER BY timestamp DESC LIMIT :limit",
     )
-    fun observeNewTexts(conversationIds: List<String>, since: Long, limit: Int): Flow<List<MessageEntity>>
+    fun observeNewWords(conversationIds: List<String>, since: Long, limit: Int): Flow<List<MessageEntity>>
 
     /** Texte, Bilder und Sprachnachrichten eines Chats bzw. Threads [root] (null = Haupt-Timeline) bis [until], neueste zuerst – Verlauf für den KI-Assistenten. */
     @Query(

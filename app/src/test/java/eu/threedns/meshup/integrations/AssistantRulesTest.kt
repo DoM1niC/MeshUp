@@ -143,6 +143,75 @@ class AssistantRulesTest {
         )
     }
 
+    private fun voice(id: String, at: Long = now) = m(null, id, at = at).copy(kind = MessageKind.VOICE, mediaPath = "/v/$id.ogg")
+
+    @Test
+    fun `auf Sprachnachrichten antwortet er nur, wenn er sie sich anhören darf`() {
+        val every = AssistantMode.EVERY
+        assertFalse(AssistantRules.triggers(voice("v"), every, false, hears = false))
+        assertTrue(AssistantRules.triggers(voice("v"), every, false, hears = true))
+        // Die Aufnahme einer langen kommt erst nach – sie zählt trotzdem schon.
+        assertTrue(AssistantRules.triggers(voice("v").copy(mediaPath = null, fileId = "f"), every, false, hears = true))
+        // Auf Zuruf: nur als Antwort auf eine seiner Nachrichten.
+        assertFalse(AssistantRules.triggers(voice("v"), AssistantMode.CALLED, false, hears = true))
+        assertTrue(AssistantRules.triggers(voice("v"), AssistantMode.CALLED, true, hears = true))
+        assertFalse(AssistantRules.triggers(voice("v"), AssistantMode.OFF, true, hears = true))
+        val no = listOf(
+            voice("1").copy(viewOnce = true), voice("2").copy(deleted = true), voice("3").copy(outgoing = true), voice("4").copy(forwarded = true),
+            voice("5").copy(storyId = "s"), voice("6").copy(radio = true, played = true),
+        )
+        for (v in no) assertFalse(v.id, AssistantRules.triggers(v, every, false, hears = true))
+        assertTrue("Funkspruch, den hier niemand gehört hat", AssistantRules.triggers(voice("7").copy(radio = true), every, false, hears = true))
+        assertTrue("schon angehört", AssistantRules.triggers(voice("8").copy(played = true), every, false, hears = true))
+    }
+
+    @Test
+    fun `Umwandeln gilt nie rückwirkend und nur mit Server`() {
+        val on = AssistantPrefs(url = "https://a.de", transcribe = true, transcribeSince = now)
+        assertTrue(on.hears(voice("v")))
+        assertFalse(on.hears(voice("v", at = now - 1)))
+        assertFalse(on.copy(transcribe = false).hears(voice("v")))
+        assertFalse(on.copy(url = "").hears(voice("v")))
+    }
+
+    @Test
+    fun `eine Sprachnachricht danach löst die Textnachricht ab, wenn er sie sich anhören darf`() {
+        val q = m("Bist du da?", "q")
+        val later = listOf(voice("v", at = now + 1))
+        assertFalse(AssistantRules.settled(q, later, summoned = false))
+        assertTrue(AssistantRules.settled(q, later, summoned = false) { true })
+        assertFalse(AssistantRules.settled(q, later, summoned = true) { true })
+        // Eigenes Gesprochenes: Der Nutzer hat selbst geantwortet.
+        assertTrue(AssistantRules.settled(voice("v"), listOf(voice("o", at = now + 1).copy(outgoing = true)), summoned = false) { true })
+    }
+
+    @Test
+    fun `welche Sprachnachrichten er sich anhört`() {
+        val old = voice("alt")
+        val texts = (1..12).map { m("$it", "t$it") }
+        val question = m("@ki was sagt sie?", "q")
+        assertEquals(emptyList<MessageEntity>(), AssistantRules.voices(listOf(old) + texts + question, null))
+        assertEquals(listOf(old), AssistantRules.voices(listOf(old) + texts + question, old))
+        val chat = listOf(voice("a"), voice("b"), voice("c"), voice("own"))
+        assertEquals(listOf("own", "a", "c"), AssistantRules.voices(chat, chat[0]).map { it.id })
+        val hidden = listOf(voice("1").copy(viewOnce = true), voice("2").copy(deleted = true), voice("3").copy(mediaPath = null), photo("4"))
+        assertEquals(emptyList<MessageEntity>(), AssistantRules.voices(hidden + question, hidden[0]))
+    }
+
+    @Test
+    fun `worum es geht, darf länger sein`() {
+        val words = "x".repeat(4_000)
+        val spoken = AssistantRules.history(listOf(voice("a"), voice("b")), transcript = { words }) { "Anna" }.single().text
+        assertEquals(listOf(1_500, 4_000 + "[Sprachnachricht] ".length), spoken.lines().map { it.length - "Anna: ".length })
+        // Von weiter oben zitiert: ganz im Zitat; im Verlauf vorhanden: dort ganz, im Zitat nur der Anfang.
+        val question = m("@ki fass zusammen", "q").copy(replyToId = "a")
+        val older = AssistantRules.history(listOf(question), quoted = voice("a"), transcript = { words }) { "Anna" }.single().text
+        assertTrue(words in older)
+        val inside = AssistantRules.history(listOf(voice("a"), question), quoted = voice("a"), transcript = { words }) { "Anna" }.single().text
+        assertTrue(words in inside.lines()[0])
+        assertTrue(inside.lines()[1].length < 400)
+    }
+
     private fun photo(id: String, text: String? = null, at: Long = now) = m(text, id, at = at).copy(kind = MessageKind.IMAGE, mediaPath = "/m/$id.jpg")
 
     @Test

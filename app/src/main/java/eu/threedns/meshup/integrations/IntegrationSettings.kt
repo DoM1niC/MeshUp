@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import eu.threedns.meshup.data.IdentityStore
+import eu.threedns.meshup.data.db.MessageEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -41,7 +42,7 @@ enum class AssistantMode(val id: String) {
     /** Nur wenn ihn jemand anspricht: „@ki …“ oder als Antwort auf eine seiner Nachrichten. */
     CALLED("zuruf"),
 
-    /** Auf jede Textnachricht der Gegenseite – nur in Einzelchats. */
+    /** Auf jede Text- und, wenn das Umwandeln an ist, Sprachnachricht der Gegenseite – nur in Einzelchats. */
     EVERY("alle"),
 }
 
@@ -76,8 +77,10 @@ data class AssistantPrefs(
     val effort: AssistantEffort = AssistantEffort.AUTO,
     /** Bilder im Chat mitschicken, wenn er antwortet ([AssistantRules.pictures]). */
     val pictures: Boolean = true,
-    /** Knopf an Sprachnachrichten, der sie in Text umwandelt ([Transcripts]). */
+    /** Knopf an Sprachnachrichten, der sie in Text umwandelt ([Transcripts]); der Assistent antwortet dann auch auf sie. */
     val transcribe: Boolean = false,
+    /** Seit wann das an ist – auf Sprachnachrichten davor antwortet er nicht. */
+    val transcribeSince: Long = 0,
     /** „Vorlesen“ bei Nachrichten ([ReadAloud]). */
     val speak: Boolean = false,
     /** Stimme zum Vorlesen; leer = die erste des Servers. */
@@ -94,6 +97,9 @@ data class AssistantPrefs(
     /** Beides braucht nur den Server, nicht den Assistenten – und geht auf jedem Gerät. */
     val canTranscribe: Boolean get() = complete && transcribe
     val canSpeak: Boolean get() = complete && speak
+
+    /** Darf der Assistent auf die Sprachnachricht [m] antworten? */
+    fun hears(m: MessageEntity): Boolean = canTranscribe && m.timestamp >= transcribeSince
 
     /** Der Assistent in diesem Chat; null = aus. */
     fun chat(conversationId: String): AssistantChat? =
@@ -124,6 +130,7 @@ class IntegrationSettings(context: Context, scope: CoroutineScope, private val v
         val aiEffort = stringPreferencesKey("ai_effort")
         val aiPictures = booleanPreferencesKey("ai_pictures")
         val aiTranscribe = booleanPreferencesKey("ai_transcribe")
+        val aiTranscribeSince = longPreferencesKey("ai_transcribe_since")
         val aiSpeak = booleanPreferencesKey("ai_speak")
         val aiVoice = stringPreferencesKey("ai_voice")
         val aiChats = stringPreferencesKey("ai_chats")
@@ -166,6 +173,7 @@ class IntegrationSettings(context: Context, scope: CoroutineScope, private val v
                 effort = AssistantEffort.of(it[Keys.aiEffort]),
                 pictures = it[Keys.aiPictures] ?: true,
                 transcribe = it[Keys.aiTranscribe] ?: false,
+                transcribeSince = it[Keys.aiTranscribeSince] ?: 0,
                 speak = it[Keys.aiSpeak] ?: false,
                 voice = it[Keys.aiVoice].orEmpty(),
                 since = it[Keys.aiSince] ?: 0,
@@ -210,7 +218,10 @@ class IntegrationSettings(context: Context, scope: CoroutineScope, private val v
     suspend fun setAssistantWeb(on: Boolean) = edit { it[Keys.aiWeb] = on }
     suspend fun setAssistantEffort(effort: AssistantEffort) = edit { it[Keys.aiEffort] = effort.id }
     suspend fun setAssistantPictures(on: Boolean) = edit { it[Keys.aiPictures] = on }
-    suspend fun setTranscribe(on: Boolean) = edit { it[Keys.aiTranscribe] = on }
+    suspend fun setTranscribe(on: Boolean) = edit {
+        if (on && it[Keys.aiTranscribe] != true) it[Keys.aiTranscribeSince] = System.currentTimeMillis()
+        it[Keys.aiTranscribe] = on
+    }
     suspend fun setSpeak(on: Boolean) = edit { it[Keys.aiSpeak] = on }
     suspend fun setVoice(voice: String) = edit { it[Keys.aiVoice] = voice }
 

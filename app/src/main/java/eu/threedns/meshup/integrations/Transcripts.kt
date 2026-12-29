@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -14,9 +15,9 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Sprachnachrichten als Text (Einstellungen → Erweitert → KI-Assistent): erst auf Antippen geht die Aufnahme an den eingetragenen
- * Server. Der Text liegt danach bei der Tondatei ([MediaFiles.transcript]) und verschwindet mit ihr – er steht weder in der
- * Datenbank noch im Backup und geht an kein anderes Gerät.
+ * Sprachnachrichten als Text (Einstellungen → Erweitert → KI-Assistent): Auf Antippen oder wenn der Assistent darauf antwortet, geht
+ * die Aufnahme an den eingetragenen Server. Der Text liegt danach bei der Tondatei ([MediaFiles.transcript]) und verschwindet mit
+ * ihr – er steht weder in der Datenbank noch im Backup und geht an kein anderes Gerät.
  */
 class Transcripts(private val media: MediaFiles, private val prefs: StateFlow<AssistantPrefs>, private val scope: CoroutineScope) {
     sealed interface State {
@@ -25,7 +26,7 @@ class Transcripts(private val media: MediaFiles, private val prefs: StateFlow<As
 
         /** Leer = nichts verstanden (Musik, Stille). */
         data class Done(val text: String) : State
-        data class Failed(val failure: ServerFailure?, val detail: String = "", val tooLong: Boolean = false) : State
+        data class Failed(val failure: ServerFailure?, val detail: String = "", val tooLong: Boolean = false, val retryAfterMs: Long = 0) : State
     }
 
     private val states = ConcurrentHashMap<String, MutableStateFlow<State>>()
@@ -48,6 +49,22 @@ class Transcripts(private val media: MediaFiles, private val prefs: StateFlow<As
     /** Text, falls ihn die Blase schon zeigt. */
     fun shown(path: String?): String? = path?.let { (states[it]?.value as? State.Done)?.text }?.ifEmpty { null }
 
+    /**
+     * Text der Aufnahme in [path] für den Assistenten – umgewandelt wie auf Antippen, die Blase zeigt es ebenso. Leer = nichts
+     * verstanden, null = Umwandeln ist ausgeschaltet. Wirft [ServerException], wenn der Server nicht mag.
+     */
+    suspend fun await(path: String): String? {
+        known(path)?.let { return it }
+        if (!prefs.value.canTranscribe) return null
+        request(path)
+        return when (val end = flow(path).first { it !is State.Running }) {
+            is State.Done -> end.text
+            is State.Failed -> if (end.tooLong) "" else throw ServerException(end.failure ?: ServerFailure.UNEXPECTED, end.detail, end.retryAfterMs)
+            // Gerade eben ausgeschaltet.
+            else -> null
+        }
+    }
+
     fun request(path: String) {
         val p = prefs.value
         if (!p.canTranscribe) return
@@ -67,7 +84,7 @@ class Transcripts(private val media: MediaFiles, private val prefs: StateFlow<As
                 }
             } catch (e: ServerException) {
                 Log.w(TAG, "Sprachnachricht nicht umgewandelt: $e")
-                State.Failed(e.failure, e.detail)
+                State.Failed(e.failure, e.detail, retryAfterMs = e.retryAfterMs)
             } catch (e: Exception) {
                 Log.w(TAG, "Sprachnachricht nicht umgewandelt", e)
                 State.Failed(null, e.message.orEmpty())
@@ -75,8 +92,10 @@ class Transcripts(private val media: MediaFiles, private val prefs: StateFlow<As
         }
     }
 
-    private companion object {
-        const val TAG = "Transcripts"
+    companion object {
+        private const val TAG = "Transcripts"
+
+        /** So lange darf das Umwandeln dauern – auch lange Aufnahmen brauchen ihre Zeit. */
         const val PATIENCE_MS = 300_000
     }
 }

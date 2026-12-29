@@ -327,12 +327,12 @@ class AppContainer(val app: Application) {
     /** Dienste auf eigenen Servern (Einstellungen → Erweitert): 3DNS Music und KI-Assistent – je Gerät, Token versiegelt. */
     val integrations = eu.threedns.meshup.integrations.IntegrationSettings(app, appScope, identityStore)
 
-    /** Sprachnachrichten als Text, auf Antippen vom selben Server. */
+    /** Sprachnachrichten als Text, vom selben Server: auf Antippen und für den Assistenten. */
     val transcripts = eu.threedns.meshup.integrations.Transcripts(media, integrations.assistant, appScope)
 
     /** KI-Assistent: antwortet in den Chats, in denen ihn der Nutzer eingeschaltet hat. */
     val assistant = eu.threedns.meshup.integrations.Assistant(
-        db, integrations.assistant, settings, repository, networks, { engineRef }, { local.isPrimary }, identities::isMine, transcripts, appScope,
+        db, integrations.assistant, settings, repository, networks, { engineRef }, { local.isPrimary }, identities::isMine, transcripts, { transfers.startDownload(it) }, appScope,
     )
 
     /** Kontaktliste des Netzes für „Senden an …“ und „Weiterleiten“ (zwischengespeichert). */

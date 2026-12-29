@@ -28,13 +28,17 @@ object AssistantRules {
     const val HISTORY = 24
     const val MAX_INSTRUCTIONS = 2_000
 
-    /** Höchstens so viele Bilder sieht er je Antwort, … */
+    /** Höchstens so viele Bilder sieht und so viele Sprachnachrichten hört er je Antwort, … */
     const val MAX_PICTURES = 3
+    const val MAX_VOICES = 3
 
     /** … und von selbst nur solche unter den letzten so vielen Nachrichten. */
-    private const val PICTURE_REACH = 12
+    private const val MEDIA_REACH = 12
     private const val MAX_QUOTE = 300
     private const val MAX_MESSAGE = 1_500
+
+    /** Worum es geht – die letzte Nachricht und das, worauf sie antwortet – darf länger sein: drei Minuten Sprache sind gut 3000 Zeichen. */
+    private const val MAX_FOCUS = 5_000
     private const val MAX_CONTEXT = 12_000
     const val MAX_ANSWER = 4_000
 
@@ -84,14 +88,23 @@ object AssistantRules {
 
     /**
      * Löst [m] eine Antwort aus? [toAssistant] = [m] antwortet auf eine Nachricht des Assistenten. Ein Bild zählt nur mit seiner
-     * Bildunterschrift – auf ein Bild ohne Worte antwortet er nie.
+     * Bildunterschrift – auf ein Bild ohne Worte antwortet er nie. Eine Sprachnachricht zählt, wenn er sie sich anhören darf
+     * ([hears], [AssistantPrefs.hears]).
      */
-    fun triggers(m: MessageEntity, mode: AssistantMode, toAssistant: Boolean): Boolean {
-        if (m.kind != MessageKind.TEXT && (m.kind != MessageKind.IMAGE || m.sticker != null || m.viewOnce)) return false
-        if (mode == AssistantMode.OFF || m.deleted || m.text.isNullOrBlank() || isAnswer(m.text)) return false
+    fun triggers(m: MessageEntity, mode: AssistantMode, toAssistant: Boolean, hears: Boolean = false): Boolean {
+        if (mode == AssistantMode.OFF || m.deleted) return false
+        when (m.kind) {
+            MessageKind.TEXT -> Unit
+            MessageKind.IMAGE -> if (m.sticker != null || m.viewOnce) return false
+            MessageKind.VOICE -> if (!hears || m.viewOnce) return false
+            else -> return false
+        }
+        if (m.kind != MessageKind.VOICE && (m.text.isNullOrBlank() || isAnswer(m.text))) return false
         if (called(m.text) || toAssistant) return true
-        // Von selbst nur auf die Gegenseite, nicht auf Weitergeleitetes, Antworten auf einen Status und Einladungen.
-        return mode == AssistantMode.EVERY && !m.outgoing && !m.forwarded && m.storyId == null && m.netInvite == null && !m.netViewOnceElsewhere
+        // Von selbst nur auf die Gegenseite, nicht auf Weitergeleitetes, Antworten auf einen Status, Einladungen und Funksprüche, die
+        // hier schon live zu hören waren.
+        return mode == AssistantMode.EVERY && !m.outgoing && !m.forwarded && m.storyId == null && m.netInvite == null &&
+            !m.netViewOnceElsewhere && !(m.radio && m.played)
     }
 
     /**
@@ -106,26 +119,34 @@ object AssistantRules {
     /**
      * Hat sich [m] erledigt? [later] = alles danach im selben Chat bzw. Thread. Immer, wenn der Assistent schon darauf geantwortet
      * hat (etwa vor einem Neustart der App). Ohne Zuruf auch, wenn der Nutzer selbst geschrieben hat oder die Gegenseite
-     * weiterschreibt – dann antwortet er auf deren letzte Nachricht.
+     * weiterschreibt – dann antwortet er auf deren letzte Nachricht. [hears] wie bei [triggers].
      */
-    fun settled(m: MessageEntity, later: List<MessageEntity>, summoned: Boolean): Boolean {
+    fun settled(m: MessageEntity, later: List<MessageEntity>, summoned: Boolean, hears: (MessageEntity) -> Boolean = { false }): Boolean {
         if (later.any { it.outgoing && isAnswer(it.text) && (it.replyToId == m.id || it.replyToId == stableId(m)) }) return true
         if (summoned) return false
         return later.any { it.outgoing && it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL } ||
-            later.any { triggers(it, AssistantMode.EVERY, toAssistant = false) }
+            later.any { triggers(it, AssistantMode.EVERY, toAssistant = false, hears = hears(it)) }
     }
 
     /** Ein Bild, das er sehen darf: ein Foto des Chats, das hier liegt – kein Sticker, nichts Gelöschtes oder zum einmaligen Ansehen. */
     fun visible(m: MessageEntity): Boolean =
         m.kind == MessageKind.IMAGE && !m.deleted && !m.viewOnce && m.sticker == null && m.mediaPath != null
 
-    /**
-     * Welche Bilder er sich für die Antwort auf die letzte der [messages] (älteste zuerst) ansieht, wichtigste zuerst: das der
-     * Nachricht selbst, das, worauf sie antwortet ([quoted]), dann die neuesten davor.
-     */
-    fun pictures(messages: List<MessageEntity>, quoted: MessageEntity?): List<MessageEntity> {
+    /** Eine Sprachnachricht, die er sich anhören darf: Ihre Aufnahme liegt hier – nichts Gelöschtes oder zum einmaligen Anhören. */
+    fun audible(m: MessageEntity): Boolean = m.kind == MessageKind.VOICE && !m.deleted && !m.viewOnce && m.mediaPath != null
+
+    /** Welche Bilder er sich für die Antwort auf die letzte der [messages] (älteste zuerst) ansieht, wichtigste zuerst. */
+    fun pictures(messages: List<MessageEntity>, quoted: MessageEntity?): List<MessageEntity> =
+        nearby(messages, quoted).filter(::visible).take(MAX_PICTURES)
+
+    /** Ebenso, welche Sprachnachrichten er sich anhört. */
+    fun voices(messages: List<MessageEntity>, quoted: MessageEntity?): List<MessageEntity> =
+        nearby(messages, quoted).filter(::audible).take(MAX_VOICES)
+
+    /** Die letzte Nachricht selbst, das, worauf sie antwortet ([quoted]), dann die neuesten davor. */
+    private fun nearby(messages: List<MessageEntity>, quoted: MessageEntity?): List<MessageEntity> {
         val trigger = messages.lastOrNull() ?: return emptyList()
-        return (listOfNotNull(trigger, quoted) + messages.takeLast(PICTURE_REACH).asReversed()).filter(::visible).distinctBy { it.id }.take(MAX_PICTURES)
+        return (listOfNotNull(trigger, quoted) + messages.takeLast(MEDIA_REACH).asReversed()).distinctBy { it.id }
     }
 
     /**
@@ -134,8 +155,8 @@ object AssistantRules {
      * einmaligen Ansehen.
      *
      * [images]: Bilder nach Kennung der Nachricht, als `data:`-Adresse – sie stehen als „[Bild 1]“ im Text und hängen an, andere nur
-     * als „[Bild]“. [quoted]: worauf die letzte Nachricht antwortet; steht als Zitat dabei. [transcript]: Text einer Sprachnachricht,
-     * falls sie schon umgewandelt ist.
+     * als „[Bild]“. [quoted]: worauf die letzte Nachricht antwortet; steht als Zitat dabei – ausführlich, wenn es im Verlauf nicht
+     * mehr vorkommt. [transcript]: Text einer Sprachnachricht, falls sie umgewandelt ist.
      */
     fun history(
         messages: List<MessageEntity>,
@@ -153,7 +174,7 @@ object AssistantRules {
                 MessageKind.IMAGE -> if (m.sticker != null) "[Sticker]" else "${picture(m)} $text"
                 MessageKind.VOICE -> "[Sprachnachricht] " + transcript(m).orEmpty()
                 else -> null
-            }?.trim()?.ifEmpty { null }?.take(MAX_MESSAGE)
+            }?.trim()?.ifEmpty { null }?.take(if (m.id == trigger.id || m.id == quoted?.id) MAX_FOCUS else MAX_MESSAGE)
         }
         // Von hinten, bis der Platz voll ist.
         val kept = ArrayDeque<MessageEntity>()
@@ -173,7 +194,7 @@ object AssistantRules {
         for (m in kept) {
             val raw = content(m, ::picture) ?: continue
             val own = m.outgoing && isAnswer(raw)
-            val quote = quoted?.takeIf { m.id == trigger.id }?.let { q -> content(q, ::picture)?.let { " (Antwort auf ${name(q)}: „${it.take(MAX_QUOTE)}“)" } }.orEmpty()
+            val quote = quoted?.takeIf { m.id == trigger.id }?.let { q -> content(q, ::picture)?.let { " (Antwort auf ${name(q)}: „${if (older == null) it.take(MAX_QUOTE) else it}“)" } }.orEmpty()
             val part = LlmMessage(
                 role = if (own) "assistant" else "user",
                 text = if (own) raw.removePrefix(MARK).trim() else "${name(m)}$quote: $raw",
@@ -195,7 +216,8 @@ object AssistantRules {
         append(if (group) "der Gruppe „$chat“" else "dem Einzelchat mit $chat").append(". Es ist $time.\n")
         append("Vor jeder Nachricht steht, wer sie geschrieben hat. Beantworte die letzte Nachricht; mit „@ki“, „@ai“ oder „@llm“ bist du gemeint.\n")
         if (images > 0) append("Was als „[Bild 1]“ im Verlauf steht, ist angehängt, in dieser Reihenfolge: Du siehst es. ")
-        append("Was nur als „[Bild]“ oder „[Sprachnachricht]“ dasteht, kennst du nicht – sag das, wenn danach gefragt wird.\n")
+        append("Was nur als „[Bild]“ oder „[Sprachnachricht]“ dasteht, kennst du nicht – sag das, wenn danach gefragt wird. ")
+        append("Text hinter „[Sprachnachricht]“ ist gesprochen und automatisch umgewandelt, einzelne Wörter können falsch verstanden sein.\n")
         append("Regeln:\n")
         append("- Antworte in der Sprache der letzten Nachricht, kurz und freundlich, als einfacher Text ohne Überschriften und Tabellen.\n")
         append("- Du bist eine KI und nicht $owner. Gib dich nie als Mensch aus.\n")
